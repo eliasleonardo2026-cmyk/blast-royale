@@ -139,7 +139,6 @@ const I18N = {
     chatGG: "GG", chatOps: "Ops!", chatEspera: "Espera!",
     tabPlay: "JOGAR", tabOnline: "ONLINE",
     tabPlaySub: "Modos, mapa e loadout", tabOnlineSub: "Jogar pela internet",
-    tabChromaSub: "Mini-jogo das cores",
     onlineModeHint: "🌐 Modo online selecionado — conecte-se na seção ONLINE.",
     onlineModeLabel: "Modo da sala online",
     pauseSettings: "⚙️ AJUSTES",
@@ -160,7 +159,6 @@ const I18N = {
     heroTitle: "PERSONAGEM", heroSub: "Visual, skins e estilo",
     heroHint: "Ganhe XP para liberar skins por nível. Skins exclusivas vêm do Passe de Temporada (coluna Plus).",
     achieveUnlocked: "Conquista Desbloqueada!",
-    chromaTitle: "CHROMA DROP", chromaPlay: "🎨 CHROMA DROP",
     progTitle: "PROGRESSO", progSub: "Nível, missões, passe e ranking", progLevelLabel: "NÍVEL",
     pwaUpdated: "Nova versão instalada. Recarregue para atualizar.",
     setFps: "Mostrar FPS", setFpsDesc: "Exibe a taxa de quadros durante o jogo",
@@ -419,7 +417,6 @@ const I18N = {
     chatGG: "GG", chatOps: "Oops!", chatEspera: "Wait!",
     tabPlay: "PLAY", tabOnline: "ONLINE",
     tabPlaySub: "Modes, map and loadout", tabOnlineSub: "Play over the internet",
-    tabChromaSub: "Color mini-game",
     onlineModeHint: "🌐 Online mode selected — connect in the ONLINE section.",
     onlineModeLabel: "Online room mode",
     pauseSettings: "⚙️ SETTINGS",
@@ -440,7 +437,6 @@ const I18N = {
     heroTitle: "CHARACTER", heroSub: "Looks, skins and style",
     heroHint: "Earn XP to unlock skins by level. Exclusive skins come from the Season Pass (Plus column).",
     achieveUnlocked: "Achievement Unlocked!",
-    chromaTitle: "CHROMA DROP", chromaPlay: "🎨 CHROMA DROP",
     progTitle: "PROGRESS", progSub: "Level, missions, pass and ranking", progLevelLabel: "LEVEL",
     pwaUpdated: "New version installed. Reload to update.",
     setFps: "Show FPS", setFpsDesc: "Display frame rate while playing",
@@ -828,18 +824,6 @@ class SoundFX {
     if (this.muted || !this.ctx) return;
     [392, 523.25, 659.25].forEach((f, i) => setTimeout(() => this._tone('sawtooth', f, 0.22, 0.07), i * 90));
   }
-  playChromaCorrect() {
-    if (this.muted || !this.ctx) return;
-    [880, 1100].forEach((f, i) => setTimeout(() => this._tone('sine', f, 0.15, 0.12), i * 60));
-  }
-  playChromaWrong() {
-    if (this.muted || !this.ctx) return;
-    this._tone('sawtooth', 200, 0.4, 0.15, 80);
-  }
-  playChromaRound() {
-    if (this.muted || !this.ctx) return;
-    [660, 880, 1100].forEach((f, i) => setTimeout(() => this._tone('triangle', f, 0.12, 0.1), i * 50));
-  }
 }
 
 const SFX = new SoundFX();
@@ -970,7 +954,7 @@ function isPortraitScreen() {
 // Em retrato no celular a arena não cabe: bloqueia com aviso e pausa o jogo local.
 function updateRotateGate() {
   const gate = document.getElementById('rotateGate');
-  const inGame = !!(match.running && !match.ended && !match.demoMode) || chroma.active;
+  const inGame = !!(match.running && !match.ended && !match.demoMode);
   const blocked = IS_PHONE && isPortraitScreen() && inGame;
   if (gate) gate.classList.toggle('hidden', !blocked);
   document.body.classList.toggle('rotate-locked', blocked);
@@ -979,14 +963,9 @@ function updateRotateGate() {
       match.paused = true;
       match.pausedByRotate = true;
     }
-    if (chroma.active && !chroma.paused && chroma.phase !== 'gameover') {
-      chroma.paused = true;
-      chroma.pausedByRotate = true;
-    }
     resetJoystick();
   } else {
     if (match.pausedByRotate) { match.paused = false; match.pausedByRotate = false; }
-    if (chroma.pausedByRotate) { chroma.paused = false; chroma.pausedByRotate = false; }
     lockLandscape();
   }
 }
@@ -2485,7 +2464,6 @@ function addXp(raw, source = 'Partida', opts = {}) {
   if (source !== 'Passe') addSeasonXp(amount * SEASON_PASS_XP_FACTOR);
   if (after.level > before.level) {
     showToast(`🎉 Nível ${after.level}! Novas recompensas liberadas`);
-    SFX.playChromaCorrect();
     if (after.level >= SEASON_PLUS_LEVEL && before.level < SEASON_PLUS_LEVEL) {
       setTimeout(() => showToast('🎫 Passe Plus liberado! Resgate no Passe de Temporada'), 1800);
     }
@@ -2504,8 +2482,7 @@ const MISSION_POOL = [
   { id: 'top3', icon: '🥉', desc: 'Termine no Top 3 em 2 partidas', descEn: 'Finish Top 3 in 2 matches', target: 2, metric: 'top3', xp: 120 },
   { id: 'crates15', icon: '📦', desc: 'Quebre 15 caixas', descEn: 'Break 15 crates', target: 15, metric: 'crates', xp: 100 },
   { id: 'survive90', icon: '⏱️', desc: 'Sobreviva 90s em uma partida', descEn: 'Survive 90s in one match', target: 1, metric: 'survive90', xp: 100 },
-  { id: 'tactical5', icon: '🌀', desc: 'Use 5 bombas táticas', descEn: 'Use 5 tactical bombs', target: 5, metric: 'tactical', xp: 90 },
-  { id: 'chroma3', icon: '🎨', desc: 'Passe 3 rodadas no Chroma Drop', descEn: 'Clear 3 rounds in Chroma Drop', target: 3, metric: 'chroma', xp: 100 }
+  { id: 'tactical5', icon: '🌀', desc: 'Use 5 bombas táticas', descEn: 'Use 5 tactical bombs', target: 5, metric: 'tactical', xp: 90 }
 ];
 function missionText(def) {
   return (currentLang === 'en' && def.descEn) || def.desc;
@@ -5461,15 +5438,10 @@ function endMatch(win, isTeamMode = false, opts = {}) {
    ======================================================================== */
 function pauseGame(fromHidden = false) {
   if (spectate.active) return;
-  if (chroma.active) {
-    if (chroma.paused || chroma.phase === 'gameover') return;
-    chroma.paused = true;
-  } else {
-    if (!match.running || match.demoMode || match.ended) return;
-    if (match.netRole) return; // pausar online congelaria o outro jogador
-    if (match.paused) return;
-    match.paused = true;
-  }
+  if (!match.running || match.demoMode || match.ended) return;
+  if (match.netRole) return; // pausar online congelaria o outro jogador
+  if (match.paused) return;
+  match.paused = true;
   if (UI.pauseSubtitle) {
     UI.pauseSubtitle.textContent = fromHidden
       ? 'O jogo foi para segundo plano. Toque em continuar quando estiver pronto.'
@@ -5482,11 +5454,8 @@ function pauseGame(fromHidden = false) {
 function resumeGame() {
   match.paused = false;
   match.pausedByRotate = false;
-  chroma.paused = false;
-  chroma.pausedByRotate = false;
   if (UI.pauseModal) UI.pauseModal.classList.add('hidden');
   resetJoystick();
-  resetChromaTouch();
   lastTime = performance.now() / 1000;
 }
 
@@ -5520,11 +5489,6 @@ function leaveMatchToLobby() {
 
 function pauseToLobby() {
   resumeGame();
-  if (chroma.active) {
-    exitChromaDrop();
-    UI.startScreen.classList.remove('hidden');
-    return;
-  }
   leaveMatchToLobby();
 }
 
@@ -8303,7 +8267,7 @@ function bindUI() {
     if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return;
     // Em menus/modais, deixa Enter/Espaço ativarem o botão focado (acessibilidade).
     // Durante a partida, os controles do jogo continuam tendo prioridade.
-    if (target && target.closest && target.closest('#startScreen, #endModal, #pauseModal, #settingsModal, #modeSheet, #achievementsModal, #tutorialLayer, #chromaModal')) return;
+    if (target && target.closest && target.closest('#startScreen, #endModal, #pauseModal, #settingsModal, #modeSheet, #achievementsModal, #tutorialLayer')) return;
     const code = e.code;
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter'].includes(code)) e.preventDefault();
     keys.add(code);
@@ -8322,8 +8286,6 @@ function bindUI() {
   window.addEventListener('keyup', e => keys.delete(e.code));
   window.addEventListener('blur', () => { keys.clear(); resetJoystick(); });
   const onPointerDown = e => {
-    // 🎨 Se o Chroma está ativo, não processa joystick do jogo principal
-    if (chroma.active) return;
     if (!match.running || match.demoMode) return;
     if (!UI.startScreen.classList.contains('hidden') || !UI.endModal.classList.contains('hidden')) return;
     if (UI.pauseModal && !UI.pauseModal.classList.contains('hidden')) return;
@@ -8337,7 +8299,6 @@ function bindUI() {
     showJoystick(e.clientX, e.clientY);
   };
   const onPointerMove = e => {
-    if (chroma.active) return;
     if (!joystick.active || e.pointerId !== joystick.id) return;
     if (e.cancelable) e.preventDefault();
     const dx = e.clientX - joystick.ox, dy = e.clientY - joystick.oy;
@@ -8349,7 +8310,6 @@ function bindUI() {
     UI.joyKnob.style.transform = `translate(${nx * clamped}px, ${ny * clamped}px)`;
   };
   const onPointerUp = e => {
-    if (chroma.active) return;
     if (!joystick.active || (e.pointerId !== undefined && e.pointerId !== joystick.id)) return;
     resetJoystick();
   };
