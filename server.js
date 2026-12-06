@@ -63,10 +63,47 @@ const SECURITY_HEADERS = {
    caras (criar sala, entrar na fila). */
 const rateBuckets = new Map();
 
+/* IP do cliente. Atrás de um proxy gerenciado (Render/Railway/Fly/Nginx) o
+   X-Forwarded-For é preenchido pelo proxy — o ÚLTIMO item é o que ele anexou
+   e não pode ser forjado pelo cliente; os anteriores são controláveis. Nunca
+   use o primeiro item, senão o rate limit vira letra morta (cada requisição
+   inventa um IP novo). TRUST_PROXY=0 desliga o cabeçalho (servidor exposto
+   direto na internet), caindo no IP do socket. */
+const TRUST_PROXY = !/^(0|false|no|off)$/i.test(String(process.env.TRUST_PROXY || ''));
+
 function clientIp(req) {
-  const fwd = req.headers['x-forwarded-for'];
-  if (typeof fwd === 'string' && fwd) return fwd.split(',')[0].trim();
+  if (TRUST_PROXY) {
+    const fwd = req.headers['x-forwarded-for'];
+    if (typeof fwd === 'string' && fwd) {
+      const parts = fwd.split(',').map(s => s.trim()).filter(Boolean);
+      if (parts.length) return parts[parts.length - 1];
+    }
+  }
   return (req.socket && req.socket.remoteAddress) || 'unknown';
+}
+
+/* Origens autorizadas a abrir o WebSocket de partida. Por padrão só a própria
+   origem do servidor (e localhost, para desenvolvimento) — assim um site
+   terceiro não consegue falar com a sala do jogador (cross-site WebSocket
+   hijacking). Se o jogo é servido em OUTRO domínio e aponta para cá com
+   ?server=..., liste-o em ALLOWED_ORIGINS (separado por vírgula). */
+const ALLOWED_ORIGINS = new Set(
+  String(process.env.ALLOWED_ORIGINS || '')
+    .split(',').map(s => s.trim()).filter(Boolean)
+);
+
+function originAllowed(req) {
+  const origin = req.headers.origin;
+  // Sem Origin (apps nativos, ferramentas, clientes antigos): não bloqueia.
+  if (!origin) return true;
+  if (ALLOWED_ORIGINS.has(origin)) return true;
+  try {
+    const o = new URL(origin);
+    const host = String(req.headers.host || '').toLowerCase();
+    if (o.host.toLowerCase() === host) return true;            // mesma origem
+    if (o.hostname === 'localhost' || o.hostname === '127.0.0.1') return true; // dev
+  } catch (err) { /* Origin malformado: cai no deny abaixo */ }
+  return false;
 }
 
 function rateLimit(bucket, limit, windowMs) {
@@ -129,7 +166,9 @@ const BLOCKED_FILES = new Set([
 ]);
 function isBlockedStatic(segments) {
   if (!segments.length) return false;
-  if (segments.some(s => BLOCKED_DIRS.has(s) || s.startsWith('.'))) return true;
+  // Case-insensitive: no Windows o fs é case-insensitive, então /Data/... ou
+  // /Node_Modules/... alcançariam a mesma pasta. Normaliza antes de comparar.
+  if (segments.some(s => BLOCKED_DIRS.has(s.toLowerCase()) || s.startsWith('.'))) return true;
   return BLOCKED_FILES.has(segments[segments.length - 1].toLowerCase());
 }
 
@@ -423,10 +462,18 @@ function broadcastSockets(room, payload) {
    `msg` pode ser null (sinal antigo em base64): aí vai como está. */
 function relayMessage(room, fromRole, msg, raw) {
   if (msg && typeof msg === 'object') bracketObserveRelay(room, fromRole, msg);
+  // Carimba o remetente com o índice do SEU assento (vindo do papel autenticado),
+  // nunca do cliente. Sem isso um convidado mandava si=0 e controlava o lutador
+  // do host. Se o carimbo mudou o JSON, re-serializa (ignora o `raw` original).
+  let stamped = false;
+  if (msg && typeof msg === 'object') {
+    const idx = indexByRole(fromRole);
+    if (idx >= 0 && msg.si !== idx) { msg.si = idx; stamped = true; }
+  }
   room.seq += 1;
   const seq = room.seq;
   room.updated = Date.now();
-  const data = typeof raw === 'string' ? raw : JSON.stringify(msg);
+  const data = (typeof raw === 'string' && !stamped) ? raw : JSON.stringify(msg);
   for (const r in room.peers) {
     if (r === fromRole || !room.peers[r]) continue;
     if (msg && typeof msg === 'object' && sendToSockets(room, r, { m: msg, seq })) continue;
@@ -1016,9 +1063,13 @@ async function handleApi(req, res, url) {
   if (parts[1] === 'rooms' && parts[3] === 'join' && req.method === 'POST') {
     const room = rooms.get(String(parts[2] || '').toUpperCase());
     if (!room || room.closed) return sendJson(res, 404, { ok: false, error: 'room-not-found' });
+    if (!firstFreeRole(room)) return sendJson(res, 409, { ok: false, error: 'room-full' });
+    const body = await readBody(req);
+    // Recalcula depois do await: a leitura do corpo libera o event loop e outra
+    // requisição pode ter ocupado a cadeira nesse meio-tempo (evita sobrescrever
+    // o token de um jogador que acabou de entrar).
     const freeRole = firstFreeRole(room);
     if (!freeRole) return sendJson(res, 409, { ok: false, error: 'room-full' });
-    const body = await readBody(req);
     const index = indexByRole(freeRole);
     room.peers[freeRole] = {
       token: crypto.randomBytes(16).toString('hex'),
@@ -1224,8 +1275,10 @@ function drainQueue(room, role, ws) {
 }
 
 if (WebSocketServer) {
-  const wss = new WebSocketServer({ noServer: true });   // /api/rooms/:code/ws (legado)
-  const wssWs = new WebSocketServer({ noServer: true });  // /ws (protocolo novo)
+  // maxPayload limita o tamanho de cada frame: um cliente malicioso não pode
+  // mandar mensagens gigantes para estourar memória/CPU do relay.
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 128 * 1024 });   // /api/rooms/:code/ws (legado)
+  const wssWs = new WebSocketServer({ noServer: true, maxPayload: 128 * 1024 });  // /ws (protocolo novo)
 
   /* Cada socket novo guarda a sala/papel. Antes do primeiro frame de join ele
      não pertence a nenhuma sala. */
@@ -1236,19 +1289,16 @@ if (WebSocketServer) {
 
   /* Associa o socket à sala pelo frame de join:
      { type:'join', roomId, playerId, isHost, token? }.
-     O token decide o papel com segurança; quando ele não vem (fallback), as
-     cadeiras livres do estado pós criar/entrar definem host/convidado. */
+     O token decide o papel — sem token válido não há cadeira (antes havia um
+     fallback que deixava qualquer um com o código assumir o assento de host,
+     sequestrando a sala e a sinalização). */
   function gameWsJoin(ws, frame) {
     const meta = gameWsMeta(ws);
     if (meta.room) return;
     const code = String(frame.roomId || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
     const room = rooms.get(code);
     if (!room || room.closed) { ws.close(4001, 'invalid-room'); return; }
-    let role = frame.token ? peerRole(room, frame.token) : null;
-    if (!role) {
-      if (frame.isHost && room.peers.host && !room.peers.guest) role = 'host';
-      else if (!frame.isHost && room.peers.host && !room.peers.guest) role = 'guest';
-    }
+    const role = peerRole(room, frame.token);
     if (!role) { ws.close(4001, 'invalid-role'); return; }
     meta.room = room; meta.role = role; meta.playerId = String(frame.playerId || '').slice(0, 64);
     room.sockets[role].add(ws);
@@ -1288,6 +1338,13 @@ if (WebSocketServer) {
   }
 
   server.on('upgrade', (req, socket, head) => {
+    // Bloqueia WebSocket cross-site (CSWSH): só a própria origem do jogo fala
+    // com as salas. Origens extras se cadastram em ALLOWED_ORIGINS.
+    if (!originAllowed(req)) {
+      socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
     let url = null;
     try { url = new URL(req.url || '/', 'http://localhost'); }
     catch (err) { socket.destroy(); return; }

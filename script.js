@@ -136,8 +136,10 @@ const I18N = {
     tabPlaySub: "Modos, mapa e loadout", tabOnlineSub: "Jogar pela internet",
     tabChromaSub: "Mini-jogo das cores",
     onlineModeHint: "🌐 Modo online selecionado — conecte-se na seção ONLINE.",
+    onlineModeLabel: "Modo da sala online",
     pauseSettings: "⚙️ AJUSTES",
     settingsTitle: "AJUSTES", settingsAudio: "ÁUDIO", settingsControls: "CONTROLES", settingsScreen: "TELA",
+    settingsAccessibility: "ACESSIBILIDADE",
     setVolume: "Volume geral", setVolumeDesc: "Efeitos sonoros do jogo",
     setMusic: "Volume da música", setMusicDesc: "Trilha sonora do menu e das partidas",
     rematchBtn: "🔁 REVANCHE", rematchWaiting: "AGUARDANDO O HOST...",
@@ -409,8 +411,10 @@ const I18N = {
     tabPlaySub: "Modes, map and loadout", tabOnlineSub: "Play over the internet",
     tabChromaSub: "Color mini-game",
     onlineModeHint: "🌐 Online mode selected — connect in the ONLINE section.",
+    onlineModeLabel: "Online room mode",
     pauseSettings: "⚙️ SETTINGS",
     settingsTitle: "SETTINGS", settingsAudio: "AUDIO", settingsControls: "CONTROLS", settingsScreen: "DISPLAY",
+    settingsAccessibility: "ACCESSIBILITY",
     setVolume: "Master volume", setVolumeDesc: "Game sound effects",
     setMusic: "Music volume", setMusicDesc: "Menu and match soundtrack",
     rematchBtn: "🔁 REMATCH", rematchWaiting: "WAITING FOR HOST...",
@@ -976,7 +980,8 @@ function updateRotateGate() {
     lockLandscape();
   }
 }
-const DASH_COOLDOWN = 2.4;
+const DASH_CHAIN_DELAY = 1;
+const DASH_RECHARGE_STEP = 5;
 const DASH_DURATION = 0.16;
 
 const CELL = { FLOOR: 0, CRUSHED: 1, PILLAR: 2, CRATE: 3, BUSH: 4, AIRDROP_CRATE: 5 };
@@ -1003,12 +1008,12 @@ const TACTICAL_ORDER = ['SHOCK', 'CRYO', 'C4'];
 
 /* 🆕 MODOS DE TIME */
 const MODE_CONFIG = {
-  SOLO:      { id: 'SOLO',      humans: 1, bots: 15, stormInterval: 32, stormDelay: 50, startRing: 0, airdropTimer: 18, teamMode: false },
+  SOLO:      { id: 'SOLO',      humans: 1, bots: 15, stormInterval: 22, stormDelay: 30, startRing: 0, airdropTimer: 18, teamMode: false },
   DUEL:      { id: 'DUEL',      humans: 1, bots: 1,  stormInterval: 999, stormDelay: 999, startRing: 0, airdropTimer: 999, teamMode: false, duel: true, grid: 15 },
   TEAM1v1:   { id: 'TEAM1v1',   humans: 1, bots: 1,  stormInterval: 17, stormDelay: 25, startRing: 3, airdropTimer: 9,  teamMode: true, teamSize: 1 },
   TEAM2v2:   { id: 'TEAM2v2',   humans: 1, bots: 3,  stormInterval: 21, stormDelay: 33, startRing: 2, airdropTimer: 12, teamMode: true, teamSize: 2 },
   TEAM3v3:   { id: 'TEAM3v3',   humans: 1, bots: 5,  stormInterval: 25, stormDelay: 38, startRing: 1, airdropTimer: 15, teamMode: true, teamSize: 3 },
-  TEAM4v4:   { id: 'TEAM4v4',   humans: 1, bots: 7,  stormInterval: 30, stormDelay: 45, startRing: 0, airdropTimer: 18, teamMode: true, teamSize: 4 },
+  TEAM4v4:   { id: 'TEAM4v4',   humans: 1, bots: 7,  stormInterval: 22, stormDelay: 32, startRing: 0, airdropTimer: 18, teamMode: true, teamSize: 4 },
   LOCAL:     { id: 'LOCAL',     humans: 2, bots: 0,  stormInterval: 21, stormDelay: 35, startRing: 3, airdropTimer: 9,  teamMode: false },
   ONLINE:    { id: 'ONLINE',    humans: 2, bots: 0,  stormInterval: 21, stormDelay: 35, startRing: 3, airdropTimer: 9,  teamMode: false, online: true },
   ONLINE2v2: { id: 'ONLINE2v2', humans: 4, bots: 0,  stormInterval: 21, stormDelay: 35, startRing: 2, airdropTimer: 12, teamMode: true, teamSize: 2, online: true },
@@ -1017,18 +1022,18 @@ const MODE_CONFIG = {
 };
 
 const BOT_PROFILES = [
-  { name: 'Nova', color: '#f472b6', visor: '#fdf2f8', style: 'hunter', vision: 900, aggression: 0.92, reaction: [0.18, 0.38], farm: 0.2 },
-  { name: 'Rook', color: '#60a5fa', visor: '#e0f2fe', style: 'guard', vision: 660, aggression: 0.7, reaction: [0.3, 0.55], farm: 0.35 },
-  { name: 'Vex', color: '#a78bfa', visor: '#ede9fe', style: 'trapper', vision: 760, aggression: 0.95, reaction: [0.34, 0.62], farm: 0.25 },
-  { name: 'Kilo', color: '#fb923c', visor: '#ffedd5', style: 'farmer', vision: 560, aggression: 0.6, reaction: [0.36, 0.62], farm: 0.65 },
-  { name: 'Zane', color: '#22d3ee', visor: '#cffafe', style: 'hunter', vision: 860, aggression: 0.85, reaction: [0.22, 0.44], farm: 0.3 },
-  { name: 'Mira', color: '#f87171', visor: '#fee2e2', style: 'trapper', vision: 720, aggression: 0.9, reaction: [0.36, 0.66], farm: 0.3 },
-  { name: 'Ash', color: '#94a3b8', visor: '#f1f5f9', style: 'guard', vision: 620, aggression: 0.65, reaction: [0.34, 0.6], farm: 0.45 },
-  { name: 'Juno', color: '#34d399', visor: '#d1fae5', style: 'farmer', vision: 600, aggression: 0.62, reaction: [0.32, 0.58], farm: 0.6 },
-  { name: 'Pyro', color: '#fbbf24', visor: '#fef3c7', style: 'hunter', vision: 880, aggression: 0.95, reaction: [0.2, 0.42], farm: 0.2 },
-  { name: 'Echo', color: '#c084fc', visor: '#f3e8ff', style: 'trapper', vision: 700, aggression: 0.85, reaction: [0.38, 0.68], farm: 0.35 },
-  { name: 'Bolt', color: '#38bdf8', visor: '#e0f2fe', style: 'guard', vision: 640, aggression: 0.72, reaction: [0.3, 0.54], farm: 0.4 },
-  { name: 'Sly', color: '#fda4af', visor: '#fff1f2', style: 'farmer', vision: 580, aggression: 0.6, reaction: [0.34, 0.6], farm: 0.6 }
+  { name: 'Nova', color: '#f472b6', visor: '#fdf2f8', style: 'hunter', vision: 900, aggression: 0.95, reaction: [0.18, 0.38], farm: 0.15 },
+  { name: 'Rook', color: '#60a5fa', visor: '#e0f2fe', style: 'guard', vision: 660, aggression: 0.75, reaction: [0.3, 0.55], farm: 0.3 },
+  { name: 'Vex', color: '#a78bfa', visor: '#ede9fe', style: 'trapper', vision: 760, aggression: 0.97, reaction: [0.34, 0.62], farm: 0.2 },
+  { name: 'Kilo', color: '#fb923c', visor: '#ffedd5', style: 'farmer', vision: 560, aggression: 0.72, reaction: [0.36, 0.62], farm: 0.5 },
+  { name: 'Zane', color: '#22d3ee', visor: '#cffafe', style: 'hunter', vision: 860, aggression: 0.9, reaction: [0.22, 0.44], farm: 0.25 },
+  { name: 'Mira', color: '#f87171', visor: '#fee2e2', style: 'trapper', vision: 720, aggression: 0.93, reaction: [0.36, 0.66], farm: 0.25 },
+  { name: 'Ash', color: '#94a3b8', visor: '#f1f5f9', style: 'guard', vision: 620, aggression: 0.7, reaction: [0.34, 0.6], farm: 0.4 },
+  { name: 'Juno', color: '#34d399', visor: '#d1fae5', style: 'farmer', vision: 600, aggression: 0.72, reaction: [0.32, 0.58], farm: 0.45 },
+  { name: 'Pyro', color: '#fbbf24', visor: '#fef3c7', style: 'hunter', vision: 880, aggression: 0.97, reaction: [0.2, 0.42], farm: 0.15 },
+  { name: 'Echo', color: '#c084fc', visor: '#f3e8ff', style: 'trapper', vision: 700, aggression: 0.88, reaction: [0.38, 0.68], farm: 0.3 },
+  { name: 'Bolt', color: '#38bdf8', visor: '#e0f2fe', style: 'guard', vision: 640, aggression: 0.77, reaction: [0.3, 0.54], farm: 0.35 },
+  { name: 'Sly', color: '#fda4af', visor: '#fff1f2', style: 'farmer', vision: 580, aggression: 0.72, reaction: [0.34, 0.6], farm: 0.45 }
 ];
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -2864,6 +2869,10 @@ const UI = {
   statSpeed: document.getElementById('statSpeed'),
   shieldPill: document.getElementById('statShieldPill'),
   stealthBadge: document.getElementById('stealthBadge'),
+  stormChip: document.getElementById('hudStormChip'),
+  hazardChip: document.getElementById('hudHazardChip'),
+  hazardIcon: document.getElementById('hudHazardIcon'),
+  hazardText: document.getElementById('hudHazardText'),
   stormBanner: document.getElementById('stormBanner'),
   airdropBanner: document.getElementById('airdropBanner'),
   killFeed: document.getElementById('killFeed'),
@@ -2924,7 +2933,7 @@ const match = {
   elapsedTime: 0, safeRing: 1, stormInterval: 25, stormTimer: 25, stormTick: 0,
   stormWarning: false, warningDuration: 4.5, airdropTimer: 20,
   shake: 0, shakeEnabled: true, humanRank: 12, demoRestart: 0, hitFlash: 0, lastDeath: null,
-  humanSurvived: null, eventMode: false, eventGoldSpawned: false
+  humanSurvived: null, eventMode: false, eventGoldSpawned: false, suddenDeath: false
 };
 
 const cam = { x: WORLD_PX / 2, y: WORLD_PX / 2, zoom: 1 };
@@ -3295,6 +3304,7 @@ function initArena(isDemo = false, modeId = null, mapId = null) {
   match.stormWarning = false; match.airdropTimer = cfg.airdropTimer;
   match.shake = 0; match.hitFlash = 0; match.lastDeath = null;
   match.humanHeartsTaken = 0; match.selfKillEarly = false;
+  match.suddenDeath = false;
   match.localControls = (cfg.humans >= 2 && !isOnlineMode(cfg.id)) ? ['p1', 'p2'] : ['p1'];
   match.myControl = 'p1';
   match.bracketSlot = ''; match.bracketRival = '';
@@ -3478,7 +3488,7 @@ function makeFighter(idx, sp, name, color, visor, device = 'bot', team = 0, prof
     bombRange: evm && evm.range ? evm.range : 2, speedLevel: evm && evm.speed ? 3 : 1,
     canKick: false, shield: false,
     tacticalType: tactical, tacticalAmmo: { SHOCK: 0, CRYO: 0, C4: 0 },
-    invulnTimer: 0, dashTimer: 0, dashCooldown: 0, dashDirX: 0, dashDirY: 1,
+    invulnTimer: 0, dashTimer: 0, dashCooldown: 0, dashCooldownMax: 0, dashDirX: 0, dashDirY: 1,
     dashCount: 0, dashChargeLevel: 0,
     portalCooldown: 0.8, inBush: false,
     ai: {
@@ -3679,7 +3689,12 @@ function triggerShake(raw, wx = null, wy = null) {
 
 function addFloatingLabel(text, x, y, color = '#ffffff') {
   floatingLabels.push({ text, x, y, color, life: 1.1, maxLife: 1.1 });
+  // Teto rígido: um evento grande (muitas mortes juntas) não pode fazer o array
+  // crescer sem limite e pesar no GC.
+  if (floatingLabels.length > 60) floatingLabels.splice(0, floatingLabels.length - 60);
 }
+
+const PARTICLE_CAP = 900;
 
 function spawnParticles(x, y, color, count = 10, speed = 140, life = 0.5) {
   let n = Math.max(1, Math.round(count * (QUALITY.particles || 1)));
@@ -3689,6 +3704,7 @@ function spawnParticles(x, y, color, count = 10, speed = 140, life = 0.5) {
     const s = speed * (0.3 + Math.random() * 0.7);
     particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, color, life, maxLife: life, size: 2 + Math.random() * 3 });
   }
+  if (particles.length > PARTICLE_CAP) particles.splice(0, particles.length - PARTICLE_CAP);
 }
 
 function addKillFeed(killer, victim, mode) {
@@ -3981,17 +3997,9 @@ function cycleTactical(who = null) {
 }
 
 function tryDash(f) {
-  if (!f || !f.alive) return;
-  // Se já tem dash disponível na sequência dupla, usa imediatamente (pausa de 1s entre eles)
-  if (f.dashCount > 0) {
-    f.dashCount--;
-    doDash(f);
-    return;
-  }
-  // Se está em cooldown longo, não pode iniciar nova sequência
-  if (f.dashCooldown > 0) return;
-  // Inicia nova sequência: primeiro dash
-  f.dashCount = 1; // sobra 1 para o segundo dash
+  if (!f || !f.alive || f.dashCooldown > 0) return;
+  // O primeiro dash deixa mais um disponível após um intervalo curto.
+  f.dashCount = f.dashCount > 0 ? 0 : 1;
   doDash(f);
 }
 
@@ -4002,16 +4010,12 @@ function doDash(f) {
   else { dx /= len; dy /= len; }
   f.dashDirX = dx; f.dashDirY = dy;
   f.dashTimer = DASH_DURATION;
-  // Pausa de 1s entre os dois dashes da sequência
-  f.dashCooldown = f.dashCount > 0 ? 1 : DASH_COOLDOWN;
+  // Após o segundo dash, a recarga cresce a cada sequência completada.
+  f.dashCooldownMax = f.dashCount > 0 ? DASH_CHAIN_DELAY : DASH_RECHARGE_STEP * ++f.dashChargeLevel;
+  f.dashCooldown = f.dashCooldownMax;
   f.invulnTimer = Math.max(f.invulnTimer, 0.3);
   spawnParticles(f.x, f.y, '#22d3ee', 10, 140, 0.3);
   if (isMyFighter(f)) { SFX.playDash(); tutorialEvent('dash'); }
-  // Se acabou os dashes da sequência, aplica cooldown longo escalonado
-  if (f.dashCount === 0) {
-    f.dashCooldown = 5 + f.dashChargeLevel * 5;
-    f.dashChargeLevel++;
-  }
 }
 
 function updateBombs(dt) {
@@ -4580,9 +4584,13 @@ function botEscapeStep(f, extra = [], fuseLimit = 2.35) {
 
 function findDanger(f) {
   const { c: fc, r: fr } = worldToGrid(f.x, f.y);
+  // Lookup de dono por id, montado sob demanda (só em modos de time com bombas
+  // de aliado). Evita um fighters.find() por bomba a cada frame.
+  let ownerById = null;
   const sameTeam = b => {
     if (f.team === 0 || !b.ownerId) return false;
-    const owner = fighters.find(o => o.id === b.ownerId);
+    if (!ownerById) ownerById = new Map(fighters.map(o => [o.id, o]));
+    const owner = ownerById.get(b.ownerId);
     return !!owner && owner.team === f.team;
   };
   const alert = bombs.some(b => !b.exploded && b.ownerId === f.id && Math.hypot(b.x - f.x, b.y - f.y) < TILE_SIZE * 5);
@@ -4646,10 +4654,13 @@ function setBotStep(f, step, delay = 0.2) {
   f.ai.stepX = center.x; f.ai.stepY = center.y; f.ai.pathTimer = delay;
 }
 
-function replanBotPath(f) {
+function replanBotPath(f, dangerIn) {
   const start = worldToGrid(f.x, f.y);
   if (!inBounds(start.c, start.r)) return;
-  if (hazardCellType(start.c, start.r) === 'lava' && !findDanger(f)) {
+  // O perigo já foi calculado no updateAI; reaproveita em vez de varrer as
+  // bombas de novo (eram até 3 findDanger por frame por bot).
+  const danger = (dangerIn !== undefined) ? dangerIn : findDanger(f);
+  if (hazardCellType(start.c, start.r) === 'lava' && !danger) {
     const safeSteps = [];
     for (const [dc, dr] of BFS_DIRS_4) {
       const c = start.c + dc, r = start.r + dr;
@@ -4657,7 +4668,7 @@ function replanBotPath(f) {
     }
     if (safeSteps.length) { setBotStep(f, safeSteps[Math.floor(Math.random() * safeSteps.length)], 0.12); return; }
   }
-  if (findDanger(f)) {
+  if (danger) {
     const fuseLimit = Math.max(0.3, threatFuseAt(start.c, start.r));
     const step = botEscapeStep(f, [], fuseLimit);
     if (step && (step.c !== start.c || step.r !== start.r)) { setBotStep(f, step, 0.12); return; }
@@ -4899,7 +4910,9 @@ function decideBotAction(f) {
       if (botTryBomb(f, 1)) { setBotFleeTarget(f); return; }
     }
     else if ((alignedX || alignedY) && d <= TILE_SIZE * (f.bombRange + 0.25)) {
-      const chance = (alignedX && alignedY ? 0.95 : 0.7) * f.ai.aggression;
+      const aliveCount = fighters.filter(o => o.alive).length;
+      const finishMultiplier = aliveCount <= 4 ? 1.4 : 1;
+      const chance = (alignedX && alignedY ? 0.95 : 0.7) * f.ai.aggression * finishMultiplier;
       if (botTryBomb(f, chance)) { setBotFleeTarget(f); return; }
     }
     const step = botApproachStep(f, enemy);
@@ -4939,7 +4952,7 @@ function updateAI(f, dt) {
     decideBotAction(f);
   }
   const dangerNow = findDanger(f);
-  if (dangerNow || f.ai.pathTimer <= 0) replanBotPath(f);
+  if (dangerNow || f.ai.pathTimer <= 0) replanBotPath(f, dangerNow);
   const dx = f.ai.stepX - f.x, dy = f.ai.stepY - f.y;
   const d = Math.hypot(dx, dy);
   if (d > 6) {
@@ -4981,6 +4994,19 @@ function updateAI(f, dt) {
    ======================================================================== */
 function updateStormAndAirdrops(dt) {
   match.stormTimer -= dt;
+
+  // 💀 Morte súbita: quando sobram poucos vivos e a partida já demora,
+  // acelera o fechamento do anel para forçar o fim e evitar partidas arrastadas.
+  const aliveCount = fighters.filter(f => f.alive).length;
+  if (!match.suddenDeath && aliveCount <= 3 && match.elapsedTime > 120) {
+    match.suddenDeath = true;
+    match.stormInterval = Math.min(match.stormInterval, 6);
+    match.stormTimer = Math.min(match.stormTimer, 6);
+    match.warningDuration = Math.min(match.warningDuration, 2);
+    if (UI.stormBanner) UI.stormBanner.classList.remove('hidden');
+    if (typeof SFX.playWarning === 'function') SFX.playWarning();
+  }
+
   if (!match.stormWarning && match.stormTimer <= match.warningDuration && match.safeRing < MAX_RING) {
     match.stormWarning = true;
     UI.stormBanner.classList.remove('hidden');
@@ -5844,15 +5870,14 @@ function updateHUD() {
     UI.time.textContent = formatTime(shown);
   }
   UI.stormTimer.textContent = match.mode === 'TUTORIAL' ? '∞' : `${Math.max(0, Math.ceil(match.stormTimer))}s`;
-  const stormChip = document.getElementById('hudStormChip');
-  if (stormChip) stormChip.style.display = match.mode === 'DUEL' ? 'none' : '';
+  if (UI.stormChip) UI.stormChip.style.display = match.mode === 'DUEL' ? 'none' : '';
   UI.kills.textContent = human.kills;
   UI.statBombs.textContent = human.maxBombs;
   UI.statRange.textContent = human.bombRange;
   UI.statSpeed.textContent = human.speedLevel;
   UI.shieldPill.classList.toggle('hidden', !human.shield);
   UI.stealthBadge.classList.toggle('hidden', !human.inBush);
-  const hazardChip = document.getElementById('hudHazardChip');
+  const hazardChip = UI.hazardChip;
   if (hazardChip) {
     const hz = mapHazard();
     const info = hz ? HAZARD_INFO[hz] : null;
@@ -5862,8 +5887,8 @@ function updateHUD() {
       hazardChip.classList.toggle('hazard-warn', onLava);
       hazardChip.style.color = info.color;
       hazardChip.style.borderColor = info.color;
-      const iconEl = document.getElementById('hudHazardIcon');
-      const labelEl = document.getElementById('hudHazardText');
+      const iconEl = UI.hazardIcon;
+      const labelEl = UI.hazardText;
       if (iconEl) iconEl.textContent = info.icon;
       if (labelEl) {
         const pt = onLava && info.warnPt ? info.warnPt : info.pt;
@@ -5881,7 +5906,9 @@ function updateHUD() {
   const ammo = human.tacticalAmmo[human.tacticalType];
   UI.tacticalAmmo.textContent = ammo;
   UI.btnTactical.style.opacity = ammo > 0 ? '1' : '0.55';
-  UI.dashFill.style.height = human.dashCooldown <= 0 ? '100%' : `${Math.round((1 - human.dashCooldown / DASH_COOLDOWN) * 100)}%`;
+  const dashPct = human.dashCooldown > 0
+    ? Math.round(clamp(1 - human.dashCooldown / human.dashCooldownMax, 0, 1) * 100) : 100;
+  UI.dashFill.style.height = `${dashPct}%`;
   const bombSlotsFree = Math.max(0, human.maxBombs - human.activeBombs);
   const bombPct = human.maxBombs > 0 ? Math.round((bombSlotsFree / human.maxBombs) * 100) : 100;
   if (UI.bombFill) UI.bombFill.style.height = `${bombPct}%`;
@@ -5927,7 +5954,11 @@ const pads = {
   connected: { p1: false, p2: false },
   // Mapeia cada slot para o gamepad.index real, para que o jogador 2
   // continue no mesmo controle mesmo se outro aparelho for conectado antes.
-  slotIndex: { p1: null, p2: null }
+  slotIndex: { p1: null, p2: null },
+  // Reatribuição de slots é cara (Array.from/Set/sort). Não precisa rodar a
+  // cada frame: roda quando um controle conecta/desconecta (evento marca
+  // `dirty`) e, na dúvida, no máximo 1x por segundo.
+  dirty: true, lastSync: -1e9
 };
 
 function padList() {
@@ -5997,7 +6028,10 @@ function readMoveVector(slot) {
 }
 
 function pollGamepads() {
-  syncPadAssignments();
+  // Reatribuir slots a cada frame alocava Set/arrays/sort sem necessidade. Só
+  // sincroniza quando algo muda (evento de conexão) ou 1x por segundo.
+  const syncNow = performance.now();
+  if (pads.dirty || syncNow - pads.lastSync > 1000) { pads.dirty = false; pads.lastSync = syncNow; syncPadAssignments(); }
   const slots = ['p1', 'p2'];
   const dz = Math.max(0.05, (parseInt(settings.deadzone, 10) || 22) / 100);
   let changed = false;
@@ -8263,8 +8297,8 @@ function bindUI() {
   window.addEventListener('resize', () => { resize(); updateRotateGate(); });
   if (window.visualViewport) window.visualViewport.addEventListener('resize', resize);
   window.addEventListener('orientationchange', () => setTimeout(() => { resize(); updateRotateGate(); }, 120));
-  window.addEventListener('gamepadconnected', () => { syncPadAssignments(); updatePadStatus(); });
-  window.addEventListener('gamepaddisconnected', () => { syncPadAssignments(); updatePadStatus(); });
+  window.addEventListener('gamepadconnected', () => { pads.dirty = true; syncPadAssignments(); updatePadStatus(); });
+  window.addEventListener('gamepaddisconnected', () => { pads.dirty = true; syncPadAssignments(); updatePadStatus(); });
 }
 
 function copyFrom(id) {

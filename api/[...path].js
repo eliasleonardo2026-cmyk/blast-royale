@@ -12,6 +12,35 @@ const ROOM_TTL = Number(process.env.ROOM_TTL_MINUTES || 120) * 60;
 // A fila guarda lotes de relay (~até 24 mensagens cada).
 const MAX_QUEUE = 240;
 const MAX_BODY = 256 * 1024;
+// Rate limit simples por IP (janela fixa, em memória de cada invocação — não é
+// à prova de múltiplas instâncias, mas evita flood direto numa mesma).
+const rateBuckets = new Map();
+function clientIp(req) {
+  const fwd = req.headers['x-forwarded-for'];
+  if (typeof fwd === 'string' && fwd) {
+    const parts = fwd.split(',').map(s => s.trim()).filter(Boolean);
+    if (parts.length) return parts[parts.length - 1];
+  }
+  return (req.socket && req.socket.remoteAddress) || 'unknown';
+}
+function rateLimited(res, ip, bucket, limit, windowMs) {
+  const now = Date.now();
+  let entry = rateBuckets.get(`${bucket}:${ip}`);
+  if (!entry || now >= entry.reset) {
+    entry = { count: 0, reset: now + windowMs };
+    rateBuckets.set(`${bucket}:${ip}`, entry);
+  }
+  entry.count += 1;
+  if (entry.count > limit) {
+    sendJson(res, 429, { ok: false, error: 'rate-limited' });
+    return true;
+  }
+  return false;
+}
+setInterval(() => {
+  const now = Date.now();
+  rateBuckets.forEach((entry, key) => { if (now >= entry.reset) rateBuckets.delete(key); });
+}, 60000).unref();
 // Um jogador pode sumir sem mandar /leave (aba morta, crash, rede caindo).
 // No serverless não existe WebSocket para avisar da queda, então a liveness
 // vem das próprias requisições: cada /poll marca o papel como "visto" e, ao
@@ -291,6 +320,7 @@ async function handle(req, res, url) {
   }
 
   if (parts[1] === 'rooms' && parts.length === 2 && req.method === 'POST') {
+    if (rateLimited(res, clientIp(req), 'rooms:create', 10, 60000)) return;
     const body = await readBody(req);
     let created = null;
     for (let tries = 0; tries < 20 && !created; tries++) {
@@ -326,6 +356,7 @@ async function handle(req, res, url) {
   }
 
   if (parts[1] === 'rooms' && parts[3] === 'join' && req.method === 'POST') {
+    if (rateLimited(res, clientIp(req), 'rooms:join', 10, 60000)) return;
     const code = String(parts[2] || '').toUpperCase();
     const room = await getJson(metaKey(code));
     if (!room || room.closed) return sendJson(res, 404, { ok: false, error: 'room-not-found' });
@@ -345,6 +376,7 @@ async function handle(req, res, url) {
   }
 
   if (parts[1] === 'rooms' && parts[3] === 'signal' && req.method === 'POST') {
+    if (rateLimited(res, clientIp(req), 'rooms:signal', 60, 60000)) return;
     const code = String(parts[2] || '').toUpperCase();
     const room = await getJson(metaKey(code));
     if (!room || room.closed) return sendJson(res, 404, { ok: false, error: 'room-not-found' });
@@ -361,6 +393,7 @@ async function handle(req, res, url) {
   }
 
   if (parts[1] === 'rooms' && parts[3] === 'poll' && req.method === 'GET') {
+    if (rateLimited(res, clientIp(req), 'rooms:poll', 120, 60000)) return;
     const code = String(parts[2] || '').toUpperCase();
     const room = await getJson(metaKey(code));
     if (!room) return sendJson(res, 404, { ok: false, error: 'room-not-found' });

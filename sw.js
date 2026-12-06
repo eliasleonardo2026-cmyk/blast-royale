@@ -1,14 +1,19 @@
-const CACHE = 'blast-royale-v1.61.0';
+// Deve acompanhar o ?v= dos scripts e estilos em index.html.
+const APP_VERSION = 62;
+const CACHE = `blast-royale-v1.${APP_VERSION}.0`;
+const versioned = url => `${url}?v=${APP_VERSION}`;
 const APP_SHELL = [
   './',
   './index.html',
-  './script.js',
-  './script2.js',
-  './firebase-sync.js',
-  './social.js',
-  './style.css',
-  './ui-extra.css',
-  './tailwind.css',
+  ...[
+    './script.js',
+    './script2.js',
+    './firebase-sync.js',
+    './social.js',
+    './style.css',
+    './ui-extra.css',
+    './tailwind.css'
+  ].map(versioned),
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',

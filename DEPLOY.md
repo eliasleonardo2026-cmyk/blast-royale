@@ -4,12 +4,13 @@ O jogo em si roda no navegador do jogador. O que **não** pode ficar no seu PC �
 servidor de salas. Hospedando ele na nuvem, o site fica sempre no ar e só os
 jogadores precisam estar com o computador ligado durante a partida.
 
-> Depois que os dois jogadores conectam (canal P2P aberto), o servidor pode até
-> reiniciar/suspender que a partida continua normalmente.
+> O jogo usa um **servidor de retransmissão (relay) WebSocket** como transporte
+> das partidas online: o selo do HUD mostra `📡` e a partida roda pelo servidor,
+> sem depender de abrir portas nem de P2P direto. Enquanto o servidor estiver no
+> ar, a partida continua normalmente.
 >
-> Se o P2P não abrir (4G, CGNAT, Wi-Fi corporativo), o jogo passa sozinho para
-> o **relay do servidor** e a partida continua — sem TURN. Enquanto isso o
-> servidor precisa estar no ar. O selo do HUD mostra `📡` no relay.
+> Como o relay é o caminho principal, não é necessário configurar TURN para que
+> redes restritas (4G, CGNAT, Wi-Fi corporativo) funcionem.
 
 ---
 
@@ -37,7 +38,11 @@ O projeto já vem com `render.yaml`.
    É esse link que você manda para os amigos. Confira a URL exata no topo da
    página do serviço no Render (o nome do serviço pode ganhar um sufixo).
 
-### Configurar TURN no Render (para P2P em redes 4G/CGNAT)
+### Configurar TURN no Render (opcional — apenas para tentar P2P direto)
+
+O transporte principal já é o relay WebSocket, então TURN **não é necessário**
+para o jogo funcionar em redes 4G/CGNAT. Siga estes passos somente se quiser
+tentar P2P direto (menor latência) com o relay como fallback.
 
 Depois de criar o serviço no Render:
 

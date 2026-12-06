@@ -8,22 +8,28 @@
 /* ========================================================================
    17. ONLINE MULTIPLAYER (WebRTC)
    ======================================================================== */
-const NET_ICE = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'turn:177.52.161.107:3478', username: 'blast', credential: 'BlastTurn2026' }, { urls: 'turn:177.52.161.107:3478?transport=tcp', username: 'blast', credential: 'BlastTurn2026' }] };
+// ICE: somente servidores STUN públicos embutidos no cliente. O TURN (quando
+// necessário) é fornecido pelo servidor em /api/health e sobrescreve esta lista
+// em tempo de execução (netServerCheck), nunca credenciais fixas expostas no
+// código-fonte do cliente.
+const NET_ICE = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }] };
 
 /* ---------- Servidor de salas (sinalização WebRTC) ---------- */
 /* ⚙️ CONFIG ONLINE — onde ficam as PARTIDAS ONLINE (salas/WebSocket/movimento).
    - Preenchendo abaixo com a URL do LET'S CLOUD, o jogo manda o ONLINE pra lá,
      mesmo que a página seja servida pelo Render (que fica só p/ Solo/offline).
-   - Deixe '' para usar a própria URL de onde o jogo foi servido (servidor único).
+   - Em localhost ou na LAN, o servidor Node local é o padrão.
+   - Defina '' antes deste script para usar a origem do servidor Node em produção.
    Ex.: window.BLAST_SERVER = 'https://SEU-APP.letscloud.io';   */
-window.BLAST_SERVER = window.BLAST_SERVER || 'https://177-52-161-107.sslip.io';
+const NET_LOCAL_HOST = /^(?:localhost|\[::1\]|(?:127|10)\.(?:\d{1,3}\.){2}\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|.+\.(?:localhost|local))$/i.test(location.hostname);
+window.BLAST_SERVER ??= window.__BLAST_SERVER__ && NET_LOCAL_HOST ? '' : 'https://177-52-161-107.sslip.io';
+const NET_SERVER_OVERRIDE = (new URLSearchParams(location.search).get('server') || '').replace(/\/+$/, '');
 
 const netServer = {
   base: (() => {
     try {
       // 1) ?server=... sobrescreve sempre (útil p/ apontar p/ outro servidor).
-      const q = new URLSearchParams(location.search).get('server');
-      if (q) return String(q).replace(/\/+$/, '');
+      if (NET_SERVER_OVERRIDE) return NET_SERVER_OVERRIDE;
       // 2) Servidor ONLINE dedicado (Let's Cloud) — usado pelo modo online.
       const online = String(window.BLAST_SERVER || '').replace(/\/+$/, '');
       if (online && /^https?:\/\//.test(online)) return online;
@@ -1197,7 +1203,10 @@ async function netServerLeave(silent = false) {
 async function netServerCopyLink() {
   if (!netServer.code) return;
   const dict = netServerDict();
-  const url = `${location.origin}${location.pathname}?room=${netServer.code}`;
+  const invite = new URL(location.pathname, location.origin);
+  invite.searchParams.set('room', netServer.code);
+  if (NET_SERVER_OVERRIDE) invite.searchParams.set('server', NET_SERVER_OVERRIDE);
+  const url = invite.href;
   try {
     await navigator.clipboard.writeText(url);
     showToast(dict.serverCopied);
@@ -2018,7 +2027,7 @@ function netBuildSnapshot() {
     sr: match.safeRing, st: Math.round(match.stormTimer * 10) / 10,
     sw: match.stormWarning ? 1 : 0,
     ad: activeAirdrop ? { c: activeAirdrop.c, r: activeAirdrop.r, timer: Math.round(activeAirdrop.timer * 10) / 10, landed: !!activeAirdrop.landed } : null,
-    f: fighters.map(f => ({ i: f.id, d: f.device, n: f.name, c: f.color, v: f.visor, tm: f.team, x: Math.round(f.x * 10) / 10, y: Math.round(f.y * 10) / 10, a: Math.round(f.facingAngle * 100) / 100, hp: f.hp, mhp: f.maxHp, sh: f.shield ? 1 : 0, ck: f.canKick ? 1 : 0, ib: f.inBush ? 1 : 0, al: f.alive ? 1 : 0, k: f.kills, tt: f.tacticalType, ta: [f.tacticalAmmo.SHOCK, f.tacticalAmmo.CRYO, f.tacticalAmmo.C4], mb: f.maxBombs, br: f.bombRange, sl: f.speedLevel, dc: Math.round(f.dashCooldown * 100) / 100, it: Math.round(f.invulnTimer * 100) / 100, cs: f.cosmeticSkin || '', tr: f.trailId || 'none', xs: f.explosionSkin || 'classic', av: f.avatar || '', rk: f.cosmeticSkin ? rarityTier(cosmeticRarity('skins', f.cosmeticSkin)) : 0 })),
+    f: fighters.map(f => ({ i: f.id, d: f.device, n: f.name, c: f.color, v: f.visor, tm: f.team, x: Math.round(f.x * 10) / 10, y: Math.round(f.y * 10) / 10, a: Math.round(f.facingAngle * 100) / 100, hp: f.hp, mhp: f.maxHp, sh: f.shield ? 1 : 0, ck: f.canKick ? 1 : 0, ib: f.inBush ? 1 : 0, al: f.alive ? 1 : 0, k: f.kills, tt: f.tacticalType, ta: [f.tacticalAmmo.SHOCK, f.tacticalAmmo.CRYO, f.tacticalAmmo.C4], mb: f.maxBombs, br: f.bombRange, sl: f.speedLevel, dc: Math.round(f.dashCooldown * 100) / 100, dm: f.dashCooldownMax, it: Math.round(f.invulnTimer * 100) / 100, cs: f.cosmeticSkin || '', tr: f.trailId || 'none', xs: f.explosionSkin || 'classic', av: f.avatar || '', rk: f.cosmeticSkin ? rarityTier(cosmeticRarity('skins', f.cosmeticSkin)) : 0 })),
     b: bombs.filter(b => !b.exploded).map(b => ({ i: b.id, t: b.type, x: Math.round(b.x * 10) / 10, y: Math.round(b.y * 10) / 10, c: b.c, r: b.r, s: Math.round(b.seed * 100) / 100, f: Math.round(b.fuse * 100) / 100, sk: b.skinId || 'classic' })),
     x: explosions.map(ex => ({ i: ex.id, t: ex.type, x: Math.round(ex.x * 10) / 10, y: Math.round(ex.y * 10) / 10, cells: ex.cells, rad: ex.radius || 0, col: ex.color, ct: ex.center, rt: ex.tier || 0, tm: Math.round(ex.timer * 100) / 100, mt: ex.maxTimer })),
     p: powerups.map(pu => ({ t: pu.type, x: Math.round(pu.x * 10) / 10, y: Math.round(pu.y * 10) / 10, b: Math.round(pu.bobPhase * 100) / 100 })),
@@ -2090,9 +2099,15 @@ function netApplySnapshot(s) {
     f.netX = d.x; f.netY = d.y; f.facingAngle = d.a;
     f.hp = d.hp; f.maxHp = d.mhp; f.shield = !!d.sh; f.inBush = !!d.ib; f.alive = !!d.al;
     f.kills = d.k; f.tacticalType = d.tt;
-    f.tacticalAmmo = { SHOCK: d.ta[0], CRYO: d.ta[1], C4: d.ta[2] };
+    const ta = Array.isArray(d.ta) ? d.ta : [];
+    f.tacticalAmmo = { SHOCK: Number(ta[0]) || 0, CRYO: Number(ta[1]) || 0, C4: Number(ta[2]) || 0 };
     f.maxBombs = d.mb; f.bombRange = d.br; f.speedLevel = d.sl;
-    f.dashCooldown = d.dc; f.invulnTimer = d.it;
+    const remaining = Number(d.dc) || 0;
+    // Em hosts antigos, estima a duração pelo maior valor observado nesta recarga.
+    f.dashCooldownMax = remaining <= 0 ? 0 : (d.dm || (remaining > f.dashCooldown
+      ? Math.max(DASH_CHAIN_DELAY, remaining) : f.dashCooldownMax));
+    f.dashCooldown = remaining;
+    f.invulnTimer = d.it;
     f.canKick = !!d.ck;
     f.cosmeticSkin = d.cs || null;
     f.trailId = d.tr || 'none';
@@ -2232,6 +2247,10 @@ const CHROMA_COLORS = [
   { id: 'PURPLE', hex: '#a855f7', name: 'ROXO' },
   { id: 'CYAN',   hex: '#06b6d4', name: 'CIANO' }
 ];
+// Lookup O(1) por id (antes era CHROMA_COLORS.find a cada plataforma/frame) e
+// sombreamentos fixos por cor (antes parseava hex 2x por plataforma/frame).
+const CHROMA_COLOR_BY_ID = new Map(CHROMA_COLORS.map(c => [c.id, c]));
+CHROMA_COLORS.forEach(c => { c.edgeDark = shadeColor(c.hex, -40); c.edgeLight = shadeColor(c.hex, 30); });
 
 const CHROMA_GRID = 7;
 const CHROMA_TILE_MAX = 96;
@@ -2659,7 +2678,7 @@ function startChromaFall() {
           y: p.y + chroma.tile / 2,
           vx: (Math.random() - 0.5) * 300,
           vy: (Math.random() - 0.5) * 300 - 100,
-          color: CHROMA_COLORS.find(c => c.id === p.color).hex,
+          color: (CHROMA_COLOR_BY_ID.get(p.color) || CHROMA_COLORS[0]).hex,
           life: 0.8, maxLife: 0.8,
           size: 3 + Math.random() * 3
         });
@@ -2719,6 +2738,33 @@ function endChromaDrop() {
   }, 800);
 }
 
+/* Gradientes do Chroma Drop em cache por cor (e tamanho/raio). Antes, cada
+   plataforma e cada jogador criavam um gradiente por frame. */
+const chromaGradCache = new Map();
+function chromaPlatformGrad(hex, tile) {
+  const key = 'p' + hex + '|' + tile;
+  let g = chromaGradCache.get(key);
+  if (!g) {
+    g = chroma.ctx.createLinearGradient(0, 0, 0, tile);
+    g.addColorStop(0, hex);
+    g.addColorStop(1, shadeColor(hex, -40));
+    chromaGradCache.set(key, g);
+  }
+  return g;
+}
+function chromaPlayerGrad(color, radius) {
+  const key = 'h' + color + '|' + radius;
+  let g = chromaGradCache.get(key);
+  if (!g) {
+    g = chroma.ctx.createRadialGradient(-4, -4, 2, 0, 0, radius);
+    g.addColorStop(0, '#ffffff');
+    g.addColorStop(0.3, color);
+    g.addColorStop(1, shadeColor(color, -50));
+    chromaGradCache.set(key, g);
+  }
+  return g;
+}
+
 function drawChromaDrop() {
   if (!chroma.active || !chroma.ctx) return;
   
@@ -2754,7 +2800,7 @@ function drawChromaDrop() {
   chroma.platforms.forEach(p => {
     if (!p.alive && !p.falling) return;
     
-    const colorData = CHROMA_COLORS.find(c => c.id === p.color);
+    const colorData = CHROMA_COLOR_BY_ID.get(p.color);
     const bob = Math.sin(nowT * 2 + p.bobPhase) * 3;
     const px = p.x;
     const py = p.y + bob + (p.falling ? p.fallY : 0);
@@ -2773,32 +2819,33 @@ function drawChromaDrop() {
       ctx.globalAlpha = Math.min(1, 0.35 + p.spawnT);
     }
     
+    // Desenha a plataforma na origem (translate) para reaproveitar o gradiente
+    // cacheado por cor em vez de recriá-lo a cada frame.
+    ctx.translate(px, py);
+    const tile = chroma.tile;
     ctx.fillStyle = 'rgba(0,0,0,0.4)';
     ctx.beginPath();
-    ctx.ellipse(px + chroma.tile / 2, py + chroma.tile - 5, chroma.tile * 0.4, 8, 0, 0, Math.PI * 2);
+    ctx.ellipse(tile / 2, tile - 5, tile * 0.4, 8, 0, 0, Math.PI * 2);
     ctx.fill();
     
-    const grad = ctx.createLinearGradient(px, py, px, py + chroma.tile);
-    grad.addColorStop(0, colorData.hex);
-    grad.addColorStop(1, shadeColor(colorData.hex, -40));
-    ctx.fillStyle = grad;
-    chromaRoundRect(ctx, px + 4, py + 4, chroma.tile - 8, chroma.tile - 8, Math.max(6, chroma.tile * 0.14));
+    ctx.fillStyle = chromaPlatformGrad(colorData.hex, tile);
+    chromaRoundRect(ctx, 4, 4, tile - 8, tile - 8, Math.max(6, tile * 0.14));
     ctx.fill();
     
-    ctx.strokeStyle = shadeColor(colorData.hex, 30);
+    ctx.strokeStyle = colorData.edgeLight;
     ctx.lineWidth = 3;
-    chromaRoundRect(ctx, px + 4, py + 4, chroma.tile - 8, chroma.tile - 8, Math.max(6, chroma.tile * 0.14));
+    chromaRoundRect(ctx, 4, 4, tile - 8, tile - 8, Math.max(6, tile * 0.14));
     ctx.stroke();
     
     ctx.fillStyle = 'rgba(255,255,255,0.15)';
-    chromaRoundRect(ctx, px + 10, py + 10, chroma.tile - 20, (chroma.tile - 20) / 2, Math.max(4, chroma.tile * 0.09));
+    chromaRoundRect(ctx, 10, 10, tile - 20, (tile - 20) / 2, Math.max(4, tile * 0.09));
     ctx.fill();
     
     if (chroma.currentColor && p.color === chroma.currentColor.id && chroma.phase === 'running') {
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 2;
       ctx.setLineDash([8, 4]);
-      chromaRoundRect(ctx, px + 2, py + 2, chroma.tile - 4, chroma.tile - 4, Math.max(7, chroma.tile * 0.16));
+      chromaRoundRect(ctx, 2, 2, tile - 4, tile - 4, Math.max(7, tile * 0.16));
       ctx.stroke();
       ctx.setLineDash([]);
     }
@@ -2822,18 +2869,18 @@ function drawChromaDrop() {
       ctx.fill();
     }
     
-    const grad = ctx.createRadialGradient(px - 4, py - 4, 2, px, py, pl.radius);
-    grad.addColorStop(0, '#ffffff');
-    grad.addColorStop(0.3, pl.color);
-    grad.addColorStop(1, shadeColor(pl.color, -50));
-    ctx.fillStyle = grad;
+    // Corpo do jogador: gradiente cacheado por cor/raio, desenhado na origem.
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.fillStyle = chromaPlayerGrad(pl.color, pl.radius);
     ctx.beginPath();
-    ctx.arc(px, py, pl.radius, 0, Math.PI * 2);
+    ctx.arc(0, 0, pl.radius, 0, Math.PI * 2);
     ctx.fill();
-    
+
     ctx.strokeStyle = '#ffffff';
     ctx.lineWidth = 2;
     ctx.stroke();
+    ctx.restore();
     
     ctx.fillStyle = pl.visor;
     ctx.beginPath();
@@ -3317,11 +3364,11 @@ function drawStormRingWarning() {
 function drawHitVignette() {
   if (!(match.hitFlash > 0)) return;
   const a = Math.min(1, match.hitFlash / 0.45);
-  const grad = ctx.createRadialGradient(viewW / 2, viewH / 2, Math.min(viewW, viewH) * 0.28, viewW / 2, viewH / 2, Math.max(viewW, viewH) * 0.72);
-  grad.addColorStop(0, 'rgba(244,63,94,0)');
-  grad.addColorStop(1, `rgba(225,29,72,${0.55 * a})`);
-  ctx.fillStyle = grad;
+  ctx.save();
+  ctx.globalAlpha = 0.55 * a;
+  ctx.fillStyle = vignetteGrad('225,29,72', 0.28, 0.72);
   ctx.fillRect(0, 0, viewW, viewH);
+  ctx.restore();
 }
 
 function tileHash(c, r) {
@@ -4234,15 +4281,33 @@ function drawCryoTile(x, y) {
   ctx.strokeStyle = 'rgba(165,243,252,0.65)'; ctx.lineWidth = 1.5; ctx.stroke();
 }
 
+/* Cache de gradientes radiais por chave (cor + geometria). Gradientes do canvas
+   são transformados só no momento do desenho (confirmado), então criar na
+   origem e desenhar sob translate(x,y) dá o mesmo resultado — sem alocar um
+   CanvasGradient por entidade a cada frame. */
+const radialGradCache = new Map();
+function radialCachedGrad(key, x0, y0, r0, x1, y1, r1, stops) {
+  let g = radialGradCache.get(key);
+  if (!g) {
+    if (radialGradCache.size > 64) radialGradCache.clear();
+    g = ctx.createRadialGradient(x0, y0, r0, x1, y1, r1);
+    for (const [off, col] of stops) g.addColorStop(off, col);
+    radialGradCache.set(key, g);
+  }
+  return g;
+}
+
 function drawPortals() {
   portals.forEach(p => {
     const { x, y } = tileCenter(p.c, p.r);
     const pulse = 0.72 + Math.sin(nowT * 3 + p.c) * 0.12;
     ctx.save(); ctx.globalAlpha = 0.85;
-    const grad = ctx.createRadialGradient(x, y, 2, x, y, TILE_SIZE * 0.55);
-    grad.addColorStop(0, p.color); grad.addColorStop(1, 'rgba(15,23,42,0)');
+    const grad = radialCachedGrad('portal|' + p.color, 0, 0, 2, 0, 0, TILE_SIZE * 0.55, [[0, p.color], [1, 'rgba(15,23,42,0)']]);
+    ctx.save();
+    ctx.translate(x, y);
     ctx.fillStyle = grad;
-    ctx.beginPath(); ctx.arc(x, y, TILE_SIZE * 0.55, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(0, 0, TILE_SIZE * 0.55, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
     ctx.strokeStyle = p.color; ctx.lineWidth = 2.5;
     ctx.beginPath(); ctx.arc(x, y, TILE_SIZE * 0.34 * pulse, nowT * 2, nowT * 2 + Math.PI * 1.5); ctx.stroke();
     ctx.beginPath(); ctx.arc(x, y, TILE_SIZE * 0.22, -nowT * 2.5, -nowT * 2.5 + Math.PI * 1.2); ctx.stroke();
@@ -4255,10 +4320,12 @@ function drawPowerups() {
     const meta = POWERUP_TYPES[pu.type];
     const bob = Math.sin(nowT * 3 + pu.bobPhase) * 3;
     ctx.save(); ctx.globalAlpha = 0.9;
-    const glow = ctx.createRadialGradient(pu.x, pu.y + bob, 2, pu.x, pu.y + bob, 20);
-    glow.addColorStop(0, meta.color); glow.addColorStop(1, 'rgba(15,23,42,0)');
+    const glow = radialCachedGrad('powerup|' + meta.color, 0, 0, 2, 0, 0, 20, [[0, meta.color], [1, 'rgba(15,23,42,0)']]);
+    ctx.save();
+    ctx.translate(pu.x, pu.y + bob);
     ctx.fillStyle = glow;
-    ctx.beginPath(); ctx.arc(pu.x, pu.y + bob, 20, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(0, 0, 20, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
     ctx.strokeStyle = meta.color; ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.arc(pu.x, pu.y + bob, 12, 0, Math.PI * 2); ctx.stroke();
     ctx.font = '17px "Segoe UI Emoji", sans-serif';
@@ -4286,7 +4353,17 @@ function drawBlastTelegraphs() {
       ctx.restore();
       continue;
     }
-    const cells = bombBlastPreview(b);
+    // Células do telegrafe são estáveis enquanto a bomba não anda (chute) nem
+    // o grid muda (caixa destruída). Cacheia por gridRev + célula/rota + tipo,
+    // em vez de realocar o array a cada frame.
+    const bc = Math.floor(b.x / TILE_SIZE), br = Math.floor(b.y / TILE_SIZE);
+    let cells;
+    if (b.cells && b.cellsRev === gridRev && b.cellsC === bc && b.cellsR === br && b.cellsType === b.type) {
+      cells = b.cells;
+    } else {
+      cells = bombBlastPreview(b);
+      b.cells = cells; b.cellsRev = gridRev; b.cellsC = bc; b.cellsR = br; b.cellsType = b.type;
+    }
     ctx.save();
     for (const cell of cells) {
       const x = cell.c * TILE_SIZE, y = cell.r * TILE_SIZE;
@@ -4434,10 +4511,12 @@ function drawBombs() {
     const blink = b.fuse < 0.9 ? 0.55 + Math.abs(Math.sin(nowT * 16)) * 0.45 : 1;
     const pulse = 1 + Math.sin(nowT * 10 + b.seed) * 0.07;
     ctx.save(); ctx.globalAlpha = blink;
-    const glow = ctx.createRadialGradient(b.x, b.y, 2, b.x, b.y, 26);
-    glow.addColorStop(0, meta.color); glow.addColorStop(1, 'rgba(15,23,42,0)');
+    const glow = radialCachedGrad('bombglow|' + meta.color, 0, 0, 2, 0, 0, 26, [[0, meta.color], [1, 'rgba(15,23,42,0)']]);
+    ctx.save();
+    ctx.translate(b.x, b.y);
     ctx.fillStyle = glow;
-    ctx.beginPath(); ctx.arc(b.x, b.y, 26, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(0, 0, 26, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
     if (isNormal) {
       const bombCosmetic = getBombSkin(b.skinId);
       drawBombSkinBody(b, bombCosmetic, pulse);
@@ -4550,14 +4629,14 @@ function drawFighters() {
     ctx.beginPath(); ctx.arc(0, 1, 2.6, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
 
-    // Corpo
-    const grad = ctx.createRadialGradient(f.x - 5, f.y - 7, 2, f.x, f.y, PLAYER_RADIUS * 1.1);
-    grad.addColorStop(0, '#ffffff');
-    grad.addColorStop(0.28, bodyColor);
-    grad.addColorStop(0.86, shadeColor(bodyColor, -42));
-    grad.addColorStop(1, '#0b1220');
-    ctx.beginPath(); ctx.arc(f.x, f.y, PLAYER_RADIUS, 0, Math.PI * 2);
-    ctx.fillStyle = grad; ctx.fill();
+    // Corpo (gradiente cacheado por cor; desenha via translate)
+    const bodyGrad = radialCachedGrad('body|' + bodyColor, -5, -7, 2, 0, 0, PLAYER_RADIUS * 1.1,
+      [[0, '#ffffff'], [0.28, bodyColor], [0.86, shadeColor(bodyColor, -42)], [1, '#0b1220']]);
+    ctx.save();
+    ctx.translate(f.x, f.y);
+    ctx.beginPath(); ctx.arc(0, 0, PLAYER_RADIUS, 0, Math.PI * 2);
+    ctx.fillStyle = bodyGrad; ctx.fill();
+    ctx.restore();
 
     ctx.beginPath();
     ctx.arc(f.x, f.y, PLAYER_RADIUS - 4.5, -2.5, -0.4);
@@ -4787,6 +4866,24 @@ function drawLabels() {
   });
 }
 
+/* Gradientes de vinheta (tempestade/atingido) só dependem do tamanho da tela e
+   do raio — não do tempo. Ficam em cache e a intensidade é aplicada por
+   globalAlpha, evitando criar um CanvasGradient por frame nessas telas cheias. */
+const vignetteCache = new Map();
+function vignetteGrad(rgb, innerRatio, outerRatio) {
+  const key = `${viewW}x${viewH}:${rgb}:${innerRatio}:${outerRatio}`;
+  let g = vignetteCache.get(key);
+  if (!g) {
+    if (vignetteCache.size > 8) vignetteCache.clear();
+    const minR = Math.min(viewW, viewH), maxR = Math.max(viewW, viewH);
+    g = ctx.createRadialGradient(viewW / 2, viewH / 2, minR * innerRatio, viewW / 2, viewH / 2, maxR * outerRatio);
+    g.addColorStop(0, `rgba(${rgb},0)`);
+    g.addColorStop(1, `rgba(${rgb},1)`);
+    vignetteCache.set(key, g);
+  }
+  return g;
+}
+
 function drawStormVignette() {
   const h = getHuman();
   let outside = false;
@@ -4797,11 +4894,11 @@ function drawStormVignette() {
   }
   if (!match.stormWarning && !outside) return;
   const pulse = outside ? 0.48 + Math.sin(nowT * 6) * 0.12 : 0.35 + Math.sin(nowT * 4) * 0.12;
-  const grad = ctx.createRadialGradient(viewW / 2, viewH / 2, Math.min(viewW, viewH) * 0.32, viewW / 2, viewH / 2, Math.max(viewW, viewH) * 0.75);
-  grad.addColorStop(0, 'rgba(244,63,94,0)');
-  grad.addColorStop(1, `rgba(190,18,60,${pulse})`);
-  ctx.fillStyle = grad;
+  ctx.save();
+  ctx.globalAlpha = pulse;
+  ctx.fillStyle = vignetteGrad('190,18,60', 0.32, 0.75);
   ctx.fillRect(0, 0, viewW, viewH);
+  ctx.restore();
 }
 
 function drawMapPreview() {
@@ -4874,7 +4971,12 @@ function drawMapPreview() {
 
 let radarBase = null;
 let radarBaseRev = -1;
+let radarRenderAt = 0;
 function renderRadar() {
+  // Redesenhar o radar a cada frame (varre GRID_SIZE² 2x) é desperdício: ele é
+  // um círculo de 88px. Atualiza ~15x por segundo, que já parece contínuo.
+  if (nowT < radarRenderAt) return;
+  radarRenderAt = nowT + 0.066;
   const S = 88;
   const scale = S / WORLD_PX;
   if (!radarBase) { radarBase = document.createElement('canvas'); radarBase.width = S; radarBase.height = S; }
