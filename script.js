@@ -56,6 +56,8 @@ const I18N = {
     tagLocal: "MULTIPLAYER LOCAL • 2 JOGADORES", tagLocalDuel: "DUELO LOCAL • 1 V 1",
     tagOnline: "MULTIPLAYER ONLINE • 1 CONTRA 1",
     tagTeam1v1: "🥊 DUELO 1 v 1", tagTeam2v2: "⚔️ EQUIPE 2 v 2", tagTeam3v3: "🛡️ GUERRA 3 v 3", tagTeam4v4: "🛡️ GUERRA 4 v 4",
+    modeTimeSolo: "≈ 4–6 min", modeTimeDuel: "≈ 1–2 min", modeTimeLocal: "≈ 3–5 min", modeTimeOnline: "≈ 3–5 min",
+    modeTimeTeam2v2: "≈ 4–6 min", modeTimeTeam3v3: "≈ 5–7 min", modeTimeTeam4v4: "≈ 6–8 min",
     hintSolo: "WASD • ESPAÇO • E • Q • SHIFT",
     hintLocal: "P1: WASD / ESPAÇO / E / Q / SHIFT ESQ.  ·  P2: SETAS / ENTER / . / , / SHIFT DIR.",
     padOne: "1 controle conectado", padTwo: "2 controles conectados",
@@ -70,6 +72,7 @@ const I18N = {
     netLostTitle: "CONEXÃO PERDIDA!", netLostSub: "O outro jogador saiu ou a rede caiu.",
     shareBtn: "Enviar", pasteBtn: "Colar",
     netAutoCopied: "Código copiado! Envie para o amigo.",
+    oppAway: "{name} saiu do foco",
     teamWinSub: "Seu time dominou a arena!", teamLoseSub: "Seu time foi eliminado!",
     teamWinTitle: "VITÓRIA DO TIME!", teamLoseTitle: "DERROTA DO TIME",
     teamWinBadge: "TIME 1 VENCEU!", teamLoseBadge: "TIME 2 VENCEU!",
@@ -331,6 +334,8 @@ const I18N = {
     tagLocal: "LOCAL MULTIPLAYER • 2 PLAYERS", tagLocalDuel: "LOCAL DUEL • 1 V 1",
     tagOnline: "ONLINE MULTIPLAYER • 1 VERSUS 1",
     tagTeam1v1: "🥊 DUEL 1 v 1", tagTeam2v2: "⚔️ TEAM 2 v 2", tagTeam3v3: "🛡️ WAR 3 v 3", tagTeam4v4: "🛡️ WAR 4 v 4",
+    modeTimeSolo: "≈ 4–6 min", modeTimeDuel: "≈ 1–2 min", modeTimeLocal: "≈ 3–5 min", modeTimeOnline: "≈ 3–5 min",
+    modeTimeTeam2v2: "≈ 4–6 min", modeTimeTeam3v3: "≈ 5–7 min", modeTimeTeam4v4: "≈ 6–8 min",
     hintSolo: "WASD • SPACE • E • Q • SHIFT",
     hintLocal: "P1: WASD / SPACE / E / Q / L-SHIFT  ·  P2: ARROWS / ENTER / . / , / R-SHIFT",
     padOne: "1 gamepad connected", padTwo: "2 gamepads connected",
@@ -345,6 +350,7 @@ const I18N = {
     netLostTitle: "CONNECTION LOST!", netLostSub: "The other player left or the network dropped.",
     shareBtn: "Share", pasteBtn: "Paste",
     netAutoCopied: "Code copied! Send it to your friend.",
+    oppAway: "{name} is away from the screen",
     teamWinSub: "Your team dominated the arena!", teamLoseSub: "Your team was eliminated!",
     teamWinTitle: "TEAM VICTORY!", teamLoseTitle: "TEAM DEFEAT",
     teamWinBadge: "TEAM 1 WINS!", teamLoseBadge: "TEAM 2 WINS!",
@@ -1008,7 +1014,7 @@ const TACTICAL_ORDER = ['SHOCK', 'CRYO', 'C4'];
 
 /* 🆕 MODOS DE TIME */
 const MODE_CONFIG = {
-  SOLO:      { id: 'SOLO',      humans: 1, bots: 15, stormInterval: 22, stormDelay: 30, startRing: 0, airdropTimer: 18, teamMode: false },
+  SOLO:      { id: 'SOLO',      humans: 1, bots: 15, stormInterval: 16, stormDelay: 20, startRing: 0, airdropTimer: 18, teamMode: false },
   DUEL:      { id: 'DUEL',      humans: 1, bots: 1,  stormInterval: 999, stormDelay: 999, startRing: 0, airdropTimer: 999, teamMode: false, duel: true, grid: 15 },
   TEAM1v1:   { id: 'TEAM1v1',   humans: 1, bots: 1,  stormInterval: 17, stormDelay: 25, startRing: 3, airdropTimer: 9,  teamMode: true, teamSize: 1 },
   TEAM2v2:   { id: 'TEAM2v2',   humans: 1, bots: 3,  stormInterval: 21, stormDelay: 33, startRing: 2, airdropTimer: 12, teamMode: true, teamSize: 2 },
@@ -4998,7 +5004,7 @@ function updateStormAndAirdrops(dt) {
   // 💀 Morte súbita: quando sobram poucos vivos e a partida já demora,
   // acelera o fechamento do anel para forçar o fim e evitar partidas arrastadas.
   const aliveCount = fighters.filter(f => f.alive).length;
-  if (!match.suddenDeath && aliveCount <= 3 && match.elapsedTime > 120) {
+  if (!match.suddenDeath && aliveCount <= 3 && match.elapsedTime > 100) {
     match.suddenDeath = true;
     match.stormInterval = Math.min(match.stormInterval, 6);
     match.stormTimer = Math.min(match.stormTimer, 6);
@@ -7002,6 +7008,7 @@ function shopItemHtml(kind, item, dict) {
     </div>
     <div class="shop-item-foot">
       <span class="shop-rarity">${rarityLabel}</span>
+      <span class="shop-cosmetic">SÓ VISUAL</span>
       ${btn}
     </div>
   </div>`;
@@ -7583,6 +7590,8 @@ function setSelectedMode(id) {
     duelRow.style.display = id === 'DUEL' ? 'flex' : 'none';
   }
   if (UI.hintText) UI.hintText.textContent = (id === 'LOCAL') ? dict.hintLocal : dict.hintSolo;
+  const mt = document.getElementById('modeTime');
+  if (mt) mt.textContent = dict[`modeTime${id}`] || dict.modeTimeSolo;
   savePrefs({ mode: id });
   refreshDemo();
 }

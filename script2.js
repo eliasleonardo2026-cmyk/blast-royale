@@ -406,6 +406,17 @@ function netHandleMessage(msg) {
   }
   else if (msg.t === 'rm') netOnRematchRequest();
   else if (msg.t === 'vs') { if (window.VoiceChat) window.VoiceChat.onSignalReceived(msg.k, msg.d); }
+  else if (msg.t === 'focus') {
+    const el = document.getElementById('focusStatus');
+    const name = msg.n || 'Oponente';
+    if (msg.v === false && el) {
+      el.textContent = name + ' saiu do foco';
+      el.classList.remove('hidden');
+      showToast((I18N[currentLang] || {}).oppAway || name + ' está fora da tela');
+    } else if (msg.v !== false && el) {
+      el.classList.add('hidden');
+    }
+  }
   else if (msg.t === 'start') {
     // Convidado sincroniza o countdown 3,2,1 pelo timestamp que o host mandou.
     if (net.role === 'guest') showCountdownOverlay(Number(msg.at) || (Date.now() + 3000));
@@ -1601,8 +1612,8 @@ const VoiceChat = (() => {
     if (typeof VoiceChat.transport === 'function') {
       try { VoiceChat.transport(kind, payload); return; } catch (e) {}
     }
-    // No relay a mídia P2P da voz também não abriria: o chat fica oculto.
-    if (net.relay) return;
+    // No relay o chat de voz também viaja pelo canal de dados do jogo
+    // (netSend já suporta relay WebSocket), não apenas P2P direto.
     if (netSend(msg)) { flushSignals(); return; }
     if (state.pendingSignals.length < 40) state.pendingSignals.push(msg);
   }
@@ -5143,6 +5154,21 @@ window.onload = function () {
     bindChromaUI(); // 🎨 Chroma Drop
     applySettings();
     syncSettingsUI();
+
+    // Destacar o tutorial se ainda não foi concluído (primeira vez)
+    if (typeof tutorial !== 'undefined' && !tutorial.finished) {
+      const tutBtn = document.getElementById('btnTutorial');
+      if (tutBtn) {
+        tutBtn.classList.add('bg-cyan-400/30', 'border-cyan-400', 'animate-pulse');
+        tutBtn.setAttribute('aria-label', 'TUTORIAL DE PRIMEIRA PARTIDA');
+      }
+    }
+
+    // Avisar o oponente online quando o jogador local sai/volta ao foco da tela.
+    document.addEventListener('visibilitychange', () => {
+      if (!isOnlineMode(match.mode) && !match.netRole) return;
+      netSend({ t: 'focus', v: !document.hidden, n: GameState.state.profile.nick || 'Jogador' });
+    });
     
     if (UI.nameInput && prefs.name) UI.nameInput.value = prefs.name;
     const p2El = document.getElementById('player2NameInput');

@@ -86,6 +86,7 @@
           <span class="text-xs">☢️</span>
           <span id="hudStormTimer" class="font-display font-bold text-xs text-rose-400">25s</span>
         </div>
+        <span id="focusStatus" class="hidden px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-300 font-display font-bold text-[10px] whitespace-nowrap animate-pulse">Oponente fora da tela</span>
       </div>
 
       <!-- Placar compacto do Duelo 1v1 (MD3/MD5) -->
@@ -383,6 +384,7 @@
     <!-- Header -->
     <div class="flex items-center justify-between gap-2">
       <span id="modeBadge" class="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-400 font-display font-bold text-[10px] tracking-wider whitespace-nowrap overflow-hidden text-ellipsis">BATTLE ROYALE • 16 LUTADORES</span>
+      <span id="modeTime" class="px-2 py-1 rounded-lg bg-slate-800/60 border border-slate-700 text-slate-300 font-display font-bold text-[10px] tracking-wider whitespace-nowrap">≈ 4–6 min</span>
       <div class="flex items-center gap-1.5 shrink-0">
         <button id="btnOpenSocial" type="button" title="Mensagens e Amigos" class="w-8 h-8 rounded-lg bg-slate-800 border border-slate-700 text-sm active:scale-90 transition" onclick="if(window.SocialUI)SocialUI.open()">💬<span id="socialBadge" class="social-badge hidden"></span></button>
         <button id="btnAchievements" type="button" title="Conquistas" class="w-8 h-8 rounded-lg bg-slate-800 border border-slate-700 text-sm active:scale-90 transition">🏆</button>
