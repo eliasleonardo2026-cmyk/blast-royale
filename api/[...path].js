@@ -320,7 +320,7 @@ async function handle(req, res, url) {
   }
 
   if (parts[1] === 'rooms' && parts.length === 2 && req.method === 'POST') {
-    if (rateLimited(res, clientIp(req), 'rooms:create', 10, 60000)) return;
+    if (rateLimited(res, clientIp(req), 'rooms:create', 3, 60000)) return;
     const body = await readBody(req);
     let created = null;
     for (let tries = 0; tries < 20 && !created; tries++) {

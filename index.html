@@ -89,6 +89,19 @@
         <span id="focusStatus" class="hidden px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-300 font-display font-bold text-[10px] whitespace-nowrap animate-pulse">Oponente fora da tela</span>
       </div>
 
+      <!-- Chat rápido online (só aparece em partidas online) -->
+      <div id="hudChatQuick" class="hidden flex gap-1 mt-1">
+        <button type="button" class="hud-chat-btn" data-chat="boa" title="Boa jogada!">👍</button>
+        <button type="button" class="hud-chat-btn" data-chat="cuidado" title="Cuidado!">⚠️</button>
+        <button type="button" class="hud-chat-btn" data-chat="vamos" title="Vamos!">💪</button>
+        <button type="button" class="hud-chat-btn" data-chat="gg" title="GG">🤝</button>
+        <button type="button" class="hud-chat-btn" data-chat="ops" title="Ops!">🙈</button>
+        <button type="button" class="hud-chat-btn" data-chat="espera" title="Espera!">⏸️</button>
+      </div>
+
+      <!-- Mensagens recebidas do chat rápido (flutuante) -->
+      <div id="hudChatMsgs" class="hidden absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-30 flex flex-col gap-1 pointer-events-none max-w-xs"></div>
+
       <!-- Placar compacto do Duelo 1v1 (MD3/MD5) -->
       <div id="hudDuel" class="hidden items-center gap-1.5 bg-slate-950/90 backdrop-blur-md border border-amber-500/50 px-2 py-1 rounded-xl shadow-lg self-start" aria-live="off">
         <div class="duel-hud-side duel-hud-p1">

@@ -135,6 +135,8 @@ const I18N = {
     netReconnectSubCount: "A partida está pausada. Se a rede não voltar em {s}s, a sala será encerrada.",
     netRematchTimeout: "O host não respondeu. Tente novamente.",
     netRematchSent: "Pedido de revanche enviado. Aguardando o host...",
+    chatBoa: "Boa jogada!", chatCuidado: "Cuidado!", chatVamos: "Vamos!",
+    chatGG: "GG", chatOps: "Ops!", chatEspera: "Espera!",
     tabPlay: "JOGAR", tabOnline: "ONLINE",
     tabPlaySub: "Modos, mapa e loadout", tabOnlineSub: "Jogar pela internet",
     tabChromaSub: "Mini-jogo das cores",
@@ -413,6 +415,8 @@ const I18N = {
     netReconnectSubCount: "The match is paused. If the network does not return in {s}s, the room will close.",
     netRematchTimeout: "The host did not respond. Try again.",
     netRematchSent: "Rematch request sent. Waiting for the host...",
+    chatBoa: "Nice play!", chatCuidado: "Careful!", chatVamos: "Let's go!",
+    chatGG: "GG", chatOps: "Oops!", chatEspera: "Wait!",
     tabPlay: "PLAY", tabOnline: "ONLINE",
     tabPlaySub: "Modes, map and loadout", tabOnlineSub: "Play over the internet",
     tabChromaSub: "Color mini-game",
@@ -2819,6 +2823,23 @@ function showToast(text) {
   }, 2800);
 }
 
+function showChatMsg(text, sender) {
+  const container = document.getElementById('hudChatMsgs');
+  if (!container) return;
+  container.classList.remove('hidden');
+  const el = document.createElement('div');
+  el.className = `px-2 py-1 rounded-lg text-[10px] font-bold whitespace-nowrap animate-pulse ${
+    sender === 'me' ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 ml-auto' : 'bg-rose-500/20 border border-rose-500/40 text-rose-300 mr-auto'
+  }`;
+  el.textContent = text;
+  container.appendChild(el);
+  clearTimeout(showChatMsg._t);
+  showChatMsg._t = setTimeout(() => {
+    el.style.opacity = '0';
+    setTimeout(() => { el.remove(); if (container.children.length === 0) container.classList.add('hidden'); }, 300);
+  }, 2200);
+}
+
 function applyLanguage(lang) {
   currentLang = lang;
   document.documentElement.lang = lang === 'en' ? 'en' : 'pt-BR';
@@ -3445,6 +3466,12 @@ function initArena(isDemo = false, modeId = null, mapId = null) {
   resetJoystick();
   updateHUD();
   if (cfg.duel) updateDuelHUD();
+
+  // Chat rápido online: mostra o painel só em partidas online.
+  const chatPanel = document.getElementById('hudChatQuick');
+  const chatMsgs = document.getElementById('hudChatMsgs');
+  if (chatPanel) chatPanel.classList.toggle('hidden', !(isOnlineMode(cfg.id) || match.netRole));
+  if (chatMsgs) chatMsgs.classList.add('hidden');
   MUSIC.play(isDemo ? 'menu' : 'battle');
   if (!isDemo) MUSIC.unlock(); // Garante que o áudio da partida toque mesmo sem interação prévia.
   updateRotateGate();
@@ -4917,8 +4944,8 @@ function decideBotAction(f) {
     }
     else if ((alignedX || alignedY) && d <= TILE_SIZE * (f.bombRange + 0.25)) {
       const aliveCount = fighters.filter(o => o.alive).length;
-      const finishMultiplier = aliveCount <= 4 ? 1.4 : 1;
-      const chance = (alignedX && alignedY ? 0.95 : 0.7) * f.ai.aggression * finishMultiplier;
+      const finishMultiplier = aliveCount <= 4 ? 1.7 : 1;
+      const chance = (alignedX && alignedY ? 0.98 : 0.85) * f.ai.aggression * finishMultiplier;
       if (botTryBomb(f, chance)) { setBotFleeTarget(f); return; }
     }
     const step = botApproachStep(f, enemy);
@@ -4949,8 +4976,16 @@ function updateAI(f, dt) {
   const moved = Math.hypot(f.x - f.ai.lastX, f.y - f.ai.lastY);
   f.ai.stuckTimer = moved < 0.35 ? f.ai.stuckTimer + dt : 0;
   f.ai.lastX = f.x; f.ai.lastY = f.y;
-  if (f.ai.stuckTimer > 0.6) {
+  if (f.ai.stuckTimer > 0.3) {
     f.ai.stuckTimer = 0; f.ai.targetX = null; f.ai.targetY = null; f.ai.pathTimer = 0;
+    // Se travado por mais de 1.5s, solta uma bomba para abrir caminho ou dash
+    if (f.ai.stuckTotal > 1.5) {
+      f.ai.stuckTotal = 0;
+      if (f.activeBombs < f.maxBombs) { botTryBomb(f, 1); setBotFleeTarget(f); return; }
+    }
+    f.ai.stuckTotal = (f.ai.stuckTotal || 0) + 0.3;
+  } else {
+    f.ai.stuckTotal = 0;
   }
   if (f.ai.timer <= 0) {
     const r = f.ai.reaction || [0.26, 0.5];
@@ -5004,11 +5039,12 @@ function updateStormAndAirdrops(dt) {
   // 💀 Morte súbita: quando sobram poucos vivos e a partida já demora,
   // acelera o fechamento do anel para forçar o fim e evitar partidas arrastadas.
   const aliveCount = fighters.filter(f => f.alive).length;
-  if (!match.suddenDeath && aliveCount <= 3 && match.elapsedTime > 100) {
+  if (!match.suddenDeath && aliveCount <= 4 && match.elapsedTime > 90) {
     match.suddenDeath = true;
-    match.stormInterval = Math.min(match.stormInterval, 6);
-    match.stormTimer = Math.min(match.stormTimer, 6);
-    match.warningDuration = Math.min(match.warningDuration, 2);
+    match.stormInterval = Math.min(match.stormInterval, 4);
+    match.stormTimer = Math.min(match.stormTimer, 4);
+    match.warningDuration = Math.min(match.warningDuration, 1.5);
+    match.stormTick = 0; // dano contínuo começa imediatamente
     if (UI.stormBanner) UI.stormBanner.classList.remove('hidden');
     if (typeof SFX.playWarning === 'function') SFX.playWarning();
   }
@@ -7674,6 +7710,12 @@ function bindUI() {
     });
   });
   document.getElementById('btnStartMatch').addEventListener('click', () => {
+    // Primeira vez: obrigatório concluir o tutorial antes de jogar contra bots.
+    if (!prefs.tutorialDone && !isOnlineMode(selectedMode) && selectedMode !== 'LOCAL') {
+      SFX.init();
+      startTutorial();
+      return;
+    }
     SFX.init();
     UI.startScreen.classList.add('hidden');
     UI.hud.classList.remove('hidden');
@@ -7706,6 +7748,18 @@ function bindUI() {
   if (tutBtnEl) tutBtnEl.addEventListener('click', startTutorial);
   const tutSkipEl = document.getElementById('btnTutorialSkip');
   if (tutSkipEl) tutSkipEl.addEventListener('click', () => { SFX.init(); exitTutorial(); });
+
+  // Chat rápido online: envia mensagens pré-definidas pelo canal de dados.
+  const chatBtns = document.querySelectorAll('#hudChatQuick .hud-chat-btn');
+  chatBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+      const kind = btn.getAttribute('data-chat');
+      const dict = I18N[currentLang] || {};
+      const text = dict[`chat${kind.charAt(0).toUpperCase() + kind.slice(1)}`] || kind;
+      if (netCanSend && netCanSend()) netSend({ t: 'chat', k: kind, text });
+      showChatMsg(text, 'me');
+    });
+  });
   document.getElementById('btnPlayAgain').addEventListener('click', () => {
     if (tutorial.finished) {
       tutorial.finished = false;

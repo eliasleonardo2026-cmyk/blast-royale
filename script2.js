@@ -417,6 +417,9 @@ function netHandleMessage(msg) {
       el.classList.add('hidden');
     }
   }
+  else if (msg.t === 'chat') {
+    if (window.showChatMsg) window.showChatMsg(msg.text, 'opp');
+  }
   else if (msg.t === 'start') {
     // Convidado sincroniza o countdown 3,2,1 pelo timestamp que o host mandou.
     if (net.role === 'guest') showCountdownOverlay(Number(msg.at) || (Date.now() + 3000));
