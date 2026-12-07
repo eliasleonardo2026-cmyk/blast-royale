@@ -1006,7 +1006,7 @@ const MODE_CONFIG = {
   ONLINE:    { id: 'ONLINE',    humans: 2, bots: 0,  stormInterval: 21, stormDelay: 35, startRing: 3, airdropTimer: 9,  teamMode: false, online: true },
   ONLINE2v2: { id: 'ONLINE2v2', humans: 4, bots: 0,  stormInterval: 21, stormDelay: 35, startRing: 2, airdropTimer: 12, teamMode: true, teamSize: 2, online: true },
   ONLINE3v3: { id: 'ONLINE3v3', humans: 6, bots: 0,  stormInterval: 25, stormDelay: 38, startRing: 1, airdropTimer: 15, teamMode: true, teamSize: 3, online: true },
-  TUTORIAL:  { id: 'TUTORIAL',  humans: 1, bots: 2,  stormInterval: 999, stormDelay: 999, startRing: 0, airdropTimer: 999, teamMode: false }
+  TUTORIAL:  { id: 'TUTORIAL',  humans: 1, bots: 1,  stormInterval: 999, stormDelay: 999, startRing: 0, airdropTimer: 999, teamMode: false }
 };
 
 const BOT_PROFILES = [
@@ -5693,11 +5693,16 @@ function tutorialSetStep(i) {
     fighters.forEach(f => {
       if (f.isHuman) return;
       f.ai.tutorialDormant = false;
+      // Tutorial: bot mais fraco e menos agressivo
+      f.ai.aggression = Math.min(f.ai.aggression, 0.5);
+      f.ai.reaction = [0.5, 0.8]; // reação mais lenta
+      f.maxHp = 1; f.hp = 1;      // só 1 HP
+      f.maxBombs = 1; f.bombRange = 2;
       f.invulnTimer = Math.max(f.invulnTimer, 0.6);
     });
     const h = getHuman();
-    if (h) { h.hp = h.maxHp; h.invulnTimer = Math.max(h.invulnTimer, 0.6); }
-    addFloatingLabel(currentLang === 'en' ? 'RIVALS AWAKE!' : 'RIVAIS ACORDARAM!', h ? h.x : WORLD_PX / 2, (h ? h.y : WORLD_PX / 2) - 52, '#f43f5e');
+    if (h) { h.hp = h.maxHp = 3; h.invulnTimer = Math.max(h.invulnTimer, 1.0); } // jogador com 3 HP e invuln maior
+    addFloatingLabel(currentLang === 'en' ? 'FINAL TEST!' : 'TESTE FINAL!', h ? h.x : WORLD_PX / 2, (h ? h.y : WORLD_PX / 2) - 52, '#f43f5e');
     updateHUD();
   }
   renderTutorialCard();
