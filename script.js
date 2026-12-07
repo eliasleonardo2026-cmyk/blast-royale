@@ -3511,7 +3511,7 @@ function makeFighter(idx, sp, name, color, visor, device = 'bot', team = 0, prof
     cosmeticSkin: device === 'p1' ? GameState.state.skins.equipped : null,
     trailId: device === 'p1' ? GameState.state.cosmetics.trails.equipped : 'none',
     explosionSkin: device === 'p1' ? GameState.state.cosmetics.explosions.equipped : 'classic',
-    maxBombs: evm && evm.bombs ? evm.bombs : ((device === 'p1' && dailyEvent().mods.bombs) ? 2 : 1), activeBombs: 0,
+    maxBombs: evm && evm.bombs ? evm.bombs : ((device === 'p1' && dailyEvent().mods.bombs) ? 2 : 3), activeBombs: 0,
     bombRange: evm && evm.range ? evm.range : 2, speedLevel: evm && evm.speed ? 3 : 1,
     canKick: false, shield: false,
     tacticalType: tactical, tacticalAmmo: { SHOCK: 0, CRYO: 0, C4: 0 },
@@ -5947,13 +5947,16 @@ function updateHUD() {
   const bombPct = human.maxBombs > 0 ? Math.round((bombSlotsFree / human.maxBombs) * 100) : 100;
   if (UI.bombFill) UI.bombFill.style.height = `${bombPct}%`;
   if (UI.btnBombEl) UI.btnBombEl.style.opacity = bombSlotsFree > 0 ? '1' : '0.6';
+  // HUD: mostra "disponíveis/máximo" (ex: 3/3)
+  if (UI.statBombs) UI.statBombs.textContent = `${bombSlotsFree}/${human.maxBombs}`;
   const p2 = fighters.find(f => f.device === 'p2');
   const showP2 = !!p2 && (match.mode === 'LOCAL');
   if (UI.hudP2) {
     UI.hudP2.style.display = showP2 ? 'flex' : 'none';
     if (showP2) {
+      const p2Free = Math.max(0, p2.maxBombs - p2.activeBombs);
       UI.hudP2Hearts.textContent = '❤️'.repeat(Math.max(0, p2.hp)) + '🖤'.repeat(Math.max(0, p2.maxHp - p2.hp));
-      UI.hudP2Bombs.textContent = p2.maxBombs;
+      UI.hudP2Bombs.textContent = `${p2Free}/${p2.maxBombs}`;
       UI.hudP2Range.textContent = p2.bombRange;
       const meta2 = TACTICAL_META[p2.tacticalType];
       UI.hudP2Tactical.textContent = `${meta2.icon}${p2.tacticalAmmo[p2.tacticalType]}`;
