@@ -2,7 +2,7 @@
   "name": "blast-royale",
   "version": "1.0.0",
   "private": true,
-  "description": "Blast Royale - jogo web + servidor de sinalização WebRTC",
+  "description": "Blast Royale - jogo web + servidor autoritativo Socket.IO",
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js"
@@ -11,6 +11,7 @@
     "node": ">=18"
   },
   "dependencies": {
-    "ws": "^8.23.0"
+    "ws": "^8.23.0",
+    "socket.io": "^4.7.5"
   }
 }
