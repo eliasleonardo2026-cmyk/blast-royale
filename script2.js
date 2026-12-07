@@ -866,6 +866,11 @@ function netServerSocketFrame(data) {
     if (net.relay && net.started && !net.closing) netHandleDrop();
     return;
   }
+  // 🔁 HOST MIGRATION: servidor avisa que houve troca de host
+  if (frame.hostMigrated) {
+    handleHostMigration(frame);
+  }
+
   if (frame.m && typeof frame.m === 'object') {
     // O hello do convidado também dispara a partida do host, caso o aviso de
     // peers tenha chegado antes — só quando a sala estiver cheia.
@@ -1119,6 +1124,8 @@ async function netServerCreateRoom() {
     netServer.playerIndex = typeof room.index === 'number' ? room.index : 0;
     netServer.team = typeof room.team === 'number' ? room.team : 1;
     netServer.since = 0;
+    // 🔁 Salva info de rejoin
+    saveRejoinInfo(room.code, room.token, 'host');
     netServerUI();
     netServerHint(net.role === 'host' ? 'serverWaitGuest' : 'serverRelayWait');
     // Transporte único: WebSocket persistente em /ws. O host inicia a
@@ -1161,6 +1168,8 @@ async function netServerJoinRoom(rawCode) {
     netServer.since = 0;
     netServer.peers = joined.peers || { host: true, guest: true };
     net.role = 'guest';
+    // 🔁 Salva info de rejoin
+    saveRejoinInfo(joined.code, joined.token, 'guest');
     netServerUI();
     netServerHint('serverWaitOffer');
     // Transporte único: WebSocket persistente em /ws (guest envia o hello e
@@ -1186,6 +1195,7 @@ async function netServerLeave(silent = false) {
   netServer.role = null;
   netServer.since = 0;
   netServer.busy = false;
+  clearRejoinInfo(); // limpa info de rejoin ao sair
   netServer.quick = false;
   netServer.bracketSlot = '';
   netServer.bracketRival = '';
@@ -4324,6 +4334,138 @@ function loop(ts) {
   requestAnimationFrame(loop);
 }
 
+/* ========================================================================
+   REJOIN: recupera partida após refresh/crash
+   ======================================================================== */
+const REJOIN_KEY = 'blast_rejoin';
+
+function saveRejoinInfo(code, token, role) {
+  try {
+    localStorage.setItem(REJOIN_KEY, JSON.stringify({ code, token, role, ts: Date.now() }));
+  } catch (e) {}
+}
+
+function clearRejoinInfo() {
+  try { localStorage.removeItem(REJOIN_KEY); } catch (e) {}
+}
+
+function getRejoinInfo() {
+  try {
+    const raw = localStorage.getItem(REJOIN_KEY);
+    if (!raw) return null;
+    const data = JSON.parse(raw);
+    // Expira após 30 min
+    if (Date.now() - data.ts > 30 * 60 * 1000) { clearRejoinInfo(); return null; }
+    return data;
+  } catch (e) { return null; }
+}
+
+async function checkRejoin() {
+  // 1) Tenta pegar código da URL (?room=XXXX ou ?code=XXXX)
+  const urlParams = new URLSearchParams(location.search);
+  let code = urlParams.get('room') || urlParams.get('code');
+  let token = urlParams.get('token');
+  let role = urlParams.get('role'); // 'host' ou 'guest'
+
+  // 2) Se não tem na URL, tenta localStorage
+  if (!code || !token) {
+    const stored = getRejoinInfo();
+    if (stored) { code = stored.code; token = stored.token; role = stored.role; }
+  }
+
+  if (!code || !token) return; // nada para rejoin
+
+  // 3) Chama endpoint /state para ver se a sala ainda existe e pegar estado atual
+  try {
+    const base = netServer.base || (window.BLAST_SERVER || '').replace(/\/+$/, '') || location.origin;
+    const url = base + `/api/rooms/${code}/state?token=${encodeURIComponent(token)}`;
+    const res = await fetch(url, { cache: 'no-store', method: 'GET' });
+    if (!res.ok) { clearRejoinInfo(); return; }
+    const data = await res.json();
+    if (!data.ok) { clearRejoinInfo(); return; }
+
+    // Sala existe! Restaura estado
+    console.log('[REJOIN] Sala encontrada, restaurando...', data);
+    clearRejoinInfo(); // limpa após sucesso
+
+    netServer.code = data.code;
+    netServer.token = token;
+    netServer.role = data.role || role || 'guest';
+    netServer.mode = data.mode;
+    netServer.capacity = data.capacity || capForMode(data.mode);
+    netServer.since = data.seq || 0;
+    netServer.peers = data.peers || { host: true, guest: true };
+    netServer.playerIndex = netServer.role === 'host' ? 0 : 1;
+    netServer.team = netServer.role === 'host' ? 1 : 2;
+    netServer.since = data.seq || 0;
+
+    net.role = netServer.role;
+
+    // Entra no relay e reconecta
+    netEnterRelay({ quiet: true, deferHostStart: true });
+    metrics.rejoins++; // server will count
+
+    showToast('🔄 Partida restaurada!');
+  } catch (e) {
+    console.warn('[REJOIN] Falha:', e);
+    clearRejoinInfo();
+  }
+}
+
+/* ========================================================================
+   HOST MIGRATION: trata evento de migração de host vindo do servidor
+   ======================================================================== */
+function handleHostMigration(frame) {
+  if (!frame.hostMigrated) return;
+  console.log('[HOST MIGRATION] Novo host:', frame.newHost);
+  netServer.token = frame.newHostToken;
+  netServer.role = 'host';
+  net.role = 'host';
+  netServer.peers = frame.peers;
+  netServerMembersUI();
+  // Se a partida já começou, o novo host assume a simulação
+  if (net.started && !net.closing) {
+    net.hold = false;
+    // O host envia snapshots normalmente
+    showToast('👑 Você virou o host da partida!');
+  }
+}
+
+/* ========================================================================
+   TELEMETRIA: envia eventos de jogo para o servidor
+   ======================================================================== */
+function sendTelemetry(event, payload = {}) {
+  if (!ADS_ENABLED) return; // não envia se anúncios desativados (modo campeonato)
+  const base = netServer.base || (window.BLAST_SERVER || '').replace(/\/+$/, '') || location.origin;
+  const url = base + '/api/metrics';
+  const body = {
+    event,
+    payload: {
+      ...payload,
+      room: netServer.code,
+      role: netServer.role,
+      mode: match.mode,
+      ts: Date.now()
+    }
+  };
+  // Fire-and-forget, não bloqueia
+  fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    keepalive: true,
+    cache: 'no-store'
+  }).catch(() => {}); // ignora erros de rede
+}
+
+// Helpers para telemetria comum
+function telemetryBombPlaced(range) { sendTelemetry('bomb_placed', { range }); }
+function telemetryPowerupPicked(type) { sendTelemetry('powerup_picked', { type }); }
+function telemetryDashUsed() { sendTelemetry('dash_used', {}); }
+function telemetryTacticalUsed(type) { sendTelemetry('tactical_used', { type }); }
+function telemetryPlayerDeath(cause) { sendTelemetry('player_death', { cause }); }
+function telemetryMatchEnded(durationSec, winner, mode) { sendTelemetry('match_ended', { durationSec, winner, mode }); }
+
 window.onload = function () {
   try {
     loadPrefs();
@@ -4352,6 +4494,9 @@ window.onload = function () {
         tutBtn.setAttribute('aria-label', 'TUTORIAL DE PRIMEIRA PARTIDA');
       }
     }
+
+    // 🔁 REJOIN: verifica se há código de sala na URL ou localStorage para recuperar partida
+    checkRejoin();
 
     // Avisar o oponente online quando o jogador local sai/volta ao foco da tela.
     document.addEventListener('visibilitychange', () => {

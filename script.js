@@ -16,7 +16,7 @@ const ADMOB_REWARDED_ID = "TEST_MODE";
 /* Flag mestre do sistema de anúncios.
    Mude para true para reativar todo o sistema (rewarded ads, limites diários, overlays).
    Quando false: esconde botões, ignora chamadas, não carrega SDKs, fluxo instantâneo. */
-const ADS_ENABLED = false;
+window.ADS_ENABLED = false;
 
 /* ========================================================================
    1. LOCALIZATION
@@ -3783,6 +3783,8 @@ function applyPowerup(fighter, type) {
     addFloatingLabel(POWERUP_TYPES[type].label, fighter.x, fighter.y - 26, POWERUP_TYPES[type].color);
     updateHUD();
     tutorialEvent('pickup');
+    // 📊 Telemetria: powerup coletado
+    telemetryPowerupPicked(type);
   } else {
     // Coleta do adversário: o host também mostra o efeito; o convidado
     // recebe o mesmo efeito pelo evento de pickup no snapshot.
@@ -3855,6 +3857,8 @@ function eliminateFighter(victim, killer, isStorm = false, cause = null) {
   }
   else addKillFeed(null, victim, cause || 'storm');
   if (killer && isMyFighter(killer)) updateHUD();
+  // 📊 Telemetria: morte do jogador
+  if (victim.isHuman) telemetryPlayerDeath(cause || (isStorm ? 'storm' : 'pvp'));
   if (victim.isHuman) {
     match.humanRank = fighters.filter(f => f.alive).length + 1;
     match.humanSurvived = match.elapsedTime;
@@ -3983,6 +3987,8 @@ function placeBomb(f, type = 'NORMAL') {
   if (bomb.type === 'NORMAL') f.activeBombs++;
   if (isMyFighter(f)) SFX.playPlaceBomb();
   if (tutorial.active && f === getHuman()) tutorialEvent('bomb');
+  // 📊 Telemetria: bomba colocada
+  if (isMyFighter(f)) telemetryBombPlaced(f.bombRange);
   return bomb;
 }
 
@@ -4011,6 +4017,8 @@ function useTactical(f) {
     else if (type === 'CRYO') SFX.playCryo();
     else SFX.playPlaceBomb();
     updateHUD();
+    // 📊 Telemetria: tática usada
+    telemetryTacticalUsed(type);
   }
 }
 
@@ -4042,7 +4050,7 @@ function doDash(f) {
   f.dashCooldown = f.dashCooldownMax;
   f.invulnTimer = Math.max(f.invulnTimer, 0.3);
   spawnParticles(f.x, f.y, '#22d3ee', 10, 140, 0.3);
-  if (isMyFighter(f)) { SFX.playDash(); tutorialEvent('dash'); }
+  if (isMyFighter(f)) { SFX.playDash(); tutorialEvent('dash'); telemetryDashUsed(); }
 }
 
 function updateBombs(dt) {
@@ -5265,6 +5273,11 @@ function endMatch(win, isTeamMode = false, opts = {}) {
   const shouldRecord = opts.record !== false;
   if (!shouldRecord) match.lastXp = 0;
   match.ended = true; match.running = false; match.shake = 0;
+  // 📊 Telemetria: fim de partida (usa winner/human declarados logo abaixo)
+  setTimeout(() => {
+    const w = fighters.find(f => f.alive) || null;
+    telemetryMatchEnded(Math.round(match.elapsedTime), w ? w.id : 'none', match.mode);
+  }, 0);
   resetJoystick();
   const endDoubleBtn = document.getElementById('btnDoubleReward');
   if (endDoubleBtn) endDoubleBtn.classList.add('hidden');
