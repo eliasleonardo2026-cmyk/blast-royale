@@ -1,6 +1,6 @@
 /* ========================================================================
    2ª PARTE DO JOGO — script2.js (carregar DEPOIS de script.js)
-   Contém: Online Multiplayer, Chat de Voz, Chroma Drop, loop do jogo e boot.
+   Contém: Online Multiplayer, Chat de Voz, loop do jogo e boot.
    - Modos de Time (1v1, 2v2, 3v3)
    - Multiplayer (via WebSocket /ws)
    ======================================================================== */
@@ -2400,6 +2400,23 @@ function rr(x, y, w, h, r) {
   ctx.closePath();
 }
 
+// Utilitários de cor usados pela renderização dos personagens.
+function hexA(color, alpha) {
+  const h = String(color || '#ffffff').replace('#', '');
+  const full = h.length === 3 ? h.split('').map(c => c + c).join('') : h;
+  const n = parseInt(full, 16);
+  if (!Number.isFinite(n)) return `rgba(255,255,255,${alpha})`;
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
+}
+function shadeColor(color, percent) {
+  const num = parseInt(color.replace('#', ''), 16);
+  const amt = Math.round(2.55 * percent);
+  const R = Math.max(0, Math.min(255, (num >> 16) + amt));
+  const G = Math.max(0, Math.min(255, ((num >> 8) & 0x00FF) + amt));
+  const B = Math.max(0, Math.min(255, (num & 0x0000FF) + amt));
+  return '#' + (0x1000000 + R * 0x10000 + G * 0x100 + B).toString(16).slice(1);
+}
+
 function render() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.fillStyle = '#070a11';
@@ -4260,45 +4277,6 @@ function adaptRenderScale(rawDt) {
 
 let loopLastErrorAt = -Infinity;
 
-// Função principal de atualização do jogo (frame logic).
-// Atualiza fighters, bombas, storm, trails, HUD e verifica fim de partida.
-function update(dt) {
-  if (!match.running || match.paused) return;
-  match.elapsedTime += dt;
-
-  // Atualiza fighters (movimento, física, IA)
-  for (const f of fighters) {
-    if (!f.alive) continue;
-    updateFighter(f, dt);
-    if (f.ai) updateAI(f, dt);
-  }
-
-  // Atualiza bombas e explosões
-  updateBombs(dt);
-
-  // Atualiza rastros
-  if (typeof updateTrails === 'function') updateTrails(dt);
-
-  // Atualiza zona de tempestade e airdrops
-  updateStormAndAirdrops(dt);
-
-  // Atualiza HUD
-  updateHUD();
-
-  // Atualiza duelo se aplicável
-  if (typeof updateDuel === 'function') updateDuel(dt);
-
-  // Atualiza placar de times se aplicável
-  if (typeof updateTeamsHUD === 'function') updateTeamsHUD();
-
-  // Verifica fim de partida
-  const alive = fighters.filter(f => f.alive);
-  if (alive.length <= 1 && match.running && !match.ended) {
-    match.ended = true;
-    match.running = false;
-  }
-}
-
 function loop(ts) {
   // Um erro em um único frame não pode matar o requestAnimationFrame. Sem esta
   // proteção, qualquer exceção em update()/render()/netTick() interrompia a
@@ -4335,11 +4313,6 @@ function loop(ts) {
     }
     if (!match.paused && !net.hold) netTick(dt);
     if (tutorial.active) updateTutorialUI();
-    // Loga no máximo uma vez a cada 5 s para não inundar o console.
-    if (nowT - loopLastErrorAt > 5) {
-      loopLastErrorAt = nowT;
-      console.error('Erro no loop do jogo (frame ignorado, loop mantido):', err);
-    }
   } catch (err) {
     // Loga no máximo uma vez a cada 5 s para não inundar o console.
     if (nowT - loopLastErrorAt > 5) {

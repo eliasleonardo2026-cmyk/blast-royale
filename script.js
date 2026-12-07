@@ -2,11 +2,10 @@
    BLAST ROYALE v6.0 - COMPLETE GAME ENGINE
    - Modos de Time (1v1, 2v2, 3v3)
    - Conquistas
-   - Chroma Drop (mini-jogo das cores)
    - Multiplayer WebRTC
 
    ⚠️ ESTE ARQUIVO É A PARTE 1 DE 2 (até a seção 16 do motor).
-      A parte 2 (Online + Chroma + loop + boot) está em script2.js.
+      A parte 2 (Online + loop + boot) está em script2.js.
       Carregue os dois na ordem: script.js → script2.js.
    ======================================================================== */
 
