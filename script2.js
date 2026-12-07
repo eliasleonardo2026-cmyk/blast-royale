@@ -2069,6 +2069,7 @@ function netBuildArenaInit() {
     si: match.stormInterval,
     st: match.stormTimer,
     wd: match.warningDuration,
+    at: match.airdropTimer,
     tm: cfg.teamMode ? 1 : 0,
     hz: (match.theme && match.theme.hazard) || '',
     safe: Array.from(safeSpawnSet),

@@ -70,6 +70,8 @@ function createArena(init) {
     stormTick: 0,
     stormWarning: false,
     warningDuration: Number(init.wd) || 4.5,
+    airdropTimer: Number(init.at) || 9,
+    activeAirdrop: null,
     elapsed: 0,
     ended: false,
     winner: 0,
@@ -701,6 +703,40 @@ function createArena(init) {
     } else {
       st.stormTick = 0;
     }
+
+    // Airdrop: beacon cai dentro do anel, vira caixa especial e solta loot.
+    if (!st.activeAirdrop) {
+      st.airdropTimer -= dt;
+      if (st.airdropTimer <= 0) { spawnAirdropBeacon(); st.airdropTimer = 28; }
+    } else if (!st.activeAirdrop.landed) {
+      st.activeAirdrop.timer -= dt;
+      if (st.activeAirdrop.timer <= 0) {
+        const ad = st.activeAirdrop;
+        ad.landed = true;
+        if (inBounds(ad.c, ad.r) && (st.grid[ad.r][ad.c] === CELL.FLOOR || st.grid[ad.r][ad.c] === CELL.BUSH)) {
+          st.grid[ad.r][ad.c] = CELL.AIRDROP_CRATE;
+          st.gridRev++;
+        }
+        st.activeAirdrop = null;
+      }
+    }
+  }
+
+  function spawnAirdropBeacon() {
+    const ring = clamp(st.safeRing, 1, Math.max(1, st.maxRing - 1));
+    const minC = ring + 1, maxC = st.size - 2 - ring;
+    const spots = [];
+    for (let r = minC; r <= maxC; r++) {
+      for (let c = minC; c <= maxC; c++) {
+        if (!inBounds(c, r)) continue;
+        if (st.grid[r][c] !== CELL.FLOOR && st.grid[r][c] !== CELL.BUSH) continue;
+        const occupied = st.fighters.some(f => f.alive && worldToGrid(f.x, f.y).c === c && worldToGrid(f.x, f.y).r === r);
+        if (!occupied) spots.push({ c, r });
+      }
+    }
+    if (!spots.length) { st.airdropTimer = 20; return; }
+    const pick = spots[Math.floor(Math.random() * spots.length)];
+    st.activeAirdrop = { c: pick.c, r: pick.r, timer: 7, landed: false };
   }
 
   function checkEnd() {
@@ -733,7 +769,10 @@ function createArena(init) {
       sr: st.safeRing,
       st: round1(st.stormTimer),
       sw: st.stormWarning ? 1 : 0,
-      ad: null,
+      ad: st.activeAirdrop ? {
+        c: st.activeAirdrop.c, r: st.activeAirdrop.r,
+        timer: round1(st.activeAirdrop.timer), landed: !!st.activeAirdrop.landed
+      } : null,
       f: st.fighters.map(f => ({
         i: f.id, d: f.device, n: f.name, c: f.color, v: f.visor, tm: f.team,
         x: round1(f.x), y: round1(f.y), a: round2(f.facingAngle),
