@@ -2853,7 +2853,7 @@ function applyLanguage(lang) {
   }
   if (tutorial.active) renderTutorialCard();
   const nickPh = dict.nickPlaceholder || (lang === 'en' ? 'Type your nick...' : 'Digite seu nick...');
-  ['playerNameInput', 'profileNickInput', 'nickModalInput'].forEach(id => {
+  ['profileNickInput', 'nickModalInput'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.placeholder = nickPh;
   });
@@ -2911,7 +2911,7 @@ const UI = {
   hudP2Range: document.getElementById('hudP2Range'),
   hudP2Tactical: document.getElementById('hudP2Tactical'),
   hintText: document.getElementById('hintText'),
-  nameInput: document.getElementById('playerNameInput'),
+  // nameInput removido do lobby (nick vem exclusivamente do Perfil)
   joyContainer: document.getElementById('floatingJoystickContainer'),
   joyBase: document.getElementById('joystickBase'),
   joyKnob: document.getElementById('joystickKnob'),
@@ -3390,7 +3390,7 @@ function initArena(isDemo = false, modeId = null, mapId = null) {
         });
       }
     } else {
-      const n1 = (GameState.state.profile.nick || UI.nameInput.value || fallbackName).trim().slice(0, 15) || fallbackName;
+      const n1 = (GameState.state.profile.nick || fallbackName).trim().slice(0, 15) || fallbackName;
       const look = resolvePlayerLook();
       humans.push({ sp: SPAWN_P1, name: n1, color: look.body, visor: look.visor, device: 'p1', team: 1 });
       if (cfg.humans >= 2) {
@@ -6253,10 +6253,7 @@ function saveNickFromInput(input, successToast = 'profileSaved') {
   GameState.setProfile({ nick: check.nick });
   if (window.FirebaseSync && window.FirebaseSync.saveProfileNow) window.FirebaseSync.saveProfileNow();
   if (input) input.value = check.nick;
-  const other = input && input.id === 'profileNickInput'
-    ? document.getElementById('playerNameInput')
-    : document.getElementById('profileNickInput');
-  if (other) other.value = check.nick;
+  // playerNameInput removido do lobby; nick vem exclusivamente do Perfil
   refreshLobbyHeader();
   renderProfile();
   renderLeague();
@@ -7678,17 +7675,6 @@ function bindUI() {
     const btn = e.target.closest('[data-skin]');
     if (btn) equipSkin(btn.dataset.skin);
   });
-  const nameEl = document.getElementById('playerNameInput');
-  if (nameEl) {
-    // O nick só é salvo quando completo e válido (blur/Enter), nunca a
-    // cada tecla: valores parciais não podem virar perfil.
-    nameEl.addEventListener('change', () => saveNickFromInput(nameEl, 'nickSaved'));
-    nameEl.addEventListener('keydown', e => {
-      if (e.key !== 'Enter') return;
-      e.preventDefault();
-      if (saveNickFromInput(nameEl, 'nickSaved')) { try { nameEl.blur(); } catch (err) {} }
-    });
-  }
   const name2El = document.getElementById('player2NameInput');
   if (name2El) name2El.addEventListener('input', () => savePrefs({ name2: name2El.value.trim() || 'Viper-02' }));
   document.querySelectorAll('.mode-choice').forEach(btn => btn.addEventListener('click', () => setSelectedMode(btn.dataset.mode)));
@@ -7712,28 +7698,34 @@ function bindUI() {
     });
   });
   document.getElementById('btnStartMatch').addEventListener('click', () => {
-    // Primeira vez: obrigatório concluir o tutorial antes de jogar contra bots.
-    if (!prefs.tutorialDone && !isOnlineMode(selectedMode) && selectedMode !== 'LOCAL') {
+    // Nick obrigatório: só permite entrar se tiver nick no Perfil
+    requireCompetitiveNick(() => {
+      // Primeira vez: obrigatório concluir o tutorial antes de jogar contra bots.
+      if (!prefs.tutorialDone && !isOnlineMode(selectedMode) && selectedMode !== 'LOCAL') {
+        SFX.init();
+        startTutorial();
+        return;
+      }
       SFX.init();
-      startTutorial();
-      return;
-    }
-    SFX.init();
-    UI.startScreen.classList.add('hidden');
-    UI.hud.classList.remove('hidden');
-    if (selectedMode === 'DUEL') startDuelSeries(prefs.duelBest || 3);
-    else initArena(false, selectedMode, selectedMap);
+      UI.startScreen.classList.add('hidden');
+      UI.hud.classList.remove('hidden');
+      if (selectedMode === 'DUEL') startDuelSeries(prefs.duelBest || 3);
+      else initArena(false, selectedMode, selectedMap);
+    });
   });
   const playEventBtn = document.getElementById('btnPlayEvent');
   if (playEventBtn) playEventBtn.addEventListener('click', () => {
-    SFX.init();
-    UI.startScreen.classList.add('hidden');
-    setSelectedMode('SOLO');
-    // Depois do setSelectedMode: ele recria o demo do lobby, o que
-    // consumiria a flag antes da partida real começar.
-    pendingEventMatch = true;
-    UI.hud.classList.remove('hidden');
-    initArena(false, 'SOLO', selectedMap);
+    // Nick obrigatório para evento também
+    requireCompetitiveNick(() => {
+      SFX.init();
+      UI.startScreen.classList.add('hidden');
+      setSelectedMode('SOLO');
+      // Depois do setSelectedMode: ele recria o demo do lobby, o que
+      // consumiria a flag antes da partida real começar.
+      pendingEventMatch = true;
+      UI.hud.classList.remove('hidden');
+      initArena(false, 'SOLO', selectedMap);
+    });
   });
   const spinBtn = document.getElementById('btnSpin');
   if (spinBtn) spinBtn.addEventListener('click', () => {
