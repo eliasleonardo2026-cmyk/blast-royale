@@ -776,6 +776,7 @@ function createArena(init) {
       f: st.fighters.map(f => ({
         i: f.id, d: f.device, n: f.name, c: f.color, v: f.visor, tm: f.team,
         x: round1(f.x), y: round1(f.y), a: round2(f.facingAngle),
+        q: f.inputSeq || 0,
         hp: f.hp, mhp: f.maxHp, sh: f.shield ? 1 : 0, ck: f.canKick ? 1 : 0,
         ib: f.inBush ? 1 : 0, al: f.alive ? 1 : 0, k: f.kills,
         tt: f.tacticalType,
@@ -827,6 +828,10 @@ function createArena(init) {
     f.inputX = clamp(Number(pkt.x) || 0, -1, 1);
     f.inputY = clamp(Number(pkt.y) || 0, -1, 1);
     f.lastInput = st.elapsed;
+    // Sequência do input: o cliente reaplica só o que o servidor ainda não
+    // confirmou (reconciliação padrão de jogos online).
+    const seq = Number(pkt.sq) || 0;
+    if (seq > 0) f.inputSeq = Math.max(f.inputSeq || 0, seq);
     if (pkt.b) f.actions.push('bomb');
     if (pkt.d) f.actions.push('dash');
     if (pkt.q) f.actions.push('tactical');
@@ -866,8 +871,10 @@ function createArena(init) {
       f.portalCooldown = Math.max(0, f.portalCooldown - dt);
       if (!f.alive) continue;
       // Sem input recente (aba em segundo plano, rede caiu), o lutador para.
-      // Antes o servidor repetia o último direcional para sempre.
-      if (st.elapsed - f.lastInput > 0.4) { f.inputX = 0; f.inputY = 0; }
+      // Antes o servidor repetia o último direcional para sempre. 0,15 s cobre
+      // o intervalo de 30 Hz com folga e evita o personagem "escorregar" ao
+      // soltar o direcional em conexões lentas.
+      if (st.elapsed - f.lastInput > 0.15) { f.inputX = 0; f.inputY = 0; }
       unstick(f);
       processActions(f);
       applyMovement(f, dt);

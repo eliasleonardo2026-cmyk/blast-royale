@@ -1897,6 +1897,7 @@ function netResetRoundState() {
   net.feed = []; net.feedSeq = 0; net.feedSentSeq = 0;
   net.pickupSeq = 0; net.pickupQueue = []; net.pickupSentSeq = 0; net.lastPickupSeq = 0;
   net.pending = {};
+  net.inputSeq = 0; net.inputHistory = [];
   net.ghosts = []; net.seenBombIds = new Set(); net.ghostSeq = 0;
   net.helloArenaSent = false;
   net.rematchPending = false;
@@ -2243,6 +2244,7 @@ function netApplySnapshot(s) {
     f.device = d.d; f.isHuman = isHumanDevice(d.d);
     f.name = d.n; f.color = d.c; f.visor = d.v; f.team = d.tm || 0;
     f.netX = d.x; f.netY = d.y; f.facingAngle = d.a;
+    f.netAck = Number(d.q) || 0;
     f.hp = d.hp; f.maxHp = d.mhp; f.shield = !!d.sh; f.inBush = !!d.ib; f.alive = !!d.al;
     f.kills = d.k; f.tacticalType = d.tt;
     const ta = Array.isArray(d.ta) ? d.ta : [];
@@ -2263,6 +2265,9 @@ function netApplySnapshot(s) {
     return f;
   });
   if (humanRef && prevHp != null && humanRef.alive && humanRef.hp < prevHp) match.hitFlash = 0.45;
+  // Reconciliação padrão (estilo jogos de tiro): pega a posição confirmada do
+  // servidor e reaplica só os inputs que ele ainda não processou.
+  netReconcileLocal(getHuman());
   bombs = (s.b || []).map(d => ({ id: d.i, type: d.t, x: d.x, y: d.y, c: d.c, r: d.r, ownerId: d.o || '', range: 1, fuse: d.f, vx: 0, vy: 0, passThroughPlayers: new Set(), exploded: false, seed: d.s, skinId: d.sk || 'classic' }));
   // Casamento das bombas previstas localmente: quando o servidor confirma uma
   // bomba nova do MEU lutador, descarta um fantasma pendente. Assim o jogador
@@ -2356,16 +2361,16 @@ function updateNetGuest(dt) {
   for (const f of fighters) {
     if (!f.alive) continue;
     if (f === human) {
-      // Reconciliação: erro pequeno enquanto anda é a latência normal e deve
-      // ser ignorado (senão puxa o lutador para trás). Erro grande é
-      // divergência real (colisão/dash/queda) e volta na hora. Parado,
-      // assenta suavemente na posição autoritativa.
-      const ex = f.netX - f.x, ey = f.netY - f.y;
-      const err = Math.hypot(ex, ey);
-      if (err > 96) { f.x = f.netX; f.y = f.netY; }
-      else if (!moving && err > 1) {
-        const c = Math.min(err, 120 * dt);
-        f.x += (ex / err) * c; f.y += (ey / err) * c;
+      // Com número de sequência, a reconciliação já foi feita no snapshot.
+      // O caminho antigo (sem ack) continua como reserva para servidor velho.
+      if (!(f.netAck > 0)) {
+        const ex = f.netX - f.x, ey = f.netY - f.y;
+        const err = Math.hypot(ex, ey);
+        if (err > 96) { f.x = f.netX; f.y = f.netY; }
+        else if (!moving && err > 1) {
+          const c = Math.min(err, 120 * dt);
+          f.x += (ex / err) * c; f.y += (ey / err) * c;
+        }
       }
     } else {
       f.x += (f.netX - f.x) * k;
@@ -2378,6 +2383,35 @@ function updateNetGuest(dt) {
   if (hudAccum >= 0.1) { hudAccum = 0; updateHUD(); }
   updateCamera(dt);
   updateTrails(dt);
+}
+
+/* Reconciliação do lutador local: parte da posição que o servidor confirmou
+   (ack do último input) e reaplica os inputs ainda pendentes. É o mesmo
+   esquema de previsão + rollback usado em shooters online. */
+function netReconcileLocal(rec) {
+  if (!rec || !rec.alive) return;
+  const ack = Number(rec.netAck) || 0;
+  if (!ack) return; // sem ack: usa a reconciliação suave de updateNetGuest
+  const hist = net.inputHistory || [];
+  while (hist.length && hist[0].q <= ack) hist.shift();
+  const spd = fighterSpeed(rec);
+  const base = { x: rec.netX, y: rec.netY, id: rec.id, alive: true };
+  let moved = false;
+  for (const e of hist) {
+    const len = Math.hypot(e.x, e.y);
+    if (len <= 0.01) continue;
+    moved = true;
+    netPredictMove(base, (e.x / len) * spd * e.dt, (e.y / len) * spd * e.dt);
+  }
+  const err = Math.hypot(base.x - rec.x, base.y - rec.y);
+  if (err > 140) { rec.x = base.x; rec.y = base.y; }
+  else if (err > 0.5) {
+    const t = moved ? 0.75 : 0.5;
+    rec.x += (base.x - rec.x) * t;
+    rec.y += (base.y - rec.y) * t;
+  }
+  // Mantém o alvo suave coerente para o caminho antigo não puxar de volta.
+  rec.netX = base.x; rec.netY = base.y;
 }
 
 /* Colisão otimista usada só na previsão do cliente: anda por qualquer tile
@@ -2434,18 +2468,25 @@ function netSendInput(dt) {
   if (net.hold || net.dropped) return;
   if (!net.relay && net.dc && net.dc.bufferedAmount > 48 * 1024) return;
   net.inputAccum += dt;
-  if (net.inputAccum < 1 / 60) return;
+  if (net.inputAccum < 1 / 30) return;
+  const dtSince = Math.min(0.1, net.inputAccum);
   net.inputAccum = 0;
   const f = getHuman();
   let x = 0, y = 0;
   if (f && f.alive) { const mv = readMoveVector('p1'); x = mv.x; y = mv.y; }
   const pending = net.pending; net.pending = {};
-  const pkt = { t: 'i', si: netServer.playerIndex || 1, x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100 };
+  const seq = (net.inputSeq = (net.inputSeq || 0) + 1);
+  const pkt = { t: 'i', si: netServer.playerIndex || 1, sq: seq, x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100 };
   if (pending.bomb) pkt.b = 1;
   if (pending.dash) pkt.d = 1;
   if (pending.tactical) pkt.q = 1;
   if (pending.cycle) pkt.c = 1;
   netSend(pkt);
+  // Guarda o que foi previsto localmente para reaplicar sobre a posição
+  // confirmada quando o snapshot com o ack chegar.
+  if (!net.inputHistory) net.inputHistory = [];
+  net.inputHistory.push({ q: seq, x, y, dt: dtSince });
+  if (net.inputHistory.length > 90) net.inputHistory.shift();
 }
 
 // A simulação é do servidor: o cliente não gera mais snapshots. Esta função
