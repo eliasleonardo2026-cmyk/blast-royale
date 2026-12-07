@@ -13,6 +13,11 @@
    No Android (Capacitor) troque pelo ID real do bloco premiado do AdMob. */
 const ADMOB_REWARDED_ID = "TEST_MODE";
 
+/* Flag mestre do sistema de anúncios.
+   Mude para true para reativar todo o sistema (rewarded ads, limites diários, overlays).
+   Quando false: esconde botões, ignora chamadas, não carrega SDKs, fluxo instantâneo. */
+const ADS_ENABLED = false;
+
 /* ========================================================================
    1. LOCALIZATION
    ======================================================================== */
@@ -1657,6 +1662,7 @@ const GameState = (() => {
     };
   }
   function canWatchAd(type) {
+    if (!ADS_ENABLED) return { ok: false, reason: 'disabled', left: 0 };
     rollEconomyDay();
     const e = state.economy;
     if (e.ads >= AD_DAILY_CAP) return { ok: false, reason: 'daily', left: 0 };
@@ -1666,6 +1672,7 @@ const GameState = (() => {
     return { ok: used < cap, reason: used < cap ? '' : 'limit', left: Math.max(0, cap - used) };
   }
   function registerAd(type) {
+    if (!ADS_ENABLED) return { ads: 0, used: 0, left: 0 };
     rollEconomyDay();
     const e = state.economy;
     e.ads++;
@@ -1674,6 +1681,7 @@ const GameState = (() => {
     return { ads: e.ads, used: e[type], left: Math.max(0, (AD_TYPE_LIMITS[type] || 0) - e[type]) };
   }
   function adStatus(type) {
+    if (!ADS_ENABLED) return { ok: false, reason: 'disabled', left: 0, dailyLeft: 0 };
     const check = canWatchAd(type);
     return { ...check, dailyLeft: Math.max(0, AD_DAILY_CAP - state.economy.ads) };
   }
@@ -1999,6 +2007,11 @@ window.AdManager = (() => {
     }, 1000);
   }
   async function showRewardedAd(type, onRewardSuccess) {
+    // 🔇 ADS_DISABLED: responde sucesso imediato sem mostrar nada, para não quebrar fluxos que dependem do callback.
+    if (!ADS_ENABLED) {
+      try { if (typeof onRewardSuccess === 'function') onRewardSuccess(); } catch (e) {}
+      return true;
+    }
     if (busy) return false;
     const check = GameState.canWatchAd(type);
     if (!check.ok) {
@@ -5428,9 +5441,13 @@ function endMatch(win, isTeamMode = false, opts = {}) {
   applyEndButtons(competitive, competitive && isOnlineMode(match.mode) && !!net.role && !match.bracketSlot);
   // Dobrar a recompensa: só vitória ONLINE 1v1 válida, 2x por dia.
   if (endDoubleBtn && shouldRecord && ownerWon && isOnlineMode(match.mode) && league) {
-    const st = GameState.adStatus('double');
-    endDoubleBtn.classList.toggle('hidden', !st.ok);
-    endDoubleBtn.disabled = !st.ok;
+    if (!ADS_ENABLED) {
+      endDoubleBtn.classList.add('hidden');
+    } else {
+      const st = GameState.adStatus('double');
+      endDoubleBtn.classList.toggle('hidden', !st.ok);
+      endDoubleBtn.disabled = !st.ok;
+    }
   }
   updateEndXpLine();
   MUSIC.play('menu');
@@ -7067,9 +7084,14 @@ function renderEventLobby() {
   if (reward) reward.classList.toggle('hidden', !prog.rewarded);
   const spin = document.getElementById('btnSpin');
   if (spin) {
-    const st = GameState.adStatus('spin');
-    spin.disabled = !st.ok;
-    spin.innerHTML = `🎬 <span>${st.ok ? (dict.spinBtn || 'GIRAR') : (dict.spinUsed || 'USADO HOJE')}</span>`;
+    if (!ADS_ENABLED) {
+      spin.classList.add('hidden');
+    } else {
+      const st = GameState.adStatus('spin');
+      spin.disabled = !st.ok;
+      spin.innerHTML = `🎬 <span>${st.ok ? (dict.spinBtn || 'GIRAR') : (dict.spinUsed || 'USADO HOJE')}</span>`;
+      spin.classList.remove('hidden');
+    }
   }
   updateEventCountdown();
 }
@@ -7126,9 +7148,14 @@ function renderShop() {
   // Baú patrocinado: mostra quantas vezes ainda pode ser aberto hoje.
   const chestBtn = document.getElementById('btnAdChest');
   if (chestBtn) {
-    const st = GameState.adStatus('chest');
-    chestBtn.textContent = (dict.shopAdChest || '📺 BAÚ +40 💰') + ` (${st.left}/2)`;
-    chestBtn.disabled = !st.ok;
+    if (!ADS_ENABLED) {
+      chestBtn.classList.add('hidden');
+    } else {
+      const st = GameState.adStatus('chest');
+      chestBtn.textContent = (dict.shopAdChest || '📺 BAÚ +40 💰') + ` (${st.left}/2)`;
+      chestBtn.disabled = !st.ok;
+      chestBtn.classList.remove('hidden');
+    }
   }
   setShopTab(shopTab);
 }
