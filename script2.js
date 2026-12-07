@@ -2315,8 +2315,9 @@ function updateNetGuest(dt) {
 }
 
 /* Colisão otimista usada só na previsão do cliente: anda por qualquer tile
-   piso/arbusto do grid, ignorando bombas e modificadores do servidor. */
-function netPredictOccupy(px, py, radius) {
+   piso/arbusto do grid. Bombas bloqueiam como no servidor, mas a célula em
+   que o lutador já está é liberada (é a passagem da bomba recém-colocada). */
+function netPredictOccupy(px, py, radius, f) {
   const minC = Math.floor((px - radius) / TILE_SIZE), maxC = Math.floor((px + radius) / TILE_SIZE);
   const minR = Math.floor((py - radius) / TILE_SIZE), maxR = Math.floor((py + radius) / TILE_SIZE);
   for (let r = minR; r <= maxR; r++) for (let c = minC; c <= maxC; c++) {
@@ -2324,12 +2325,23 @@ function netPredictOccupy(px, py, radius) {
     const t = grid[r][c];
     if (t !== CELL.FLOOR && t !== CELL.BUSH) return false;
   }
+  if (f && bombs.length) {
+    const fc = worldToGrid(f.x, f.y);
+    for (const b of bombs) {
+      if (b.exploded) continue;
+      const bc = Math.floor(b.x / TILE_SIZE), br = Math.floor(b.y / TILE_SIZE);
+      if (bc === fc.c && br === fc.r) continue;
+      const left = bc * TILE_SIZE, top = br * TILE_SIZE;
+      if (px + radius > left && px - radius < left + TILE_SIZE &&
+          py + radius > top && py - radius < top + TILE_SIZE) return false;
+    }
+  }
   return true;
 }
 
 function netPredictMove(f, stepX, stepY) {
   const R = PLAYER_RADIUS;
-  const canGoTo = (px, py) => netPredictOccupy(px, py, R);
+  const canGoTo = (px, py) => netPredictOccupy(px, py, R, f);
   const advance = (step, horizontal) => {
     if (Math.abs(step) <= 0.001) return;
     const probe = (d) => (horizontal ? canGoTo(f.x + d, f.y) : canGoTo(f.x, f.y + d));
