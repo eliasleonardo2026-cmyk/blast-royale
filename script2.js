@@ -4260,6 +4260,45 @@ function adaptRenderScale(rawDt) {
 
 let loopLastErrorAt = -Infinity;
 
+// Função principal de atualização do jogo (frame logic).
+// Atualiza fighters, bombas, storm, trails, HUD e verifica fim de partida.
+function update(dt) {
+  if (!match.running || match.paused) return;
+  match.elapsedTime += dt;
+
+  // Atualiza fighters (movimento, física, IA)
+  for (const f of fighters) {
+    if (!f.alive) continue;
+    updateFighter(f, dt);
+    if (f.ai) updateAI(f, dt);
+  }
+
+  // Atualiza bombas e explosões
+  updateBombs(dt);
+
+  // Atualiza rastros
+  if (typeof updateTrails === 'function') updateTrails(dt);
+
+  // Atualiza zona de tempestade e airdrops
+  updateStormAndAirdrops(dt);
+
+  // Atualiza HUD
+  updateHUD();
+
+  // Atualiza duelo se aplicável
+  if (typeof updateDuel === 'function') updateDuel(dt);
+
+  // Atualiza placar de times se aplicável
+  if (typeof updateTeamsHUD === 'function') updateTeamsHUD();
+
+  // Verifica fim de partida
+  const alive = fighters.filter(f => f.alive);
+  if (alive.length <= 1 && match.running && !match.ended) {
+    match.ended = true;
+    match.running = false;
+  }
+}
+
 function loop(ts) {
   // Um erro em um único frame não pode matar o requestAnimationFrame. Sem esta
   // proteção, qualquer exceção em update()/render()/netTick() interrompia a
