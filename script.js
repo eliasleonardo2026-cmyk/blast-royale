@@ -177,6 +177,7 @@ const I18N = {
     accountGoogleBtn: "G Entrar com Google",
     accountSignOut: "Sair da conta Google",
     accountNote: "Entrar com Google não é obrigatório: dá para jogar como visitante. Com a conta, o progresso e os amigos ficam salvos.",
+    retutorialBtn: "🔁 REVER TUTORIAL",
     profileNick: "Nick do Jogador", profileSave: "SALVAR", profileSaved: "Perfil salvo!",
     profileAvatar: "Avatar", profileWins: "Vitórias", profileLosses: "Derrotas", profilePoints: "Pontos", profileCoins: "Moedas",
     profileGeneral: "PROGRESSO GERAL", profileCompetitive: "ESTATÍSTICAS COMPETITIVAS",
@@ -455,6 +456,7 @@ const I18N = {
     accountGoogleBtn: "G Sign in with Google",
     accountSignOut: "Sign out of Google",
     accountNote: "Google sign-in is optional: you can play as a guest. With an account, progress and friends are saved.",
+    retutorialBtn: "🔁 REPLAY TUTORIAL",
     profileNick: "Player Nick", profileSave: "SAVE", profileSaved: "Profile saved!",
     profileAvatar: "Avatar", profileWins: "Wins", profileLosses: "Losses", profilePoints: "Points", profileCoins: "Coins",
     profileGeneral: "OVERALL PROGRESS", profileCompetitive: "COMPETITIVE STATS",
@@ -1421,6 +1423,8 @@ const GameState = (() => {
     const p = state.profile;
     if (!p.nick && remote.nick) p.nick = String(remote.nick).trim().slice(0, 15);
     if (remote.avatar) p.avatar = remote.avatar;
+    // Tutorial: se a nuvem diz que já fez, marca localmente
+    if (remote.tutorialDone) prefs.tutorialDone = true;
     if (remote.competitive && typeof remote.competitive === 'object') {
       ['leaguePoints', 'rankedWins', 'rankedLosses', 'trophies'].forEach(k => {
         const v = Math.max(0, Math.floor(Number(remote.competitive[k]) || 0));
@@ -1631,6 +1635,7 @@ const GameState = (() => {
       coins: state.coins,
       xp: prefs.xp || 0,
       level: levelInfo().level,
+      tutorialDone: !!prefs.tutorialDone,
       skins: { owned: state.skins.owned.slice(), equipped: state.skins.equipped },
       bombs: { owned: state.bombs.owned.slice(), equipped: state.bombs.equipped },
       cosmetics: {
@@ -5864,6 +5869,8 @@ function exitTutorial() {
 function updateTutorialButton() {
   const btn = document.getElementById('btnTutorial');
   if (!btn) return;
+  // Esconde completamente o botão após concluir o tutorial
+  btn.classList.toggle('hidden', !!prefs.tutorialDone);
   btn.classList.toggle('is-new', !prefs.tutorialDone);
 }
 
@@ -8158,7 +8165,65 @@ function bindUI() {
     applySettings();
     syncSettingsUI();
   });
-  
+
+  // 👤 CONTA (dentro das Configurações)
+  const btnAccountGoogle = document.getElementById('btnAccountGoogle');
+  const btnAccountSignOut = document.getElementById('btnAccountSignOut');
+  if (btnAccountGoogle) btnAccountGoogle.addEventListener('click', async () => {
+    SFX.init();
+    if (window.FirebaseSync && window.FirebaseSync.loginWithGoogle) {
+      btnAccountGoogle.disabled = true;
+      const res = await window.FirebaseSync.loginWithGoogle();
+      btnAccountGoogle.disabled = false;
+      if (res?.ok) syncAccountPanel();
+    }
+  });
+  if (btnAccountSignOut) btnAccountSignOut.addEventListener('click', async () => {
+    SFX.init();
+    if (window.FirebaseSync && window.FirebaseSync.signOutAccount) {
+      btnAccountSignOut.disabled = true;
+      await window.FirebaseSync.signOutAccount();
+      btnAccountSignOut.disabled = false;
+      syncAccountPanel();
+    }
+  });
+  function syncAccountPanel() {
+    const statusEl = document.getElementById('accountStatus');
+    const googleBtn = document.getElementById('btnAccountGoogle');
+    const signOutBtn = document.getElementById('btnAccountSignOut');
+    if (!statusEl || !googleBtn || !signOutBtn) return;
+    const dict = I18N[currentLang] || {};
+    const isGoogle = window.FirebaseSync?.isGoogle;
+    statusEl.textContent = isGoogle ? dict.accountGoogleOn : dict.accountGuest;
+    googleBtn.classList.toggle('hidden', isGoogle);
+    signOutBtn.classList.toggle('hidden', !isGoogle);
+  }
+  // Sincroniza o painel da conta ao abrir configurações ou quando o Firebase conecta
+  const originalOpenSettings = openSettings;
+  openSettings = function() {
+    originalOpenSettings.apply(this, arguments);
+    syncAccountPanel();
+  };
+  // O FirebaseSync.refreshText já chama SocialUI.syncAccount; aqui sincronizamos direto
+  if (window.FirebaseSync) {
+    const origRefresh = window.FirebaseSync.refreshText;
+    window.FirebaseSync.refreshText = function() {
+      origRefresh.apply(this, arguments);
+      syncAccountPanel();
+    };
+  }
+
+  // 🔁 REVER TUTORIAL
+  const btnRetutorial = document.getElementById('btnRetutorial');
+  if (btnRetutorial) btnRetutorial.addEventListener('click', () => {
+    SFX.init();
+    closeSettings();
+    // Reseta a flag para permitir rever o tutorial
+    prefs.tutorialDone = false;
+    savePrefs({ tutorialDone: false });
+    startTutorial();
+  });
+
   const bindPress = (id, fn) => {
     const el = document.getElementById(id);
     if (!el) return;
