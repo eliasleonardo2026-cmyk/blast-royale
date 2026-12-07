@@ -997,7 +997,7 @@ const TACTICAL_ORDER = ['SHOCK', 'CRYO', 'C4'];
 
 /* 🆕 MODOS DE TIME */
 const MODE_CONFIG = {
-  SOLO:      { id: 'SOLO',      humans: 1, bots: 15, stormInterval: 16, stormDelay: 20, startRing: 0, airdropTimer: 18, teamMode: false },
+  SOLO:      { id: 'SOLO',      humans: 1, bots: 15, stormInterval: 24, stormDelay: 35, startRing: 0, airdropTimer: 18, teamMode: false },
   DUEL:      { id: 'DUEL',      humans: 1, bots: 1,  stormInterval: 999, stormDelay: 999, startRing: 0, airdropTimer: 999, teamMode: false, duel: true, grid: 15 },
   TEAM1v1:   { id: 'TEAM1v1',   humans: 1, bots: 1,  stormInterval: 17, stormDelay: 25, startRing: 3, airdropTimer: 9,  teamMode: true, teamSize: 1 },
   TEAM2v2:   { id: 'TEAM2v2',   humans: 1, bots: 3,  stormInterval: 21, stormDelay: 33, startRing: 2, airdropTimer: 12, teamMode: true, teamSize: 2 },
@@ -1012,17 +1012,17 @@ const MODE_CONFIG = {
 
 const BOT_PROFILES = [
   { name: 'Nova', color: '#f472b6', visor: '#fdf2f8', style: 'hunter', vision: 900, aggression: 0.95, reaction: [0.18, 0.38], farm: 0.15 },
-  { name: 'Rook', color: '#60a5fa', visor: '#e0f2fe', style: 'guard', vision: 660, aggression: 0.75, reaction: [0.3, 0.55], farm: 0.3 },
+  { name: 'Rook', color: '#60a5fa', visor: '#e0f2fe', style: 'guard', vision: 660, aggression: 0.8, reaction: [0.3, 0.55], farm: 0.3 },
   { name: 'Vex', color: '#a78bfa', visor: '#ede9fe', style: 'trapper', vision: 760, aggression: 0.97, reaction: [0.34, 0.62], farm: 0.2 },
-  { name: 'Kilo', color: '#fb923c', visor: '#ffedd5', style: 'farmer', vision: 560, aggression: 0.72, reaction: [0.36, 0.62], farm: 0.5 },
+  { name: 'Kilo', color: '#fb923c', visor: '#ffedd5', style: 'farmer', vision: 560, aggression: 0.85, reaction: [0.36, 0.62], farm: 0.5 },
   { name: 'Zane', color: '#22d3ee', visor: '#cffafe', style: 'hunter', vision: 860, aggression: 0.9, reaction: [0.22, 0.44], farm: 0.25 },
   { name: 'Mira', color: '#f87171', visor: '#fee2e2', style: 'trapper', vision: 720, aggression: 0.93, reaction: [0.36, 0.66], farm: 0.25 },
-  { name: 'Ash', color: '#94a3b8', visor: '#f1f5f9', style: 'guard', vision: 620, aggression: 0.7, reaction: [0.34, 0.6], farm: 0.4 },
-  { name: 'Juno', color: '#34d399', visor: '#d1fae5', style: 'farmer', vision: 600, aggression: 0.72, reaction: [0.32, 0.58], farm: 0.45 },
+  { name: 'Ash', color: '#94a3b8', visor: '#f1f5f9', style: 'guard', vision: 620, aggression: 0.78, reaction: [0.34, 0.6], farm: 0.4 },
+  { name: 'Juno', color: '#34d399', visor: '#d1fae5', style: 'farmer', vision: 600, aggression: 0.85, reaction: [0.32, 0.58], farm: 0.45 },
   { name: 'Pyro', color: '#fbbf24', visor: '#fef3c7', style: 'hunter', vision: 880, aggression: 0.97, reaction: [0.2, 0.42], farm: 0.15 },
   { name: 'Echo', color: '#c084fc', visor: '#f3e8ff', style: 'trapper', vision: 700, aggression: 0.88, reaction: [0.38, 0.68], farm: 0.3 },
-  { name: 'Bolt', color: '#38bdf8', visor: '#e0f2fe', style: 'guard', vision: 640, aggression: 0.77, reaction: [0.3, 0.54], farm: 0.35 },
-  { name: 'Sly', color: '#fda4af', visor: '#fff1f2', style: 'farmer', vision: 580, aggression: 0.72, reaction: [0.34, 0.6], farm: 0.45 }
+  { name: 'Bolt', color: '#38bdf8', visor: '#e0f2fe', style: 'guard', vision: 640, aggression: 0.82, reaction: [0.3, 0.54], farm: 0.35 },
+  { name: 'Sly', color: '#fda4af', visor: '#fff1f2', style: 'farmer', vision: 580, aggression: 0.85, reaction: [0.34, 0.6], farm: 0.45 }
 ];
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -4921,7 +4921,7 @@ function decideBotAction(f) {
     }
     else if ((alignedX || alignedY) && d <= TILE_SIZE * (f.bombRange + 0.25)) {
       const aliveCount = fighters.filter(o => o.alive).length;
-      const finishMultiplier = aliveCount <= 4 ? 1.7 : 1;
+      const finishMultiplier = aliveCount <= 6 ? 2.2 : 1;
       const chance = (alignedX && alignedY ? 0.98 : 0.85) * f.ai.aggression * finishMultiplier;
       if (botTryBomb(f, chance)) { setBotFleeTarget(f); return; }
     }

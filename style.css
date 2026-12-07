@@ -1060,10 +1060,10 @@ canvas#gameCanvas {
 
 .tut-card {
   position: absolute;
-  left: 50%;
-  top: 112px;
-  transform: translateX(-50%);
-  width: min(92vw, 400px);
+  left: 20px;
+  top: 90px;
+  transform: none;
+  width: min(90vw, 320px);
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
@@ -1077,7 +1077,7 @@ canvas#gameCanvas {
 .tut-card.tut-step-done {
   border-color: #34d399;
   box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.35), 0 18px 44px rgba(0, 0, 0, 0.6);
-  transform: translateX(-50%) translateY(-3px) scale(1.015);
+  transform: translateY(-3px) scale(1.015);
 }
 .tut-head { display: flex; align-items: center; gap: 0.4rem; }
 .tut-badge {
