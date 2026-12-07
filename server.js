@@ -221,6 +221,69 @@ function iceServers() {
   return list;
 }
 
+/* ----------------------------- MÉTRICAS (TELEMETRIA) ------------------ */
+const metrics = {
+  matchesStarted: 0,
+  matchesEnded: 0,
+  matchesByMode: {},
+  playerDeaths: {},
+  matchDurations: [],
+  bombPlacements: 0,
+  powerupPickups: 0,
+  dashUses: 0,
+  tacticalUses: {},
+  errors: [],
+  activeRooms: 0,
+  connectedPlayers: 0,
+  hostMigrations: 0,
+  rejoins: 0,
+  queueJoins: 0,
+  queueMatches: 0
+};
+
+function recordMetric(key, value = 1) {
+  if (metrics[key] !== undefined) {
+    if (typeof metrics[key] === 'number') metrics[key] += value;
+    else if (typeof metrics[key] === 'object' && metrics[key] !== null) metrics[key][value] = (metrics[key][value] || 0) + 1;
+    else if (Array.isArray(metrics[key])) metrics[key].push(value);
+  }
+}
+
+function getMetricsSnapshot() {
+  const now = Date.now();
+  const recentDurations = metrics.matchDurations.filter(d => now - d.ts < 3600000);
+  const avgDuration = recentDurations.length
+    ? Math.round(recentDurations.reduce((s, d) => s + d.duration, 0) / recentDurations.length)
+    : 0;
+  return {
+    ts: now,
+    matchesStarted: metrics.matchesStarted,
+    matchesEnded: metrics.matchesEnded,
+    matchesByMode: { ...metrics.matchesByMode },
+    avgMatchDurationSec: avgDuration,
+    bombPlacements: metrics.bombPlacements,
+    powerupPickups: metrics.powerupPickups,
+    dashUses: metrics.dashUses,
+    tacticalUses: { ...metrics.tacticalUses },
+    errorsCount: metrics.errors.length,
+    activeRooms: rooms.size,
+    connectedPlayers: countAllPlayers(),
+    hostMigrations: metrics.hostMigrations,
+    rejoins: metrics.rejoins,
+    queueJoins: metrics.queueJoins,
+    queueMatches: metrics.queueMatches,
+    uptimeSec: Math.floor((now - (metrics.startedAt || now)) / 1000)
+  };
+}
+
+function countAllPlayers() {
+  let n = 0;
+  rooms.forEach(r => { n += countPresent(r); });
+  return n;
+}
+
+metrics.startedAt = Date.now();
+
 /* ------------------------------- SALAS -------------------------------- */
 const rooms = new Map();
 
@@ -370,8 +433,42 @@ function respondPoll(room, role, entry) {
   } catch (err) { /* cliente desconectou */ }
 }
 
+/* Promove um guest/M3..M6 para host quando o host sai (host migration).
+   Mantém a sala viva e a partida continua no novo host. */
+function promoteNewHost(room) {
+  const cap = room.capacity || 2;
+  const roleOrder = ROLE_ORDER.slice(0, cap);
+  for (const r of roleOrder) {
+    if (r === 'host') continue;
+    if (room.peers[r]) {
+      // Move o peer para o papel de host
+      const oldHost = room.peers.host;
+      room.peers.host = room.peers[r];
+      room.peers[r] = null;
+      room.peers.host.token = crypto.randomBytes(16).toString('hex'); // novo token de host
+      room.updated = Date.now();
+      metrics.hostMigrations++;
+      broadcastSockets(room, {
+        hostMigrated: true,
+        newHost: room.peers.host.name,
+        newHostToken: room.peers.host.token,
+        peers: peersInfo(room)
+      });
+      return true;
+    }
+  }
+  return false; // ninguém para promover
+}
+
 function closeRoom(room, reason) {
   if (!room) return;
+  // Se o host saiu mas há outros jogadores, tenta host migration
+  if ((reason === 'host-left' || reason === 'host-gone') && !room.closed) {
+    const otherPlayers = countPresent(room) - (room.peers.host ? 1 : 0);
+    if (otherPlayers > 0 && promoteNewHost(room)) {
+      return; // sala continua viva com novo host
+    }
+  }
   for (const r in room.goneTimers) cancelPeerGone(room, r);
   room.closed = true;
   room.updated = Date.now();
@@ -551,6 +648,9 @@ function matchmake(ticket) {
   ticket.matchedAt = other.matchedAt = now;
   queueFlush(other);
   queueFlush(ticket);
+  recordMetric('queueMatches');
+  recordMetric('matchesByMode', room.mode);
+  recordMetric('matchesStarted');
   return true;
 }
 
@@ -734,6 +834,9 @@ function bracketMatchmake(ticket) {
   ticket.matchedAt = other.matchedAt = now;
   bracketFlush(other);
   bracketFlush(ticket);
+  recordMetric('queueMatches');
+  recordMetric('matchesByMode', 'bracket-' + ticket.slot);
+  recordMetric('matchesStarted');
   return true;
 }
 
@@ -1155,6 +1258,45 @@ async function handleApi(req, res, url) {
     const room = rooms.get(String(parts[2] || '').toUpperCase());
     if (!room || room.closed) return sendJson(res, 404, { ok: true, exists: false });
     return sendJson(res, 200, { ok: true, exists: true, peers: peersInfo(room) });
+  }
+
+  /* ----------- NOVOS ENDPOINTS ----------- */
+
+  // GET /api/metrics  → telemetria do servidor
+  if (parts[1] === 'metrics' && req.method === 'GET') {
+    return sendJson(res, 200, { ok: true, data: getMetricsSnapshot() });
+  }
+
+  // GET /api/rooms/:code/state  → estado da partida para rejoin
+  if (parts[1] === 'rooms' && parts.length === 4 && parts[3] === 'state' && req.method === 'GET') {
+    const room = rooms.get(String(parts[2] || '').toUpperCase());
+    if (!room || room.closed) return sendJson(res, 404, { ok: false, error: 'room-not-found' });
+    const token = url.searchParams.get('token') || '';
+    const role = peerRole(room, token);
+    if (!role) return sendJson(res, 403, { ok: false, error: 'invalid-token' });
+    // Retorna estado mínimo para o cliente reconectar: seq atual, peers, modo
+    return sendJson(res, 200, {
+      ok: true,
+      code: room.code,
+      mode: room.mode,
+      capacity: room.capacity,
+      seq: room.seq,
+      role,
+      peers: peersInfo(room),
+      hostMigrated: !!room.hostMigrated
+    });
+  }
+
+  // GET /api/queue/status  → status da fila de matchmaking
+  if (parts[1] === 'queue' && parts[2] === 'status' && req.method === 'GET') {
+    queuePrune();
+    const waiting = queueWaiting();
+    return sendJson(res, 200, {
+      ok: true,
+      waiting,
+      queued: waiting,
+      estimatedWaitSec: waiting > 0 ? Math.round(waiting * 15) : 0 // estimativa rough
+    });
   }
 
   return sendJson(res, 404, { ok: false, error: 'not-found' });
