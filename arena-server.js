@@ -1,0 +1,858 @@
+'use strict';
+
+/* ============================================================================
+   SIMULADOR AUTORITATIVO DO ONLINE (lado servidor)
+   ----------------------------------------------------------------------------
+   O navegador do host só gera o mapa (grid) e o elenco inicial; a partir daí
+   quem simula movimento, bombas, explosões, caixas, power-ups, dano, zona e
+   fim de partida é este módulo. Os clientes mandam input e recebem snapshots
+   no MESMO formato que o antigo host enviava (`t:'s'`), então o renderizador
+   existente continua funcionando sem reescrever o motor gráfico.
+   ========================================================================== */
+
+const TILE = 48;
+const PLAYER_RADIUS = 14.5;
+const CELL = { FLOOR: 0, CRUSHED: 1, PILLAR: 2, CRATE: 3, BUSH: 4, AIRDROP_CRATE: 5 };
+const DIRS = [[0, -1], [0, 1], [-1, 0], [1, 0]];
+const TACTICAL_ORDER = ['SHOCK', 'CRYO', 'C4'];
+const POWERUP_KEYS = ['BOMB', 'RANGE', 'SPEED', 'KICK', 'SHIELD', 'SHOCK', 'CRYO', 'C4', 'GOLD'];
+
+function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+
+function tileHash(c, r) {
+  let h = (c * 374761393 + r * 668265263) ^ 0x5bf03635;
+  h = (h ^ (h >> 13)) * 1274126177;
+  return ((h ^ (h >> 16)) >>> 0) / 4294967295;
+}
+
+function shuffle(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const t = arr[i]; arr[i] = arr[j]; arr[j] = t;
+  }
+  return arr;
+}
+
+function round1(n) { return Math.round((Number(n) || 0) * 10) / 10; }
+function round2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
+
+function createArena(init) {
+  init = init || {};
+  const size = clamp(Number(init.size) || 0, 9, 64) || 35;
+  const world = size * TILE;
+  const mid = (size - 1) / 2;
+  const maxRing = Math.floor((size - 5) / 2);
+
+  const srcGrid = Array.isArray(init.grid) ? init.grid : null;
+  if (!srcGrid || srcGrid.length !== size) throw new Error('invalid-grid');
+  const grid = srcGrid.map(row => (Array.isArray(row) ? row.slice(0, size) : []));
+  for (const row of grid) while (row.length < size) row.push(CELL.FLOOR);
+
+  const safeSet = new Set(Array.isArray(init.safe) ? init.safe : []);
+
+  const st = {
+    size, world, mid, maxRing,
+    grid,
+    mapId: String(init.map || 'NEON'),
+    mode: String(init.mode || 'ONLINE'),
+    hazard: String(init.hz || ''),
+    teamMode: !!init.tm,
+    portals: Array.isArray(init.portals) ? init.portals.map(p => ({ ...p })) : [],
+    fighters: [],
+    bombs: [],
+    explosions: [],
+    powerups: [],
+    cryoTiles: new Map(),
+    safeRing: clamp(Number(init.sr) || 0, 0, maxRing),
+    stormInterval: Number(init.si) || 21,
+    stormTimer: Number(init.st) || 35,
+    stormTick: 0,
+    stormWarning: false,
+    warningDuration: Number(init.wd) || 4.5,
+    elapsed: 0,
+    ended: false,
+    winner: 0,
+    gridRev: 0,
+    lastGridSent: -1,
+    bombSeq: 0,
+    explosionSeq: 0,
+    feedSeq: 0,
+    feed: [],
+    feedSent: 0,
+    pickupSeq: 0,
+    pickups: [],
+    pickupSent: 0
+  };
+
+  (Array.isArray(init.fighters) ? init.fighters : []).forEach((d, idx) => {
+    const dev = String(d.dev || ('p' + (idx + 1)));
+    const ammo = Array.isArray(d.ta) ? d.ta : [];
+    const f = {
+      id: String(d.i || ('F_' + idx)),
+      device: dev,
+      name: String(d.n || ('Jogador ' + (idx + 1))).slice(0, 16),
+      color: d.c || '#38bdf8',
+      visor: d.v || '#e0f2fe',
+      team: Number(d.tm) || (idx < Math.floor(size / 2) ? 1 : 2),
+      x: Number(d.x) || world / 2,
+      y: Number(d.y) || world / 2,
+      hp: Number(d.hp != null ? d.hp : d.mhp) || 2,
+      maxHp: Number(d.mhp) || 2,
+      alive: true,
+      kills: 0,
+      shield: !!d.sh,
+      canKick: !!d.ck,
+      inBush: false,
+      maxBombs: clamp(Number(d.mb) || 3, 1, 6),
+      activeBombs: 0,
+      bombRange: clamp(Number(d.br) || 2, 1, 7),
+      speedLevel: clamp(Number(d.sl) || 1, 1, 5),
+      tacticalType: TACTICAL_ORDER.includes(d.tt) ? d.tt : 'SHOCK',
+      tacticalAmmo: {
+        SHOCK: clamp(Number(ammo[0]) || 0, 0, 9),
+        CRYO: clamp(Number(ammo[1]) || 0, 0, 9),
+        C4: clamp(Number(ammo[2]) || 0, 0, 9)
+      },
+      invulnTimer: 0,
+      facingAngle: 0,
+      slideX: 0, slideY: 0,
+      kbX: 0, kbY: 0,
+      dashTimer: 0, dashCooldown: 0, dashCooldownMax: 0,
+      dashDirX: 0, dashDirY: 1, dashCount: 0, dashChargeLevel: 0,
+      portalCooldown: 0.8,
+      lavaTime: 0,
+      inputX: 0, inputY: 0,
+      actions: [],
+      cosmeticSkin: d.cs || null,
+      trailId: d.tr || 'none',
+      explosionSkin: d.xs || 'classic',
+      avatar: d.av || ''
+    };
+    st.fighters.push(f);
+  });
+
+  if (!st.fighters.length) throw new Error('no-fighters');
+
+  function inBounds(c, r) { return c >= 0 && r >= 0 && c < st.size && r < st.size; }
+  function worldToGrid(x, y) { return { c: Math.floor(x / TILE), r: Math.floor(y / TILE) }; }
+  function center(c, r) { return { x: (c + 0.5) * TILE, y: (r + 0.5) * TILE }; }
+  function fighterByDevice(dev) { return st.fighters.find(f => f.device === dev) || null; }
+  function fighterByIndex(i) { return fighterByDevice('p' + (Number(i) + 1)); }
+
+  function circleOverlapsTile(x, y, c, r, radius) {
+    const minX = c * TILE, minY = r * TILE;
+    const nx = clamp(x, minX, minX + TILE);
+    const ny = clamp(y, minY, minY + TILE);
+    const dx = x - nx, dy = y - ny;
+    return dx * dx + dy * dy < radius * radius;
+  }
+
+  function walkable(c, r, f) {
+    if (!inBounds(c, r)) return false;
+    const t = st.grid[r][c];
+    if (t !== CELL.FLOOR && t !== CELL.BUSH) return false;
+    for (const b of st.bombs) {
+      if (b.exploded) continue;
+      if (b.c === c && b.r === r && !(f && b.pass.has(f.id))) return false;
+    }
+    return true;
+  }
+
+  function canOccupy(x, y, radius, f) {
+    const minC = Math.floor((x - radius) / TILE);
+    const maxC = Math.floor((x + radius) / TILE);
+    const minR = Math.floor((y - radius) / TILE);
+    const maxR = Math.floor((y + radius) / TILE);
+    for (let r = minR; r <= maxR; r++) {
+      for (let c = minC; c <= maxC; c++) if (!walkable(c, r, f)) return false;
+    }
+    return true;
+  }
+
+  function hazardFloor() { return st.hazard; }
+
+  function hazardCellType(c, r) {
+    const hz = st.hazard;
+    if (hz !== 'lava' && hz !== 'water') return null;
+    if (!inBounds(c, r)) return null;
+    if (c <= 0 || r <= 0 || c >= st.size - 1 || r >= st.size - 1) return null;
+    if (st.grid[r][c] !== CELL.FLOOR) return null;
+    if (safeSet.has(c + ',' + r)) return null;
+    const cc = st.size <= 15 ? Math.min(c, st.size - 1 - c) : c;
+    const rr = st.size <= 15 ? Math.min(r, st.size - 1 - r) : r;
+    const h = tileHash(cc + 17, rr + 31);
+    if (hz === 'lava') return h < 0.045 ? 'lava' : null;
+    return h < 0.07 ? 'water' : null;
+  }
+
+  function feedEvent(killer, victim, mode) {
+    st.feedSeq++;
+    st.feed.push({
+      sq: st.feedSeq,
+      k: killer ? killer.name : '',
+      kc: killer ? killer.color : '',
+      v: victim ? victim.name : '',
+      vc: victim ? victim.color : '',
+      m: mode || 'pvp'
+    });
+    if (st.feed.length > 60) st.feed.shift();
+  }
+
+  function queuePickup(f, type) {
+    st.pickupSeq++;
+    st.pickups.push({
+      sq: st.pickupSeq, ty: type,
+      x: round1(f.x), y: round1(f.y), d: f.device
+    });
+    if (st.pickups.length > 80) st.pickups.shift();
+  }
+
+  function dropPowerups(victim) {
+    const drops = [];
+    for (let i = 1; i < victim.maxBombs; i++) drops.push('BOMB');
+    for (let i = 2; i < victim.bombRange; i++) drops.push('RANGE');
+    for (let i = 1; i < victim.speedLevel; i++) drops.push('SPEED');
+    if (victim.canKick) drops.push('KICK');
+    if (victim.shield) drops.push('SHIELD');
+    TACTICAL_ORDER.forEach(t => {
+      const n = Math.min(2, victim.tacticalAmmo[t] || 0);
+      for (let i = 0; i < n; i++) drops.push(t);
+    });
+    shuffle(drops).slice(0, 6).forEach(type => {
+      const ang = Math.random() * Math.PI * 2;
+      const d = 10 + Math.random() * 18;
+      st.powerups.push({
+        type,
+        x: clamp(victim.x + Math.cos(ang) * d, TILE, world - TILE),
+        y: clamp(victim.y + Math.sin(ang) * d, TILE, world - TILE),
+        bobPhase: Math.random() * 6
+      });
+    });
+  }
+
+  function eliminate(victim, killer, cause) {
+    if (!victim.alive) return;
+    victim.alive = false;
+    victim.hp = 0;
+    victim.inputX = 0; victim.inputY = 0;
+    victim.kbX = 0; victim.kbY = 0;
+    dropPowerups(victim);
+    if (cause === 'lava') feedEvent(null, victim, 'lava');
+    else if (cause === 'storm') feedEvent(null, victim, 'storm');
+    else if (killer && killer !== victim) { killer.kills++; feedEvent(killer, victim, 'pvp'); }
+    else if (killer === victim) feedEvent(null, victim, 'self');
+    else feedEvent(null, victim, cause || 'storm');
+  }
+
+  function damageFighter(f, amount, killer, cause) {
+    if (!f.alive || f.invulnTimer > 0 || amount <= 0) return;
+    if (killer && killer !== f && f.team !== 0 && killer.team === f.team) return;
+    f.hp -= amount;
+    if (f.hp > 0) { f.invulnTimer = 2; return; }
+    f.hp = 0;
+    eliminate(f, killer, cause);
+  }
+
+  function damageInCells(cells, owner, amount) {
+    const set = new Set(cells.map(c => c.c + ',' + c.r));
+    for (const f of st.fighters) {
+      if (!f.alive) continue;
+      const g = worldToGrid(f.x, f.y);
+      if (set.has(g.c + ',' + g.r)) damageFighter(f, amount, owner);
+    }
+  }
+
+  function destroyCrate(c, r, isAirdrop) {
+    st.grid[r][c] = CELL.FLOOR;
+    st.gridRev++;
+    const wx = (c + 0.5) * TILE, wy = (r + 0.5) * TILE;
+    if (isAirdrop) {
+      const pool = ['SHIELD', 'RANGE', 'BOMB', 'KICK', 'SHOCK', 'CRYO', 'C4'];
+      for (let i = 0; i < 3; i++) {
+        const type = pool[(i + Math.floor(Math.random() * pool.length)) % pool.length];
+        const ang = (i / 3) * Math.PI * 2;
+        st.powerups.push({ type, x: wx + Math.cos(ang) * 18, y: wy + Math.sin(ang) * 18, bobPhase: Math.random() * 6 });
+      }
+      return;
+    }
+    if (Math.random() < 0.55) {
+      const roll = Math.random();
+      let type = 'BOMB';
+      if (roll < 0.22) type = 'BOMB';
+      else if (roll < 0.42) type = 'RANGE';
+      else if (roll < 0.58) type = 'SPEED';
+      else if (roll < 0.68) type = 'KICK';
+      else if (roll < 0.78) type = 'SHIELD';
+      else if (roll < 0.86) type = 'SHOCK';
+      else if (roll < 0.93) type = 'CRYO';
+      else type = 'C4';
+      st.powerups.push({ type, x: wx, y: wy, bobPhase: Math.random() * 6 });
+    }
+  }
+
+  function crossCells(bomb) {
+    const bc = Math.floor(bomb.x / TILE), br = Math.floor(bomb.y / TILE);
+    const cells = [{ c: bc, r: br }];
+    for (const [dx, dy] of DIRS) {
+      for (let i = 1; i <= bomb.range; i++) {
+        const c = bc + dx * i, r = br + dy * i;
+        if (!inBounds(c, r)) break;
+        const t = st.grid[r][c];
+        if (t === CELL.CRUSHED || t === CELL.PILLAR) break;
+        if (t === CELL.CRATE || t === CELL.AIRDROP_CRATE) {
+          destroyCrate(c, r, t === CELL.AIRDROP_CRATE);
+          cells.push({ c, r });
+          break;
+        }
+        cells.push({ c, r });
+      }
+    }
+    return cells;
+  }
+
+  function explodeBomb(bomb) {
+    if (bomb.exploded) return;
+    bomb.exploded = true;
+    const owner = st.fighters.find(f => f.id === bomb.ownerId) || null;
+    if (owner && bomb.type === 'NORMAL') owner.activeBombs = Math.max(0, owner.activeBombs - 1);
+
+    if (bomb.type === 'SHOCK') {
+      const radiusPx = (1.4 + bomb.range * 0.55) * TILE;
+      st.explosions.push({
+        id: ++st.explosionSeq, type: 'shock', x: bomb.x, y: bomb.y,
+        radius: radiusPx, cells: [], color: '#fbbf24', center: '#fef3c7',
+        timer: 0.55, maxTimer: 0.55
+      });
+      for (const f of st.fighters) {
+        if (!f.alive) continue;
+        const dx = f.x - bomb.x, dy = f.y - bomb.y;
+        const d = Math.hypot(dx, dy);
+        if (d > radiusPx || d < 0.001) continue;
+        const push = (1 - d / radiusPx) * 560;
+        f.kbX += (dx / d) * push;
+        f.kbY += (dy / d) * push;
+        damageFighter(f, 1, owner);
+      }
+      for (const b of st.bombs) {
+        if (b === bomb || b.exploded) continue;
+        const dx = b.x - bomb.x, dy = b.y - bomb.y;
+        const d = Math.hypot(dx, dy);
+        if (d > radiusPx || d < 0.001) continue;
+        const push = (1 - d / radiusPx) * 460;
+        b.vx += (dx / d) * push;
+        b.vy += (dy / d) * push;
+        b.pass.clear();
+      }
+      return;
+    }
+
+    if (bomb.type === 'CRYO') {
+      const bc = Math.floor(bomb.x / TILE), br = Math.floor(bomb.y / TILE);
+      const cells = [{ c: bc, r: br }];
+      for (const [dx, dy] of DIRS) {
+        for (let i = 1; i <= bomb.range; i++) {
+          const c = bc + dx * i, r = br + dy * i;
+          if (!inBounds(c, r)) break;
+          const t = st.grid[r][c];
+          if (t === CELL.CRUSHED || t === CELL.PILLAR || t === CELL.CRATE || t === CELL.AIRDROP_CRATE) break;
+          cells.push({ c, r });
+        }
+      }
+      for (const cell of cells) st.cryoTiles.set(cell.c + ',' + cell.r, 7);
+      st.explosions.push({
+        id: ++st.explosionSeq, type: 'cryo', x: bomb.x, y: bomb.y,
+        cells, color: '#67e8f9', center: '#ecfeff', timer: 0.6, maxTimer: 0.6
+      });
+      damageInCells(cells, owner, 1);
+      return;
+    }
+
+    const cells = crossCells(bomb);
+    st.explosions.push({
+      id: ++st.explosionSeq, type: 'cross', x: bomb.x, y: bomb.y,
+      cells, color: bomb.type === 'C4' ? '#fb7185' : '#fb923c',
+      center: '#fef3c7', timer: 0.45, maxTimer: 0.45
+    });
+    damageInCells(cells, owner, bomb.type === 'C4' ? 2 : 1);
+    for (const o of st.bombs) {
+      if (o === bomb || o.exploded) continue;
+      if (cells.some(cell => cell.c === o.c && cell.r === o.r)) {
+        o.fuse = 0.02;
+        o.chainedFrom = owner;
+      }
+    }
+  }
+
+  function placeBomb(f, type) {
+    if (!f.alive || st.bombs.length > 70) return null;
+    const g = worldToGrid(f.x, f.y);
+    if (!inBounds(g.c, g.r)) return null;
+    const tile = st.grid[g.r][g.c];
+    if (tile !== CELL.FLOOR && tile !== CELL.BUSH) return null;
+    if (st.bombs.some(b => !b.exploded && b.c === g.c && b.r === g.r)) return null;
+    if (type === 'NORMAL' && f.activeBombs >= f.maxBombs) return null;
+    const bomb = {
+      id: 'B_' + (++st.bombSeq), type,
+      x: (g.c + 0.5) * TILE, y: (g.r + 0.5) * TILE,
+      c: g.c, r: g.r, ownerId: f.id, range: f.bombRange,
+      fuse: type === 'SHOCK' ? 1.35 : type === 'CRYO' ? 1.15 : type === 'C4' ? 30 : 2.35,
+      vx: 0, vy: 0, exploded: false, seed: Math.random() * 10,
+      pass: new Set(), blastId: f.explosionSkin || 'classic'
+    };
+    st.bombs.push(bomb);
+    updateBombPass(bomb);
+    if (type === 'NORMAL') f.activeBombs++;
+    return bomb;
+  }
+
+  function useTactical(f) {
+    if (!f.alive) return;
+    const type = f.tacticalType;
+    if (type === 'C4') {
+      const live = st.bombs.filter(b => !b.exploded && b.type === 'C4' && b.ownerId === f.id);
+      if (live.length) { live.forEach(b => { b.fuse = 0.01; }); return; }
+    }
+    if ((f.tacticalAmmo[type] || 0) <= 0) return;
+    const bomb = placeBomb(f, type);
+    if (!bomb) return;
+    f.tacticalAmmo[type]--;
+  }
+
+  function cycleTactical(f) {
+    const idx = TACTICAL_ORDER.indexOf(f.tacticalType);
+    f.tacticalType = TACTICAL_ORDER[(idx + 1) % TACTICAL_ORDER.length];
+  }
+
+  function doDash(f) {
+    let dx = f.inputX, dy = f.inputY;
+    const len = Math.hypot(dx, dy);
+    if (len < 0.15) { dx = Math.cos(f.facingAngle); dy = Math.sin(f.facingAngle); }
+    else { dx /= len; dy /= len; }
+    f.dashDirX = dx; f.dashDirY = dy;
+    f.dashTimer = 0.16;
+    f.dashCooldownMax = f.dashCount > 0 ? 1 : 5 * ++f.dashChargeLevel;
+    f.dashCooldown = f.dashCooldownMax;
+    f.invulnTimer = Math.max(f.invulnTimer, 0.3);
+  }
+
+  function tryDash(f) {
+    if (!f.alive || f.dashCooldown > 0) return;
+    f.dashCount = f.dashCount > 0 ? 0 : 1;
+    doDash(f);
+  }
+
+  function applyPowerup(f, type) {
+    if (type === 'BOMB') f.maxBombs = Math.min(6, f.maxBombs + 1);
+    else if (type === 'RANGE') f.bombRange = Math.min(7, f.bombRange + 1);
+    else if (type === 'SPEED') f.speedLevel = Math.min(5, f.speedLevel + 1);
+    else if (type === 'KICK') f.canKick = true;
+    else if (type === 'SHIELD') f.shield = true;
+    else if (type === 'SHOCK' || type === 'CRYO' || type === 'C4') {
+      f.tacticalAmmo[type] = Math.min(9, (f.tacticalAmmo[type] || 0) + 2);
+    }
+  }
+
+  function updateBombPass(b) {
+    if (b.exploded) return;
+    b.pass = new Set();
+    const owner = st.fighters.find(f => f.id === b.ownerId);
+    if (owner && owner.alive) b.pass.add(owner.id);
+    for (const f of st.fighters) {
+      if (!f.alive) continue;
+      const fc = Math.floor(f.x / TILE), fr = Math.floor(f.y / TILE);
+      if ((fc === b.c && fr === b.r) || circleOverlapsTile(f.x, f.y, b.c, b.r, PLAYER_RADIUS + 1.5)) {
+        b.pass.add(f.id);
+      }
+    }
+  }
+
+  function fighterSpeed(f) {
+    let spd = 118 + f.speedLevel * 18;
+    const g = worldToGrid(f.x, f.y);
+    if (st.cryoTiles.has(g.c + ',' + g.r)) spd *= 0.55;
+    return spd;
+  }
+
+  function moveFighter(f, dx, dy) {
+    const R = PLAYER_RADIUS;
+    const advance = (horizontal, step) => {
+      if (Math.abs(step) <= 0.001) return;
+      const probe = (d) => horizontal
+        ? canOccupy(f.x + d, f.y, R, f)
+        : canOccupy(f.x, f.y + d, R, f);
+      if (probe(step)) { if (horizontal) f.x += step; else f.y += step; return; }
+      let free = 0, wall = step;
+      for (let i = 0; i < 10; i++) {
+        const m = (free + wall) / 2;
+        if (probe(m)) free = m; else wall = m;
+      }
+      if (horizontal) f.x += free; else f.y += free;
+    };
+    advance(true, dx);
+    advance(false, dy);
+    f.x = clamp(f.x, R, world - R);
+    f.y = clamp(f.y, R, world - R);
+  }
+
+  function unstick(f) {
+    const R = PLAYER_RADIUS;
+    if (canOccupy(f.x, f.y, R, f)) return;
+    for (let radius = TILE * 0.25; radius <= TILE * 1.5; radius += TILE * 0.25) {
+      for (let a = 0; a < 12; a++) {
+        const ang = (a / 12) * Math.PI * 2;
+        const x = clamp(f.x + Math.cos(ang) * radius, R, world - R);
+        const y = clamp(f.y + Math.sin(ang) * radius, R, world - R);
+        if (canOccupy(x, y, R, f)) { f.x = x; f.y = y; return; }
+      }
+    }
+  }
+
+  function applyMovement(f, dt) {
+    const floor = hazardFloor();
+    const g0 = worldToGrid(f.x, f.y);
+    const cellHz = hazardCellType(g0.c, g0.r);
+    let speed = fighterSpeed(f);
+    if (cellHz === 'water') speed *= 0.7;
+    if (floor === 'lowgrav') speed *= 1.06;
+
+    let moveX, moveY;
+    if (f.dashTimer > 0) {
+      speed *= 3.1 * (floor === 'lowgrav' ? 1.12 : 1);
+      moveX = f.dashDirX * speed;
+      moveY = f.dashDirY * speed;
+    } else {
+      const len = Math.hypot(f.inputX, f.inputY);
+      if (len > 0.01) { moveX = (f.inputX / len) * speed; moveY = (f.inputY / len) * speed; }
+      else { moveX = 0; moveY = 0; }
+    }
+
+    if (f.dashTimer > 0) {
+      f.slideX = moveX; f.slideY = moveY;
+    } else if (floor === 'ice' || floor === 'lowgrav') {
+      const moving = Math.hypot(moveX, moveY) > 1;
+      const grip = floor === 'ice' ? (moving ? 6.0 : 2.1) : (moving ? 30 : 4.0);
+      const k = 1 - Math.exp(-grip * dt);
+      f.slideX += (moveX - f.slideX) * k;
+      f.slideY += (moveY - f.slideY) * k;
+      const sl = Math.hypot(f.slideX, f.slideY);
+      const cap = speed * (floor === 'ice' ? 1.25 : 1.15);
+      if (sl > cap) { f.slideX = (f.slideX / sl) * cap; f.slideY = (f.slideY / sl) * cap; }
+      moveX = f.slideX; moveY = f.slideY;
+    } else {
+      f.slideX = moveX; f.slideY = moveY;
+    }
+
+    moveX += f.kbX; moveY += f.kbY;
+    const decay = floor === 'lowgrav' ? 3.2 : 7;
+    f.kbX *= Math.exp(-decay * dt); f.kbY *= Math.exp(-decay * dt);
+    if (Math.abs(f.kbX) < 1) f.kbX = 0;
+    if (Math.abs(f.kbY) < 1) f.kbY = 0;
+    if (Math.abs(moveX) > 1 || Math.abs(moveY) > 1) f.facingAngle = Math.atan2(moveY, moveX);
+
+    if (f.canKick && (Math.abs(moveX) > 20 || Math.abs(moveY) > 20)) {
+      const probeX = f.x + Math.sign(moveX || 0) * (PLAYER_RADIUS + 8);
+      const probeY = f.y + Math.sign(moveY || 0) * (PLAYER_RADIUS + 8);
+      const pg = worldToGrid(probeX, probeY);
+      let kicked = false;
+      for (const b of st.bombs) {
+        if (b.exploded || b.pass.has(f.id)) continue;
+        if (b.c !== pg.c || b.r !== pg.r) continue;
+        if (Math.abs(moveX) >= Math.abs(moveY)) { b.vx = Math.sign(moveX) * 340; b.vy = 0; }
+        else { b.vx = 0; b.vy = Math.sign(moveY) * 340; }
+        b.pass.clear();
+        kicked = true;
+      }
+      if (kicked) f.kbX *= 0.4;
+    }
+
+    moveFighter(f, moveX * dt, moveY * dt);
+
+    if (f.portalCooldown <= 0) {
+      for (const p of st.portals) {
+        const pc = center(p.c, p.r);
+        if (Math.hypot(f.x - pc.x, f.y - pc.y) < TILE * 0.42) {
+          const dest = st.portals.find(o => o.id === p.pairId) || st.portals.find(o => o.pairId === p.id);
+          if (dest) {
+            const target = center(dest.c, dest.r);
+            f.x = target.x; f.y = target.y;
+            f.portalCooldown = 1.4;
+          }
+          break;
+        }
+      }
+    }
+
+    for (let i = st.powerups.length - 1; i >= 0; i--) {
+      const pu = st.powerups[i];
+      if (Math.hypot(pu.x - f.x, pu.y - f.y) >= PLAYER_RADIUS + 10) continue;
+      st.powerups.splice(i, 1);
+      applyPowerup(f, pu.type);
+      queuePickup(f, pu.type);
+    }
+
+    const g = worldToGrid(f.x, f.y);
+    f.inBush = inBounds(g.c, g.r) && st.grid[g.r][g.c] === CELL.BUSH;
+    const hz = hazardCellType(g.c, g.r);
+    if (hz === 'lava') {
+      f.lavaTime += dt;
+      if (f.lavaTime >= 0.7) {
+        f.lavaTime = 0;
+        if (f.invulnTimer <= 0) damageFighter(f, 1, null, 'lava');
+      }
+    } else if (f.lavaTime > 0) {
+      f.lavaTime = Math.max(0, f.lavaTime - dt * 2);
+    }
+  }
+
+  function processActions(f) {
+    while (f.actions.length) {
+      const action = f.actions.shift();
+      if (action === 'bomb') placeBomb(f, 'NORMAL');
+      else if (action === 'tactical') useTactical(f);
+      else if (action === 'cycle') cycleTactical(f);
+      else if (action === 'dash') tryDash(f);
+    }
+  }
+
+  function rescueSpot(f, ring) {
+    const lo = ring + 1, hi = st.size - 2 - ring;
+    if (lo > hi) return null;
+    const g = worldToGrid(f.x, f.y);
+    let best = null, bestD = Infinity;
+    for (let r = lo; r <= hi; r++) {
+      for (let c = lo; c <= hi; c++) {
+        if (!walkable(c, r, f)) continue;
+        if (st.fighters.some(o => o !== f && o.alive && Math.floor(o.x / TILE) === c && Math.floor(o.y / TILE) === r)) continue;
+        const d = (c - g.c) * (c - g.c) + (r - g.r) * (r - g.r);
+        if (d < bestD) { bestD = d; best = center(c, r); }
+      }
+    }
+    return best;
+  }
+
+  function crushRing(ring) {
+    const min = ring, max = st.size - 1 - ring;
+    for (let r = min; r <= max; r++) {
+      for (let c = min; c <= max; c++) {
+        if (!(r === min || r === max || c === min || c === max)) continue;
+        if (st.grid[r][c] === CELL.CRUSHED) continue;
+        st.grid[r][c] = CELL.CRUSHED;
+        st.cryoTiles.delete(c + ',' + r);
+        st.powerups = st.powerups.filter(pu => {
+          const g = worldToGrid(pu.x, pu.y);
+          return !(g.c === c && g.r === r);
+        });
+      }
+    }
+    st.gridRev++;
+    st.bombs = st.bombs.filter(b => {
+      const g = worldToGrid(b.x, b.y);
+      if (!inBounds(g.c, g.r) || st.grid[g.r][g.c] !== CELL.CRUSHED) return true;
+      const owner = st.fighters.find(f => f.id === b.ownerId);
+      if (owner && b.type === 'NORMAL') owner.activeBombs = Math.max(0, owner.activeBombs - 1);
+      return false;
+    });
+    for (const f of st.fighters) {
+      if (!f.alive) continue;
+      const g = worldToGrid(f.x, f.y);
+      if (!inBounds(g.c, g.r) || st.grid[g.r][g.c] !== CELL.CRUSHED) continue;
+      if (f.shield) {
+        f.shield = false;
+        f.invulnTimer = 1.5;
+        f.x = (mid + (Math.random() - 0.5) * 2) * TILE;
+        f.y = (mid + (Math.random() - 0.5) * 2) * TILE;
+      } else {
+        const spot = rescueSpot(f, ring);
+        damageFighter(f, 1, null, 'storm');
+        if (!f.alive) continue;
+        if (spot) {
+          f.x = spot.x; f.y = spot.y;
+          f.kbX = 0; f.kbY = 0;
+        }
+        f.invulnTimer = Math.max(f.invulnTimer, 1.2);
+      }
+    }
+  }
+
+  function updateStorm(dt) {
+    st.stormTimer -= dt;
+    if (!st.stormWarning && st.stormTimer <= st.warningDuration && st.safeRing < st.maxRing) {
+      st.stormWarning = true;
+    }
+    if (st.stormTimer <= 0) {
+      st.stormWarning = false;
+      if (st.safeRing < st.maxRing) { crushRing(st.safeRing); st.safeRing++; }
+      st.stormTimer = st.stormInterval;
+    }
+    if (st.safeRing > 0) {
+      st.stormTick += dt;
+      if (st.stormTick >= 1.25) {
+        st.stormTick = 0;
+        const lo = st.safeRing, hi = st.size - 1 - st.safeRing;
+        for (const f of st.fighters) {
+          if (!f.alive) continue;
+          const g = worldToGrid(f.x, f.y);
+          if (g.c >= lo && g.c <= hi && g.r >= lo && g.r <= hi) continue;
+          damageFighter(f, 1, null, 'storm');
+        }
+      }
+    } else {
+      st.stormTick = 0;
+    }
+  }
+
+  function checkEnd() {
+    if (st.ended) return;
+    if (st.teamMode) {
+      const t1 = st.fighters.filter(f => f.team === 1 && f.alive).length;
+      const t2 = st.fighters.filter(f => f.team === 2 && f.alive).length;
+      if (t1 === 0 && t2 === 0) { st.ended = true; st.winner = 0; }
+      else if (t1 === 0) { st.ended = true; st.winner = 2; }
+      else if (t2 === 0) { st.ended = true; st.winner = 1; }
+      return;
+    }
+    const alive = st.fighters.filter(f => f.alive);
+    if (alive.length <= 1) {
+      st.ended = true;
+      st.winner = alive.length === 1 ? (alive[0].team || 1) : 0;
+    }
+  }
+
+  function snapshot() {
+    const snap = {
+      t: 's',
+      tm: round2(st.elapsed),
+      run: st.ended ? 0 : 1,
+      e: st.ended ? 1 : 0,
+      mp: st.mapId,
+      mm: st.mode,
+      w: st.winner,
+      sr: st.safeRing,
+      st: round1(st.stormTimer),
+      sw: st.stormWarning ? 1 : 0,
+      ad: null,
+      f: st.fighters.map(f => ({
+        i: f.id, d: f.device, n: f.name, c: f.color, v: f.visor, tm: f.team,
+        x: round1(f.x), y: round1(f.y), a: round2(f.facingAngle),
+        hp: f.hp, mhp: f.maxHp, sh: f.shield ? 1 : 0, ck: f.canKick ? 1 : 0,
+        ib: f.inBush ? 1 : 0, al: f.alive ? 1 : 0, k: f.kills,
+        tt: f.tacticalType,
+        ta: [f.tacticalAmmo.SHOCK, f.tacticalAmmo.CRYO, f.tacticalAmmo.C4],
+        mb: f.maxBombs, br: f.bombRange, sl: f.speedLevel,
+        dc: round2(f.dashCooldown), dm: f.dashCooldownMax, it: round2(f.invulnTimer),
+        cs: f.cosmeticSkin || '', tr: f.trailId || 'none', xs: f.explosionSkin || 'classic',
+        av: f.avatar || '', rk: 0
+      })),
+      b: st.bombs.filter(b => !b.exploded).map(b => ({
+        i: b.id, t: b.type, x: round1(b.x), y: round1(b.y), c: b.c, r: b.r,
+        s: round2(b.seed), f: round2(b.fuse), sk: b.blastId || 'classic'
+      })),
+      x: st.explosions.map(ex => ({
+        i: ex.id, t: ex.type, x: round1(ex.x), y: round1(ex.y),
+        cells: ex.cells, rad: ex.radius || 0, col: ex.color, ct: ex.center,
+        rt: 0, tm: round2(ex.timer), mt: ex.maxTimer
+      })),
+      p: st.powerups.map(pu => ({ t: pu.type, x: round1(pu.x), y: round1(pu.y), b: round2(pu.bobPhase) })),
+      cy: Array.from(st.cryoTiles.entries()).map(([k, v]) => [k, round1(v)])
+    };
+    if (st.gridRev !== st.lastGridSent) {
+      snap.g = st.grid;
+      snap.gv = st.gridRev;
+      st.lastGridSent = st.gridRev;
+    }
+    if (st.feed.length) {
+      const fresh = st.feed.filter(ev => ev.sq > st.feedSent);
+      if (fresh.length) {
+        snap.kf = fresh;
+        st.feedSent = fresh[fresh.length - 1].sq;
+      }
+    }
+    if (st.pickups.length) {
+      const fresh = st.pickups.filter(ev => ev.sq > st.pickupSent);
+      if (fresh.length) {
+        snap.pk = fresh;
+        st.pickupSent = fresh[fresh.length - 1].sq;
+      }
+    }
+    return snap;
+  }
+
+  function input(index, pkt) {
+    if (!pkt || typeof pkt !== 'object') return;
+    const f = fighterByIndex(index);
+    if (!f) return;
+    f.inputX = clamp(Number(pkt.x) || 0, -1, 1);
+    f.inputY = clamp(Number(pkt.y) || 0, -1, 1);
+    if (pkt.b) f.actions.push('bomb');
+    if (pkt.d) f.actions.push('dash');
+    if (pkt.q) f.actions.push('tactical');
+    if (pkt.c) f.actions.push('cycle');
+    if (f.actions.length > 12) f.actions.splice(0, f.actions.length - 12);
+  }
+
+  function hello(index, msg) {
+    const f = fighterByIndex(index);
+    if (!f || !msg) return;
+    if (msg.n) f.name = String(msg.n).slice(0, 14);
+    if (msg.cs) f.cosmeticSkin = String(msg.cs).slice(0, 32);
+    if (msg.tr) f.trailId = String(msg.tr).slice(0, 32);
+    if (msg.xs) f.explosionSkin = String(msg.xs).slice(0, 32);
+    if (msg.av) f.avatar = String(msg.av).slice(0, 8);
+  }
+
+  function tick(dt) {
+    dt = clamp(Number(dt) || 0, 0.001, 0.1);
+    if (st.ended) return;
+    st.elapsed += dt;
+
+    for (const [key, val] of st.cryoTiles.entries()) {
+      const left = val - dt;
+      if (left <= 0) st.cryoTiles.delete(key);
+      else st.cryoTiles.set(key, left);
+    }
+
+    updateStorm(dt);
+
+    for (const b of st.bombs) if (!b.exploded) updateBombPass(b);
+
+    for (const f of st.fighters) {
+      f.invulnTimer = Math.max(0, f.invulnTimer - dt);
+      f.dashCooldown = Math.max(0, f.dashCooldown - dt);
+      f.dashTimer = Math.max(0, f.dashTimer - dt);
+      f.portalCooldown = Math.max(0, f.portalCooldown - dt);
+      if (!f.alive) continue;
+      unstick(f);
+      processActions(f);
+      applyMovement(f, dt);
+    }
+
+    for (let i = st.bombs.length - 1; i >= 0; i--) {
+      const b = st.bombs[i];
+      if (b.exploded) { st.bombs.splice(i, 1); continue; }
+      if (Math.abs(b.vx) > 4 || Math.abs(b.vy) > 4) {
+        const nx = b.x + b.vx * dt, ny = b.y + b.vy * dt;
+        const nc = Math.floor(nx / TILE), nr = Math.floor(ny / TILE);
+        const tile = inBounds(nc, nr) ? st.grid[nr][nc] : CELL.CRUSHED;
+        const free = (tile === CELL.FLOOR || tile === CELL.BUSH)
+          && !st.bombs.some(o => o !== b && !o.exploded && o.c === nc && o.r === nr);
+        if (free) { b.x = nx; b.y = ny; b.c = nc; b.r = nr; }
+        else { const ct = center(b.c, b.r); b.x = ct.x; b.y = ct.y; b.vx = 0; b.vy = 0; }
+        b.vx *= Math.exp(-2.4 * dt);
+        b.vy *= Math.exp(-2.4 * dt);
+      }
+      b.fuse -= dt;
+      if (b.fuse <= 0) { explodeBomb(b); st.bombs.splice(i, 1); }
+    }
+
+    for (let i = st.explosions.length - 1; i >= 0; i--) {
+      st.explosions[i].timer -= dt;
+      if (st.explosions[i].timer <= 0) st.explosions.splice(i, 1);
+    }
+
+    checkEnd();
+  }
+
+  return { tick, input, hello, snapshot, state: st };
+}
+
+module.exports = { createArena };

@@ -95,6 +95,9 @@ const NET_REMATCH_WAIT_MS = 15000;
 
 const net = {
   role: null, pc: null, dc: null, connected: false, started: false, preparing: false, hold: false,
+  // O servidor é a autoridade da partida online. O cliente só manda input e
+  // desenha os snapshots; nenhum navegador simula a partida.
+  authority: 'server',
   closing: false, sendAccum: 0, inputAccum: 0, pingAccum: 0, ping: 0, lastReceive: 0,
   gridSentRev: -1, feedSeq: 0, feedSentSeq: 0, seenExplosions: new Set(), pending: {},
   lastGridRev: -1,
@@ -1867,6 +1870,9 @@ function netStartHostMatch() {
   match.netRole = 'host'; match.myControl = 'p1'; match.localControls = ['p1'];
   match.bracketSlot = netServer.bracketSlot || '';
   match.bracketRival = netServer.bracketRival || '';
+  // Entrega o mapa/elenco gerados localmente ao servidor, que assume a
+  // simulação e passa a mandar os snapshots para os dois lados.
+  netPublishArena();
   netUpdateBadge();
 }
 
@@ -1921,11 +1927,11 @@ function netUpdateBadge() {
           el.textContent = '🌐 OFFLINE';
           el.className = 'text-[9px] font-display font-bold bg-slate-950/85 border px-2 py-0.5 rounded-lg text-center text-rose-300 border-rose-500/50';
         } else if (net.relay) {
-          el.textContent = `📡 ${match.netRole === 'host' ? 'HOST' : 'GUEST'}`;
-          el.title = (I18N[currentLang] || {}).netRelay || 'relay';
+          el.textContent = '🖥️ ONLINE';
+          el.title = (I18N[currentLang] || {}).netRelay || 'servidor';
           el.className = 'text-[9px] font-display font-bold bg-slate-950/85 border px-2 py-0.5 rounded-lg text-center text-amber-300 border-amber-500/50';
         } else {
-          el.textContent = `🌐 ${match.netRole === 'host' ? 'HOST' : 'GUEST'}`;
+          el.textContent = '🖥️ ONLINE';
           el.className = 'text-[9px] font-display font-bold bg-slate-950/85 border px-2 py-0.5 rounded-lg text-center text-cyan-300 border-cyan-500/40';
         }
       }
@@ -1965,6 +1971,7 @@ function netStartRematch() {
   UI.endModal.classList.add('hidden');
   match.ended = false; match.paused = false;
   initArena(false, onlineModeId(netServer.capacity), match.mapId);
+  netPublishArena();
   netUpdateBadge();
 }
 
@@ -2041,6 +2048,52 @@ function netFeedEvent(killer, victim, mode) {
   if (net.feed.length > 40) net.feed.shift();
 }
 
+/* Estado inicial da arena: o host gera o mapa no navegador (os 9 geradores
+   são client-side), manda uma vez e o servidor assume daí em diante. */
+function netBuildArenaInit() {
+  const cfg = MODE_CONFIG[match.mode] || {};
+  return {
+    t: 'init',
+    size: GRID_SIZE,
+    grid,
+    map: match.mapId,
+    mode: match.mode,
+    sr: match.safeRing,
+    si: match.stormInterval,
+    st: match.stormTimer,
+    wd: match.warningDuration,
+    tm: cfg.teamMode ? 1 : 0,
+    hz: (match.theme && match.theme.hazard) || '',
+    safe: Array.from(safeSpawnSet),
+    portals: portals.map(p => ({ id: p.id, pairId: p.pairId, c: p.c, r: p.r, color: p.color })),
+    fighters: fighters.map(f => ({
+      i: f.id, d: f.device, n: f.name, c: f.color, v: f.visor, tm: f.team,
+      x: Math.round(f.x * 10) / 10, y: Math.round(f.y * 10) / 10,
+      hp: f.hp, mhp: f.maxHp, mb: f.maxBombs, br: f.bombRange, sl: f.speedLevel,
+      tt: f.tacticalType,
+      ta: [f.tacticalAmmo.SHOCK, f.tacticalAmmo.CRYO, f.tacticalAmmo.C4],
+      ck: f.canKick ? 1 : 0, sh: f.shield ? 1 : 0,
+      cs: f.cosmeticSkin || '', tr: f.trailId || 'none',
+      xs: f.explosionSkin || 'classic', av: f.avatar || ''
+    }))
+  };
+}
+
+function netPublishArena() {
+  if (net.role !== 'host') return;
+  net.authority = 'server';
+  const payload = netBuildArenaInit();
+  if (netSend(payload)) return;
+  // A conexão pode estar abrindo justo agora; tenta por alguns segundos.
+  let tries = 0;
+  const retry = () => {
+    if (net.closing || net.dropped) return;
+    if (netSend(payload)) return;
+    if (++tries < 40) setTimeout(retry, 150);
+  };
+  setTimeout(retry, 150);
+}
+
 function netBuildSnapshot() {
   const alive = fighters.filter(f => f.alive);
   const winner = alive.length === 1 ? alive[0] : null;
@@ -2090,13 +2143,18 @@ function netHostSend(dt) {
 }
 
 function netApplySnapshot(s) {
-  if (net.role !== 'guest') return;
+  if (net.role !== 'guest' && net.role !== 'host') return;
   if (net.dropped) return;
-  if (!net.started) netStartGuestMatch();
-  // Adota o modo de time online (1v1/2v2/3v3) que o host está simulando.
+  // O snapshot agora vem do SERVIDOR, não do host. Os dois lados aplicam o
+  // mesmo estado; só o convidado arma a partida na primeira chegada.
+  if (!net.started) {
+    if (net.role === 'guest') netStartGuestMatch();
+    else return;
+  }
+  // Adota o modo de time online (1v1/2v2/3v3) que o servidor está simulando.
   if (s.mm && MODE_CONFIG[s.mm]) match.mode = s.mm;
   if (s.e && !match.ended) { endMatch(netServer.team === s.w, isOnlineMode(match.mode)); return; }
-  if (!s.e && match.ended) netGuestRematch();
+  if (!s.e && match.ended && net.role === 'guest') netGuestRematch();
   if (s.mp && s.mp !== match.mapId && MAPS.some(m => m.id === s.mp)) {
     // O convidado precisa usar o mesmo mapa/tema escolhido pelo host.
     match.mapId = s.mp;
@@ -2202,7 +2260,7 @@ function updateNetGuest(dt) {
 }
 
 function netSendInput(dt) {
-  if (net.role !== 'guest' || !netCanSend()) return;
+  if ((net.role !== 'guest' && net.role !== 'host') || !netCanSend()) return;
   if (net.hold || net.dropped) return;
   if (!net.relay && net.dc && net.dc.bufferedAmount > 48 * 1024) return;
   net.inputAccum += dt; net.pingAccum += dt;
@@ -2221,7 +2279,10 @@ function netSendInput(dt) {
   netSend(pkt);
 }
 
-function netTick(dt) { if (net.role === 'host') netHostSend(dt); }
+// A simulação é do servidor: o cliente não gera mais snapshots. Esta função
+// continua existindo porque o laço principal a chama; o trabalho de rede dos
+// jogadores (input/ping) acontece em updateNetGuest -> netSendInput.
+function netTick(dt) { void dt; }
 
 function netLeaveRoom() {
   netRelayStop();

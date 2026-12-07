@@ -21,6 +21,12 @@ let WebSocketServer = null;
 try { ({ WebSocketServer } = require('ws')); }
 catch (err) { console.warn('pacote ws ausente: relay usa apenas HTTP'); }
 
+/* Simulador autoritativo do online. Se o módulo faltar, o servidor continua
+   retransmitindo mensagens (clientes antigos), mas não há partida autoritativa. */
+let createArena = null;
+try { ({ createArena } = require('./arena-server')); }
+catch (err) { console.warn('arena-server indisponível:', err.message); }
+
 const ROOT = __dirname;
 const PORT = Number(process.env.PORT || 8123);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -551,6 +557,82 @@ function broadcastSockets(room, payload) {
   for (const r in room.peers) {
     if (room.peers[r]) sendToSockets(room, r, payload);
   }
+}
+
+/* -------------------------------------------------------------------------
+   PARTIDA AUTORITATIVA NO SERVIDOR
+   -------------------------------------------------------------------------
+   O host manda um `init` com o mapa e o elenco; o servidor cria o simulador e
+   passa a transmitir snapshots (`t:'s'`) a TODOS os jogadores da sala. Inputs
+   (`t:'i'`) são aplicados pelo índice do assento autenticado, nunca pelo `si`
+   que o cliente mandou. */
+function broadcastArena(room, msg) {
+  if (!msg) return;
+  room.seq += 1;
+  const seq = room.seq;
+  const item = { seq, data: JSON.stringify(msg), ts: Date.now() };
+  for (const r in room.peers) {
+    if (!room.peers[r]) continue;
+    if (sendToSockets(room, r, { m: msg, seq })) continue;
+    const queue = room.messages[r];
+    if (!queue) continue;
+    queue.push(item);
+    if (queue.length > MAX_QUEUE) queue.splice(0, queue.length - MAX_QUEUE);
+    flushPolls(room, r);
+  }
+}
+
+/* Retorna true quando a mensagem foi tratada e não deve ser retransmitida.
+   `hi` (nome/cosméticos do convidado) atualiza o simulador, mas continua sendo
+   retransmitido para o host como antes. */
+function handleArenaMessage(room, fromRole, msg) {
+  if (!msg || typeof msg !== 'object') return false;
+  const role = String(fromRole || '');
+  if (msg.t === 'init') {
+    // Só o host define a arena. Qualquer outro jogador não pode sequestrar a
+    // simulação mandando um mapa/elenco falso.
+    if (role !== 'host' || !createArena) return true;
+    try {
+      room.arena = createArena(msg);
+      room.arena.lastTick = Date.now();
+      room.updated = Date.now();
+      broadcastArena(room, room.arena.snapshot());
+      recordMetric('arenaStarted');
+    } catch (err) {
+      room.arena = null;
+      console.error('arena init:', err.message);
+    }
+    return true;
+  }
+  if (msg.t === 'i') {
+    if (room.arena) room.arena.input(indexByRole(role), msg);
+    return true;
+  }
+  if (msg.t === 'hi' && room.arena) {
+    room.arena.hello(indexByRole(role), msg);
+    return false;
+  }
+  // Snapshots de host antigo (cliente em cache) não podem competir com os do
+  // servidor: descarta para o convidado não aplicar dois estados diferentes.
+  if (msg.t === 's' && room.arena) return true;
+  return false;
+}
+
+if (createArena) {
+  const arenaTimer = setInterval(() => {
+    const now = Date.now();
+    rooms.forEach(room => {
+      const arena = room.arena;
+      if (!arena || room.closed) return;
+      const dt = Math.min(0.1, Math.max(0.001, (now - (arena.lastTick || now)) / 1000));
+      arena.lastTick = now;
+      try { arena.tick(dt); }
+      catch (err) { console.error('arena tick:', err.message); return; }
+      try { broadcastArena(room, arena.snapshot()); }
+      catch (err) { console.error('arena snapshot:', err.message); }
+    });
+  }, 50);
+  if (arenaTimer.unref) arenaTimer.unref();
 }
 
 /* Entrega uma mensagem de jogo a TODOS os outros jogadores presentes na sala
@@ -1202,6 +1284,7 @@ async function handleApi(req, res, url) {
     // Oferta/resposta antigas viajam em base64 puro; o relay usa JSON.
     let msg = null;
     try { msg = JSON.parse(body.data); } catch (err) { msg = null; }
+    if (handleArenaMessage(room, role, msg)) return sendJson(res, 200, { ok: true, seq: room.seq });
     const seq = relayMessage(room, role, msg, body.data);
     return sendJson(res, 200, { ok: true, seq });
   }
@@ -1462,6 +1545,7 @@ if (WebSocketServer) {
     }
     if (frame.type === 'leave') { gameWsLeave(ws); return; }
     if (!frame.m || typeof frame.m !== 'object') return;
+    if (handleArenaMessage(room, role, frame.m)) return;
     relayMessage(room, role, frame.m);
   }
 

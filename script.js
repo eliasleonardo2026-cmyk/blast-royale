@@ -6058,7 +6058,8 @@ function performAction(f, action) {
 function handleActionInput(slot, f, action) {
   if (!f || !f.alive || !match.running || match.demoMode || match.paused) return;
   SFX.init();
-  if (net.role === 'guest') { netQueueAction(action); return; }
+  // Online: TODOS (inclusive quem criou a sala) mandam a ação para o servidor.
+  if (match.netRole) { netQueueAction(action); return; }
   performAction(f, action);
 }
 
@@ -8494,6 +8495,9 @@ function update(dt) {
   // Durante a janela de reconexão a simulação congela (host e convidado)
   // para o jogador que voltar encontrar a partida no mesmo ponto.
   if (net.hold) return;
+  // Online autoritativo: o servidor simula, então host e convidado usam o
+  // mesmo caminho de renderização/interpolação e enviam apenas input.
+  if (match.netRole && net.authority === 'server') { updateNetGuest(dt); return; }
   if (match.netRole === 'guest') { updateNetGuest(dt); return; }
   match.elapsedTime += dt;
   if (match.shake > 0.05) { match.shake *= Math.exp(-18 * dt); if (match.shake < 0.05) match.shake = 0; }
