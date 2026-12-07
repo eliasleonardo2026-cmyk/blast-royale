@@ -53,6 +53,7 @@ function createArena(init) {
   const st = {
     size, world, mid, maxRing,
     grid,
+    rev: Number(init.rv) || 0,
     mapId: String(init.map || 'NEON'),
     mode: String(init.mode || 'ONLINE'),
     hazard: String(init.hz || ''),
@@ -122,6 +123,7 @@ function createArena(init) {
       portalCooldown: 0.8,
       lavaTime: 0,
       inputX: 0, inputY: 0,
+      lastInput: 0,
       actions: [],
       cosmeticSkin: d.cs || null,
       trailId: d.tr || 'none',
@@ -721,6 +723,7 @@ function createArena(init) {
   function snapshot() {
     const snap = {
       t: 's',
+      rv: st.rev,
       tm: round2(st.elapsed),
       run: st.ended ? 0 : 1,
       e: st.ended ? 1 : 0,
@@ -783,6 +786,7 @@ function createArena(init) {
     if (!f) return;
     f.inputX = clamp(Number(pkt.x) || 0, -1, 1);
     f.inputY = clamp(Number(pkt.y) || 0, -1, 1);
+    f.lastInput = st.elapsed;
     if (pkt.b) f.actions.push('bomb');
     if (pkt.d) f.actions.push('dash');
     if (pkt.q) f.actions.push('tactical');
@@ -821,6 +825,9 @@ function createArena(init) {
       f.dashTimer = Math.max(0, f.dashTimer - dt);
       f.portalCooldown = Math.max(0, f.portalCooldown - dt);
       if (!f.alive) continue;
+      // Sem input recente (aba em segundo plano, rede caiu), o lutador para.
+      // Antes o servidor repetia o último direcional para sempre.
+      if (st.elapsed - f.lastInput > 0.4) { f.inputX = 0; f.inputY = 0; }
       unstick(f);
       processActions(f);
       applyMovement(f, dt);

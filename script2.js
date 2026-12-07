@@ -1900,6 +1900,7 @@ function netResetRoundState() {
   net.feed = []; net.feedSeq = 0; net.feedSentSeq = 0;
   net.pickupSeq = 0; net.pickupQueue = []; net.pickupSentSeq = 0; net.lastPickupSeq = 0;
   net.pending = {};
+  net.helloArenaSent = false;
   net.rematchPending = false;
   net.hold = false;
   net.dropped = false;
@@ -2052,8 +2053,14 @@ function netFeedEvent(killer, victim, mode) {
    são client-side), manda uma vez e o servidor assume daí em diante. */
 function netBuildArenaInit() {
   const cfg = MODE_CONFIG[match.mode] || {};
+  net.arenaRev = (net.arenaRev || 0) + 1;
+  // Nomes/avatares oficiais vêm da sala (o hello do convidado pode ter
+  // chegado antes de initArena recriar os lutadores e seria perdido).
+  const members = (netServer.peers && Array.isArray(netServer.peers.members))
+    ? netServer.peers.members : [];
   return {
     t: 'init',
+    rv: net.arenaRev,
     size: GRID_SIZE,
     grid,
     map: match.mapId,
@@ -2066,16 +2073,22 @@ function netBuildArenaInit() {
     hz: (match.theme && match.theme.hazard) || '',
     safe: Array.from(safeSpawnSet),
     portals: portals.map(p => ({ id: p.id, pairId: p.pairId, c: p.c, r: p.r, color: p.color })),
-    fighters: fighters.map(f => ({
-      i: f.id, d: f.device, n: f.name, c: f.color, v: f.visor, tm: f.team,
-      x: Math.round(f.x * 10) / 10, y: Math.round(f.y * 10) / 10,
-      hp: f.hp, mhp: f.maxHp, mb: f.maxBombs, br: f.bombRange, sl: f.speedLevel,
-      tt: f.tacticalType,
-      ta: [f.tacticalAmmo.SHOCK, f.tacticalAmmo.CRYO, f.tacticalAmmo.C4],
-      ck: f.canKick ? 1 : 0, sh: f.shield ? 1 : 0,
-      cs: f.cosmeticSkin || '', tr: f.trailId || 'none',
-      xs: f.explosionSkin || 'classic', av: f.avatar || ''
-    }))
+    fighters: fighters.map((f, idx) => {
+      const mem = members.find(m => m && m.index === idx && m.present) || null;
+      return {
+        i: f.id, d: f.device,
+        n: (mem && mem.name) ? String(mem.name).slice(0, 15) : f.name,
+        c: f.color, v: f.visor, tm: f.team,
+        x: Math.round(f.x * 10) / 10, y: Math.round(f.y * 10) / 10,
+        hp: f.hp, mhp: f.maxHp, mb: f.maxBombs, br: f.bombRange, sl: f.speedLevel,
+        tt: f.tacticalType,
+        ta: [f.tacticalAmmo.SHOCK, f.tacticalAmmo.CRYO, f.tacticalAmmo.C4],
+        ck: f.canKick ? 1 : 0, sh: f.shield ? 1 : 0,
+        cs: f.cosmeticSkin || '', tr: f.trailId || 'none',
+        xs: f.explosionSkin || 'classic',
+        av: (mem && mem.av) ? String(mem.av).slice(0, 8) : (f.avatar || '')
+      };
+    })
   };
 }
 
@@ -2145,11 +2158,30 @@ function netHostSend(dt) {
 function netApplySnapshot(s) {
   if (net.role !== 'guest' && net.role !== 'host') return;
   if (net.dropped) return;
+  // Ignora snapshots da arena anterior (ex.: o último `e:1` chegando depois
+  // que o host já pediu revanche) para a partida nova não encerrar na hora.
+  if (net.role === 'host' && s.rv && net.arenaRev && s.rv !== net.arenaRev) return;
   // O snapshot agora vem do SERVIDOR, não do host. Os dois lados aplicam o
   // mesmo estado; só o convidado arma a partida na primeira chegada.
   if (!net.started) {
     if (net.role === 'guest') netStartGuestMatch();
     else return;
+  }
+  // O hello original pode ter chegado antes de a arena existir no servidor.
+  // Reenvia uma vez por partida para nome/avatar/cosméticos entrarem no
+  // simulador e voltarem iguais no snapshot para os dois lados.
+  if (net.role === 'guest' && !net.helloArenaSent) {
+    net.helloArenaSent = true;
+    const fallback = (I18N[currentLang] || {}).nickFallback || 'JOGADOR';
+    const name = (GameState.state.profile.nick || fallback).trim().slice(0, 15) || fallback;
+    netSend({
+      t: 'hi', si: netServer.playerIndex,
+      n: name,
+      cs: GameState.state.skins.equipped,
+      tr: GameState.state.cosmetics.trails.equipped,
+      xs: GameState.state.cosmetics.explosions.equipped,
+      av: GameState.state.profile.avatar
+    });
   }
   // Adota o modo de time online (1v1/2v2/3v3) que o servidor está simulando.
   if (s.mm && MODE_CONFIG[s.mm]) match.mode = s.mm;
