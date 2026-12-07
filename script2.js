@@ -1897,6 +1897,7 @@ function netResetRoundState() {
   net.feed = []; net.feedSeq = 0; net.feedSentSeq = 0;
   net.pickupSeq = 0; net.pickupQueue = []; net.pickupSentSeq = 0; net.lastPickupSeq = 0;
   net.pending = {};
+  net.ghosts = []; net.seenBombIds = new Set(); net.ghostSeq = 0;
   net.helloArenaSent = false;
   net.rematchPending = false;
   net.hold = false;
@@ -2007,7 +2008,46 @@ function netQueuePickup(fighter, type) {
   if (net.pickupQueue.length > 60) net.pickupQueue.shift();
 }
 
-function netQueueAction(action) { net.pending[action] = true; }
+function netQueueAction(action) {
+  net.pending[action] = true;
+  // Ação de bomba é prevista localmente: aparece na hora do toque e é
+  // confirmada/descartada quando o snapshot do servidor chega.
+  if (action === 'bomb') netPredictBomb();
+}
+
+/* Cria uma bomba "fantasma" na célula prevista do jogador local. Ela entra
+   na lista normal de bombas (colide, renderiza e pisca), mas é removida assim
+   que o servidor confirma a bomba real. Se o servidor recusar (limite de
+   bombas), o fantasma some sozinho após GHOST_BOMB_MS. */
+const GHOST_BOMB_MS = 1200;
+function netPredictBomb() {
+  if ((net.role !== 'guest' && net.role !== 'host') || match.demoMode) return;
+  if (!match.running || match.ended || net.hold || net.dropped) return;
+  const h = getHuman();
+  if (!h || !h.alive) return;
+  if (bombs.length > 70) return;
+  const { c, r } = worldToGrid(h.x, h.y);
+  if (!inBounds(c, r)) return;
+  const tile = grid[r][c];
+  if (tile !== CELL.FLOOR && tile !== CELL.BUSH) return;
+  if (bombs.some(b => !b.exploded && b.c === c && b.r === r)) return;
+  const mine = bombs.filter(b => !b.ghost && b.ownerId === h.id).length;
+  if (mine >= h.maxBombs) return;
+  net.ghostSeq = (net.ghostSeq || 0) + 1;
+  const ghost = {
+    id: 'G_' + net.ghostSeq, type: 'NORMAL', ghost: true,
+    x: (c + 0.5) * TILE_SIZE, y: (r + 0.5) * TILE_SIZE, c, r,
+    ownerId: h.id, range: h.bombRange,
+    skinId: h.bombSkinId || 'classic',
+    fuse: 2.35, bornAt: performance.now(), vx: 0, vy: 0,
+    passThroughPlayers: new Set(), exploded: false, seed: Math.random() * 10
+  };
+  bombs.push(ghost);
+  net.ghosts = net.ghosts || [];
+  net.ghosts.push(ghost);
+  SFX.playPlaceBomb();
+  haptic(12);
+}
 
 function netOnRemoteInput(msg) {
   if (match.netRole !== 'host' || match.demoMode) return;
@@ -2223,7 +2263,19 @@ function netApplySnapshot(s) {
     return f;
   });
   if (humanRef && prevHp != null && humanRef.alive && humanRef.hp < prevHp) match.hitFlash = 0.45;
-  bombs = (s.b || []).map(d => ({ id: d.i, type: d.t, x: d.x, y: d.y, c: d.c, r: d.r, ownerId: '', range: 1, fuse: d.f, vx: 0, vy: 0, passThroughPlayers: new Set(), exploded: false, seed: d.s, skinId: d.sk || 'classic' }));
+  bombs = (s.b || []).map(d => ({ id: d.i, type: d.t, x: d.x, y: d.y, c: d.c, r: d.r, ownerId: d.o || '', range: 1, fuse: d.f, vx: 0, vy: 0, passThroughPlayers: new Set(), exploded: false, seed: d.s, skinId: d.sk || 'classic' }));
+  // Casamento das bombas previstas localmente: quando o servidor confirma uma
+  // bomba nova do MEU lutador, descarta um fantasma pendente. Assim o jogador
+  // vê a bomba no mesmo instante do toque, e ela não duplica ao chegar o
+  // snapshot. Bombas de outro jogador não contam.
+  if (!net.seenBombIds) net.seenBombIds = new Set();
+  const myIdNow = humanRef ? humanRef.id : null;
+  const newMine = bombs.filter(b => b.ownerId && b.ownerId === myIdNow && !net.seenBombIds.has(b.id)).length;
+  if (net.ghosts && net.ghosts.length && newMine > 0) {
+    net.ghosts.splice(0, Math.min(newMine, net.ghosts.length));
+  }
+  net.seenBombIds = new Set(bombs.map(b => b.id));
+  if (net.ghosts && net.ghosts.length) bombs = bombs.concat(net.ghosts);
   explosions = (s.x || []).map(d => {
     if (!net.seenExplosions.has(d.i)) {
       net.seenExplosions.add(d.i);
@@ -2287,6 +2339,20 @@ function updateNetGuest(dt) {
     human.facingAngle = Math.atan2(mv.y, mv.x);
   }
   const k = 1 - Math.exp(-16 * dt);
+  // Bombas fantasma (previsão local): o pavio anda no cliente e some se o
+  // servidor não confirmar a colocação dentro da janela.
+  if (net.ghosts && net.ghosts.length) {
+    const cut = performance.now() - GHOST_BOMB_MS;
+    net.ghosts = net.ghosts.filter(g => {
+      if (g.bornAt < cut || g.exploded) {
+        const i = bombs.indexOf(g);
+        if (i >= 0) bombs.splice(i, 1);
+        return false;
+      }
+      g.fuse = Math.max(0, g.fuse - dt);
+      return true;
+    });
+  }
   for (const f of fighters) {
     if (!f.alive) continue;
     if (f === human) {

@@ -787,7 +787,8 @@ function createArena(init) {
       })),
       b: st.bombs.filter(b => !b.exploded).map(b => ({
         i: b.id, t: b.type, x: round1(b.x), y: round1(b.y), c: b.c, r: b.r,
-        s: round2(b.seed), f: round2(b.fuse), sk: b.blastId || 'classic'
+        s: round2(b.seed), f: round2(b.fuse), sk: b.blastId || 'classic',
+        o: b.ownerId || ''
       })),
       x: st.explosions.map(ex => ({
         i: ex.id, t: ex.type, x: round1(ex.x), y: round1(ex.y),
