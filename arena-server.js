@@ -873,10 +873,12 @@ function createArena(init) {
       f.portalCooldown = Math.max(0, f.portalCooldown - dt);
       if (!f.alive) continue;
       // Sem input recente (aba em segundo plano, rede caiu), o lutador para.
-      // Antes o servidor repetia o último direcional para sempre. 0,15 s cobre
-      // o intervalo de 30 Hz com folga e evita o personagem "escorregar" ao
-      // soltar o direcional em conexões lentas.
-      if (st.elapsed - f.lastInput > 0.15) { f.inputX = 0; f.inputY = 0; }
+      // O cliente SEMPRE manda o direcional (inclusive 0,0) ao soltar, então
+      // este timeout é só uma rede de segurança. Com jitter/ping alto, 0,15 s
+      // fazia o servidor parar no meio do caminho e o cliente "puxar de
+      // volta" (tremida). 0,5 s cobre picos de jitter sem escorregar, porque
+      // a soltura real chega no pacote seguinte (≤ 33 ms).
+      if (st.elapsed - f.lastInput > 0.5) { f.inputX = 0; f.inputY = 0; }
       unstick(f);
       processActions(f);
       applyMovement(f, dt);

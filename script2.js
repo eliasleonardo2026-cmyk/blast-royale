@@ -2479,6 +2479,20 @@ function updateNetGuest(dt) {
   for (const f of fighters) {
     if (!f.alive) continue;
     if (f === human) {
+      // Absorve o erro de previsão sem sacudir: em ping alto o servidor
+      // confirma um estado de alguns quadros atrás. Em vez de puxar o
+      // lutador de uma vez (tremida), o deslocamento decai suavemente.
+      const ox = f.netOffX || 0, oy = f.netOffY || 0;
+      if (ox || oy) {
+        const frac = 1 - Math.exp(-14 * dt);
+        let cx = ox * frac, cy = oy * frac;
+        const cl = Math.hypot(cx, cy), maxStep = 320 * dt;
+        if (cl > maxStep && cl > 0) { cx = (cx / cl) * maxStep; cy = (cy / cl) * maxStep; }
+        f.x += cx; f.y += cy;
+        f.netOffX = ox - cx; f.netOffY = oy - cy;
+        if (Math.abs(f.netOffX) < 0.02) f.netOffX = 0;
+        if (Math.abs(f.netOffY) < 0.02) f.netOffY = 0;
+      }
       // Com número de sequência, a reconciliação já foi feita no snapshot.
       // O caminho antigo (sem ack) continua como reserva para servidor velho.
       if (!(f.netAck > 0)) {
@@ -2571,14 +2585,20 @@ function netReconcileLocal(rec) {
     moved = true;
     netPredictMove(base, (e.x / len) * spd * e.dt, (e.y / len) * spd * e.dt);
   }
+  void moved;
   const err = Math.hypot(base.x - rec.x, base.y - rec.y);
   net.corrErr = err;
   if (err > net.corrMax) net.corrMax = err;
-  if (err > 140) { rec.x = base.x; rec.y = base.y; }
-  else if (err > 0.5) {
-    const t = moved ? 0.75 : 0.5;
-    rec.x += (base.x - rec.x) * t;
-    rec.y += (base.y - rec.y) * t;
+  // Correção SUAVE: em vez de puxar o lutador 75% na hora (o que causa o
+  // "tremendo" em ping alto), guardamos a diferença como um deslocamento que
+  // é absorvido aos poucos nos próximos quadros. Só teleporta em divergência
+  // grande (ex.: dash/queda que o cliente não previu).
+  if (err > 160) {
+    rec.x = base.x; rec.y = base.y;
+    rec.netOffX = 0; rec.netOffY = 0;
+  } else {
+    rec.netOffX = base.x - rec.x;
+    rec.netOffY = base.y - rec.y;
   }
   // Mantém o alvo suave coerente para o caminho antigo não puxar de volta.
   rec.netX = base.x; rec.netY = base.y;
