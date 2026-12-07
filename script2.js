@@ -401,12 +401,9 @@ function netHandleMessage(msg) {
   if (msg.t === 's') netApplySnapshot(msg);
   else if (msg.t === 'i') netOnRemoteInput(msg);
   else if (msg.t === 'hi') netOnHello(msg);
-  else if (msg.t === 'p') netSend({ t: 'o', ts: msg.ts });
-  else if (msg.t === 'o') {
-    const rtt = Math.max(0, performance.now() - Number(msg.ts || 0));
-    net.ping = net.ping ? Math.round(net.ping * 0.6 + rtt * 0.4) : Math.round(rtt);
-    netUpdateBadge();
-  }
+  // Ping entre jogadores (t:'p'/'o') foi aposentado: em servidor autoritativo
+  // ele ia e voltava pelo mesmo WebSocket, dobrando o RTT exibido. O número
+  // agora vem só do ping direto ao servidor (type:'ping'/'pong').
   else if (msg.t === 'rm') netOnRematchRequest();
   else if (msg.t === 'vs') { if (window.VoiceChat) window.VoiceChat.onSignalReceived(msg.k, msg.d); }
   else if (msg.t === 'focus') {
@@ -2140,12 +2137,6 @@ function netBuildSnapshot() {
 function netHostSend(dt) {
   if (net.role !== 'host' || !net.started || !netCanSend()) return;
   if (net.hold || net.dropped) return;
-  // O host também mede o ping (antes só o convidado tinha essa leitura).
-  net.pingAccum += dt;
-  if (net.pingAccum > 2) {
-    net.pingAccum = 0;
-    netSend({ t: 'p', ts: performance.now() });
-  }
   net.sendAccum += dt;
   // Depois do fim da partida o placar não muda: 1 snapshot por segundo
   // mantém a revanche/estado vivo sem continuar transmitindo 30 Hz à toa.
@@ -2282,8 +2273,39 @@ function updateNetGuest(dt) {
       performance.now() - net.lastReceive > 3000) {
     netEnterReconnectGrace();
   }
+  // PREVISÃO LOCAL: o próprio lutador anda na hora, sem esperar o snapshot
+  // (tick + latência). Sem isso, 200 ms de ping tornam o controle injogável.
+  // A colisão aqui usa só o grid: bombas ficam para o servidor, senão a
+  // previsão trava ao colocar uma bomba no próprio pé.
+  const human = getHuman();
+  const mv = (human && human.alive) ? readMoveVector('p1') : { x: 0, y: 0 };
+  const moving = Math.abs(mv.x) > 0.01 || Math.abs(mv.y) > 0.01;
+  if (human && human.alive && moving && !match.ended && !net.hold) {
+    const len = Math.hypot(mv.x, mv.y) || 1;
+    const spd = fighterSpeed(human);
+    netPredictMove(human, (mv.x / len) * spd * dt, (mv.y / len) * spd * dt);
+    human.facingAngle = Math.atan2(mv.y, mv.x);
+  }
   const k = 1 - Math.exp(-16 * dt);
-  for (const f of fighters) { if (!f.alive) continue; f.x += (f.netX - f.x) * k; f.y += (f.netY - f.y) * k; }
+  for (const f of fighters) {
+    if (!f.alive) continue;
+    if (f === human) {
+      // Reconciliação: erro pequeno enquanto anda é a latência normal e deve
+      // ser ignorado (senão puxa o lutador para trás). Erro grande é
+      // divergência real (colisão/dash/queda) e volta na hora. Parado,
+      // assenta suavemente na posição autoritativa.
+      const ex = f.netX - f.x, ey = f.netY - f.y;
+      const err = Math.hypot(ex, ey);
+      if (err > 96) { f.x = f.netX; f.y = f.netY; }
+      else if (!moving && err > 1) {
+        const c = Math.min(err, 120 * dt);
+        f.x += (ex / err) * c; f.y += (ey / err) * c;
+      }
+    } else {
+      f.x += (f.netX - f.x) * k;
+      f.y += (f.netY - f.y) * k;
+    }
+  }
   for (let i = explosions.length - 1; i >= 0; i--) { explosions[i].timer -= dt; if (explosions[i].timer <= 0) explosions.splice(i, 1); }
   netSendInput(dt);
   hudAccum += dt;
@@ -2292,12 +2314,48 @@ function updateNetGuest(dt) {
   updateTrails(dt);
 }
 
+/* Colisão otimista usada só na previsão do cliente: anda por qualquer tile
+   piso/arbusto do grid, ignorando bombas e modificadores do servidor. */
+function netPredictOccupy(px, py, radius) {
+  const minC = Math.floor((px - radius) / TILE_SIZE), maxC = Math.floor((px + radius) / TILE_SIZE);
+  const minR = Math.floor((py - radius) / TILE_SIZE), maxR = Math.floor((py + radius) / TILE_SIZE);
+  for (let r = minR; r <= maxR; r++) for (let c = minC; c <= maxC; c++) {
+    if (!inBounds(c, r)) return false;
+    const t = grid[r][c];
+    if (t !== CELL.FLOOR && t !== CELL.BUSH) return false;
+  }
+  return true;
+}
+
+function netPredictMove(f, stepX, stepY) {
+  const R = PLAYER_RADIUS;
+  const canGoTo = (px, py) => netPredictOccupy(px, py, R);
+  const advance = (step, horizontal) => {
+    if (Math.abs(step) <= 0.001) return;
+    const probe = (d) => (horizontal ? canGoTo(f.x + d, f.y) : canGoTo(f.x, f.y + d));
+    if (probe(step)) {
+      if (horizontal) f.x += step; else f.y += step;
+      return;
+    }
+    let free = 0, wall = step;
+    for (let i = 0; i < 10; i++) {
+      const mid = (free + wall) / 2;
+      if (probe(mid)) free = mid; else wall = mid;
+    }
+    if (Math.abs(free) < 0.01) return;
+    if (horizontal) f.x += free; else f.y += free;
+  };
+  advance(stepX, true);
+  advance(stepY, false);
+  f.x = clamp(f.x, R, WORLD_PX - R);
+  f.y = clamp(f.y, R, WORLD_PX - R);
+}
+
 function netSendInput(dt) {
   if ((net.role !== 'guest' && net.role !== 'host') || !netCanSend()) return;
   if (net.hold || net.dropped) return;
   if (!net.relay && net.dc && net.dc.bufferedAmount > 48 * 1024) return;
-  net.inputAccum += dt; net.pingAccum += dt;
-  if (net.pingAccum > 2) { net.pingAccum = 0; netSend({ t: 'p', ts: performance.now() }); }
+  net.inputAccum += dt;
   if (net.inputAccum < 1 / 60) return;
   net.inputAccum = 0;
   const f = getHuman();

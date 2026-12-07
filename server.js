@@ -631,7 +631,7 @@ if (createArena) {
       try { broadcastArena(room, arena.snapshot()); }
       catch (err) { console.error('arena snapshot:', err.message); }
     });
-  }, 50);
+  }, 33);
   if (arenaTimer.unref) arenaTimer.unref();
 }
 
