@@ -760,7 +760,9 @@ function createArena(init) {
     const snap = {
       t: 's',
       rv: st.rev,
-      tm: round2(st.elapsed),
+      // ms de precisão: o cliente usa tm para interpolar o adversário liso
+      // entre snapshots (com 2 casas o passo de 33 ms "pulsava").
+      tm: Math.round(st.elapsed * 1000) / 1000,
       run: st.ended ? 0 : 1,
       e: st.ended ? 1 : 0,
       mp: st.mapId,

@@ -25,6 +25,21 @@ const NET_LOCAL_HOST = /^(?:localhost|\[::1\]|(?:127|10)\.(?:\d{1,3}\.){2}\d{1,3
 window.BLAST_SERVER ??= window.__BLAST_SERVER__ && NET_LOCAL_HOST ? '' : 'https://177-52-161-107.sslip.io';
 const NET_SERVER_OVERRIDE = (new URLSearchParams(location.search).get('server') || '').replace(/\/+$/, '');
 
+// Versão real do cliente (lida do ?v= em index.html). Evita dúvida de
+// "cache antigo" durante testes no celular.
+const CLIENT_BUILD = (() => {
+  try {
+    const s = document.querySelector('script[src*="script2.js"]');
+    const m = s && String(s.src).match(/[?&]v=(\d+)/);
+    return m ? m[1] : '?';
+  } catch (e) { return '?'; }
+})();
+
+// Quanto o ADVERSÁRIO é desenhado no passado. O buffer de snapshots cobre o
+// jitter da rede; 80 ms (≈2,5 snapshots a 30 Hz) é o valor usado em jogos
+// online de tiro. O jogador local continua 100% previsto (sem atraso).
+const NET_INTERP_MS = 80;
+
 const netServer = {
   base: (() => {
     try {
@@ -110,7 +125,12 @@ const net = {
   // Fallback de transporte: quando o P2P não abre (CGNAT, Wi-Fi
   // corporativo, firewall), a partida continua pelo servidor de salas.
   relay: false, relayOut: [], relayPosting: false, relayPump: null,
-  relayFallbackTimer: null, relayWatch: 0, relayFails: 0
+  relayFallbackTimer: null, relayWatch: 0, relayFails: 0,
+  // Diagnóstico de rede visível no jogo (toque no 📶): RTT/jitter, taxa de
+  // snapshots, FPS, inputs/s e erro de reconciliação. Serve para achar a
+  // causa real de "lag" no aparelho do jogador, sem depender de palpite.
+  rttHist: [], snapTimes: [], frameTimes: [], inputTimes: [],
+  fps: 0, corrErr: 0, corrMax: 0, diagOpen: false, diagEl: null, diagAt: 0
 };
 
 function netRelayStop() {
@@ -842,7 +862,11 @@ function netServerSocketFrame(data) {
   if (frame.type === 'pong') {
     // Ping real medido pelo WebSocket (ida e volta), a cada 2 s.
     const rtt = Math.max(0, performance.now() - Number(frame.ts || 0));
-    if (rtt > 0) net.ping = net.ping ? Math.round(net.ping * 0.6 + rtt * 0.4) : Math.round(rtt);
+    if (rtt > 0) {
+      net.ping = net.ping ? Math.round(net.ping * 0.6 + rtt * 0.4) : Math.round(rtt);
+      net.rttHist.push(rtt);
+      if (net.rttHist.length > 30) net.rttHist.shift();
+    }
     netUpdateBadge();
     return;
   }
@@ -1943,23 +1967,103 @@ function netUpdateBadge() {
 function netUpdatePing() {
   const el = document.getElementById('netPing');
   if (!el) return;
+  netBindDiag();
   const show = !!match.netRole && !match.demoMode && net.started && net.connected;
   const ms = net.ping ? Math.min(999, Math.round(net.ping)) : 0;
   // netUpdateBadge roda a 30 Hz: só toca no DOM quando o valor muda.
   const sig = `${show ? 1 : 0}:${ms}`;
-  if (net.pingSig === sig) return;
-  net.pingSig = sig;
-  el.classList.toggle('hidden', !show);
-  if (!show) return;
-  const base = 'text-[9px] font-display font-bold bg-slate-950/85 border px-2 py-0.5 rounded-lg text-center ';
-  if (!ms) {
-    el.textContent = '📶 -- ms';
-    el.className = base + 'text-slate-400 border-slate-700/60';
-    return;
+  if (net.pingSig !== sig) {
+    net.pingSig = sig;
+    el.classList.toggle('hidden', !show);
+    if (show) {
+      const base = 'text-[9px] font-display font-bold bg-slate-950/85 border px-2 py-0.5 rounded-lg text-center ';
+      if (!ms) {
+        el.textContent = '📶 -- ms';
+        el.className = base + 'text-slate-400 border-slate-700/60';
+      } else {
+        const tone = ms < 70 ? 'text-emerald-300 border-emerald-500/40' : ms < 150 ? 'text-cyan-300 border-cyan-500/40' : 'text-amber-300 border-amber-500/40';
+        el.textContent = `📶 ${ms} ms`;
+        el.className = base + tone;
+      }
+    }
   }
-  const tone = ms < 70 ? 'text-emerald-300 border-emerald-500/40' : ms < 150 ? 'text-cyan-300 border-cyan-500/40' : 'text-amber-300 border-amber-500/40';
-  el.textContent = `📶 ${ms} ms`;
-  el.className = base + tone;
+  if (net.diagEl && !net.diagEl.classList.contains('hidden')) {
+    const t = performance.now();
+    if (t - net.diagAt > 250) { net.diagAt = t; netRenderDiag(); }
+  }
+}
+
+/* Cria o painel (uma vez) e liga o toque no 📶 para abrir/fechar. */
+function netBindDiag() {
+  if (net.diagBound) return;
+  net.diagBound = true;
+  const toggle = (ev) => { if (ev) { ev.preventDefault(); ev.stopPropagation(); } netToggleDiag(); };
+  document.querySelectorAll('#netPing').forEach(el => {
+    el.style.cursor = 'pointer';
+    el.addEventListener('click', toggle);
+  });
+  document.addEventListener('click', (ev) => {
+    const el = net.diagEl;
+    if (!el || el.classList.contains('hidden')) return;
+    if (el.contains(ev.target)) return;
+  }, true);
+}
+
+function netToggleDiag() {
+  if (!net.diagEl) {
+    const d = document.createElement('div');
+    d.id = 'netDiagPanel';
+    d.style.cssText = [
+      'position:fixed', 'z-index:99999', 'top:64px', 'right:8px', 'max-width:230px',
+      'padding:8px 10px', 'border-radius:10px', 'font:11px/1.45 ui-monospace,monospace',
+      'color:#e2e8f0', 'background:rgba(2,6,23,0.94)', 'border:1px solid rgba(34,211,238,0.45)',
+      'box-shadow:0 6px 20px rgba(0,0,0,0.55)', 'white-space:pre', 'pointer-events:auto'
+    ].join(';');
+    d.addEventListener('click', (ev) => { ev.stopPropagation(); });
+    document.body.appendChild(d);
+    net.diagEl = d;
+  }
+  net.diagEl.classList.toggle('hidden');
+  if (!net.diagEl.classList.contains('hidden')) { net.corrMax = 0; netRenderDiag(); }
+}
+
+function netRenderDiag() {
+  const d = net.diagEl;
+  if (!d) return;
+  const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
+  const rtt = net.rttHist.slice(-20);
+  const rttAvg = avg(rtt);
+  let jit = 0;
+  if (rtt.length > 1) {
+    for (let i = 1; i < rtt.length; i++) jit += Math.abs(rtt[i] - rtt[i - 1]);
+    jit /= (rtt.length - 1);
+  }
+  const now = performance.now();
+  const recent = net.snapTimes.filter(t => now - t < 2000);
+  const snapRate = recent.length / 2;
+  let snapGapMax = 0, snapGapAvg = 0;
+  if (recent.length > 1) {
+    for (let i = 1; i < recent.length; i++) {
+      const g = recent[i] - recent[i - 1];
+      if (g > snapGapMax) snapGapMax = g;
+      snapGapAvg += g;
+    }
+    snapGapAvg /= (recent.length - 1);
+  }
+  const frames = net.frameTimes.slice(-120).sort((a, b) => a - b);
+  const frameP95 = frames.length ? frames[Math.floor(frames.length * 0.95)] : 0;
+  const inpRate = net.inputTimes.filter(t => now - t < 1000).length;
+  const ms = Math.round(net.ping || rttAvg || 0);
+  d.textContent =
+`📶 DIAGNÓSTICO  v${CLIENT_BUILD}
+ping ${ms} ms  (mín ${rtt.length ? Math.round(Math.min(...rtt)) : 0} / máx ${rtt.length ? Math.round(Math.max(...rtt)) : 0})
+jitter ${Math.round(jit)} ms
+snapshots ${snapRate.toFixed(1)}/s  gap ${Math.round(snapGapAvg)} ms
+pior gap ${Math.round(snapGapMax)} ms
+fps ${net.fps || 0}  p95 ${Math.round(frameP95)} ms
+inputs ${inpRate}/s
+correção ${Math.round(net.corrErr)} px  pico ${Math.round(net.corrMax)} px
+papel ${match.netRole || '-'}  ${net.relay ? 'relay' : 'ws'}`;
 }
 
 function netStartRematch() {
@@ -2191,6 +2295,8 @@ function netHostSend(dt) {
 function netApplySnapshot(s) {
   if (net.role !== 'guest' && net.role !== 'host') return;
   if (net.dropped) return;
+  net.snapTimes.push(performance.now());
+  if (net.snapTimes.length > 120) net.snapTimes.shift();
   // Ignora snapshots da arena anterior (ex.: o último `e:1` chegando depois
   // que o host já pediu revanche) para a partida nova não encerrar na hora.
   if (net.role === 'host' && s.rv && net.arenaRev && s.rv !== net.arenaRev) return;
@@ -2237,6 +2343,7 @@ function netApplySnapshot(s) {
   if (Array.isArray(s.cy)) cryoTiles = new Map(s.cy.map(([k, v]) => [k, v]));
   const humanRef = getHuman();
   const prevHp = humanRef ? humanRef.hp : null;
+  const localId = humanRef ? humanRef.id : null;
   const prev = new Map(fighters.map(f => [f.id, f]));
   fighters = (s.f || []).map(d => {
     let f = prev.get(d.i);
@@ -2245,6 +2352,17 @@ function netApplySnapshot(s) {
     f.name = d.n; f.color = d.c; f.visor = d.v; f.team = d.tm || 0;
     f.netX = d.x; f.netY = d.y; f.facingAngle = d.a;
     f.netAck = Number(d.q) || 0;
+    // Buffer de posições do adversário: o render interpola no passado para o
+    // movimento ficar liso mesmo com jitter (padrão de jogos online).
+    if (d.i !== localId) {
+      f.netHist = f.netHist || [];
+      const stm = Number(s.tm) || 0;
+      const last = f.netHist[f.netHist.length - 1];
+      // Nova rodada/partida: o relógio do servidor volta, então zera o buffer.
+      if (last && stm && stm + 0.5 < last.tm) { f.netHist.length = 0; f.netTm = undefined; }
+      f.netHist.push({ t: performance.now(), tm: stm, x: d.x, y: d.y });
+      if (f.netHist.length > 60) f.netHist.shift();
+    }
     f.hp = d.hp; f.maxHp = d.mhp; f.shield = !!d.sh; f.inBush = !!d.ib; f.alive = !!d.al;
     f.kills = d.k; f.tacticalType = d.tt;
     const ta = Array.isArray(d.ta) ? d.ta : [];
@@ -2373,8 +2491,39 @@ function updateNetGuest(dt) {
         }
       }
     } else {
-      f.x += (f.netX - f.x) * k;
-      f.y += (f.netY - f.y) * k;
+      // ADVERSÁRIO: interpolação por buffer de snapshots (relógio do SERVIDOR),
+      // desenhando ~80 ms no passado. Como os snapshots chegam a 30 Hz e o
+      // render roda a 60, interpolamos entre dois estados em tempo de jogo:
+      // o adversário anda liso mesmo com jitter de rede (padrão dos jogos
+      // online). Se o buffer ainda não tem 2 amostras, usa o lerp antigo.
+      const hist = f.netHist;
+      let done = false;
+      if (hist && hist.length >= 2 && hist[hist.length - 1].tm > 0) {
+        const latest = hist[hist.length - 1].tm;
+        if (typeof f.netTm !== 'number' || Math.abs(f.netTm - latest) > 0.6) {
+          f.netTm = latest - NET_INTERP_MS / 1000;
+        }
+        f.netTm += dt;
+        // Nunca à frente do último snapshot (sem "adivinhar" posição)...
+        if (f.netTm > latest) f.netTm = latest;
+        // ...e nunca tanto atrás que o atraso cresça sem controle.
+        else if (f.netTm < latest - 0.35) f.netTm = latest - NET_INTERP_MS / 1000;
+        while (hist.length > 2 && hist[1].tm < f.netTm - 0.35) hist.shift();
+        const s = netSampleHist(hist, f.netTm, 'tm');
+        if (s) { f.x = s.x; f.y = s.y; done = true; }
+        else {
+          const last = hist[hist.length - 1];
+          const jump = Math.hypot(last.x - f.x, last.y - f.y);
+          if (jump > 260) { f.x = last.x; f.y = last.y; }
+          else {
+            f.x += (last.x - f.x) * Math.min(0.5, k * 1.4);
+            f.y += (last.y - f.y) * Math.min(0.5, k * 1.4);
+          }
+        }
+      } else {
+        f.x += (f.netX - f.x) * k;
+        f.y += (f.netY - f.y) * k;
+      }
     }
   }
   for (let i = explosions.length - 1; i >= 0; i--) { explosions[i].timer -= dt; if (explosions[i].timer <= 0) explosions.splice(i, 1); }
@@ -2383,6 +2532,25 @@ function updateNetGuest(dt) {
   if (hudAccum >= 0.1) { hudAccum = 0; updateHUD(); }
   updateCamera(dt);
   updateTrails(dt);
+}
+
+/* Amostra o buffer de posições do adversário no instante alvo. Retorna
+   {x,y} interpolado ou null se o alvo está fora da janela coberta.
+   key: 't' (chegada local, ms) ou 'tm' (relógio do servidor, s). */
+function netSampleHist(hist, target, key = 't') {
+  if (!hist || hist.length < 2) return null;
+  const at = e => (key === 'tm' ? e.tm : e.t);
+  if (target <= at(hist[0])) return null;
+  for (let i = hist.length - 1; i > 0; i--) {
+    const a = hist[i - 1], b = hist[i];
+    const ta = at(a), tb = at(b);
+    if (target >= ta && target <= tb) {
+      const span = tb - ta || 1;
+      const u = clamp((target - ta) / span, 0, 1);
+      return { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u };
+    }
+  }
+  return null;
 }
 
 /* Reconciliação do lutador local: parte da posição que o servidor confirmou
@@ -2404,6 +2572,8 @@ function netReconcileLocal(rec) {
     netPredictMove(base, (e.x / len) * spd * e.dt, (e.y / len) * spd * e.dt);
   }
   const err = Math.hypot(base.x - rec.x, base.y - rec.y);
+  net.corrErr = err;
+  if (err > net.corrMax) net.corrMax = err;
   if (err > 140) { rec.x = base.x; rec.y = base.y; }
   else if (err > 0.5) {
     const t = moved ? 0.75 : 0.5;
@@ -2482,6 +2652,8 @@ function netSendInput(dt) {
   if (pending.tactical) pkt.q = 1;
   if (pending.cycle) pkt.c = 1;
   netSend(pkt);
+  net.inputTimes.push(performance.now());
+  if (net.inputTimes.length > 240) net.inputTimes.shift();
   // Guarda o que foi previsto localmente para reaplicar sobre a posição
   // confirmada quando o snapshot com o ack chegar.
   if (!net.inputHistory) net.inputHistory = [];
@@ -4574,8 +4746,11 @@ function loop(ts) {
     pollGamepads();
 
     fpsAccum += dt; fpsFrames++;
+    net.frameTimes.push(rawDt * 1000);
+    if (net.frameTimes.length > 240) net.frameTimes.shift();
     if (fpsAccum >= 0.5) {
       const fpsEl = document.getElementById('fpsCounter');
+      net.fps = Math.round(fpsFrames / fpsAccum);
       const visible = settings.showFps && match.running && !match.paused && UI.startScreen.classList.contains('hidden');
       if (fpsEl) {
         fpsEl.classList.toggle('hidden', !visible);
