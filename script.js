@@ -8573,6 +8573,8 @@ function updateCamera(dt) {
     ? clamp(Math.min(viewW, viewH) / (16 * TILE_SIZE), 0.72, 2.1)
     : clamp(Math.max(viewW, viewH) / (17 * TILE_SIZE), 0.72, 2.1) * (match.mode === 'LOCAL' ? 0.84 : 1) * (Math.min(viewW, viewH) < 430 ? 0.94 : 1);
   cam.zoom += (wantZoom - cam.zoom) * k;
+  // Segue o lutador local com filtro passa-baixa (sem deadzone: uma zona
+  // morta fazia a câmera andar em "degraus" e parecer que tudo tremia).
   cam.x += (tx - cam.x) * k;
   cam.y += (ty - cam.y) * k;
   const halfW = viewW / (2 * cam.zoom), halfH = viewH / (2 * cam.zoom);

@@ -1923,6 +1923,8 @@ function netResetRoundState() {
   net.pending = {};
   net.inputSeq = 0; net.inputHistory = [];
   net.ghosts = []; net.seenBombIds = new Set(); net.ghostSeq = 0;
+  net.rttHist = []; net.snapTimes = []; net.frameTimes = []; net.inputTimes = [];
+  net.corrErr = 0; net.corrMax = 0;
   net.helloArenaSent = false;
   net.rematchPending = false;
   net.hold = false;
@@ -2357,11 +2359,24 @@ function netApplySnapshot(s) {
     if (d.i !== localId) {
       f.netHist = f.netHist || [];
       const stm = Number(s.tm) || 0;
+      const nowMs = performance.now();
       const last = f.netHist[f.netHist.length - 1];
       // Nova rodada/partida: o relógio do servidor volta, então zera o buffer.
-      if (last && stm && stm + 0.5 < last.tm) { f.netHist.length = 0; f.netTm = undefined; }
-      f.netHist.push({ t: performance.now(), tm: stm, x: d.x, y: d.y });
+      if (last && stm && stm + 0.5 < last.tm) { f.netHist.length = 0; f.netTm = undefined; f.netJit = 0; f.lastNetVel = null; f.netOffX = 0; f.netOffY = 0; }
+      // Jitter de chegada: quanto o intervalo entre snapshots foge dos 33 ms.
+      // Serve para aumentar o buffer do adversário em rede instável.
+      if (last) {
+        const gap = nowMs - last.t;
+        const err = Math.abs(gap - 33.3);
+        f.netJit = f.netJit ? (f.netJit * 0.85 + err * 0.15) : err;
+      }
+      f.netHist.push({ t: nowMs, tm: stm, x: d.x, y: d.y });
       if (f.netHist.length > 60) f.netHist.shift();
+      // Inicializa/corrige o relógio de interpolação no primeiro snapshot válido
+      // ou se ele ficou dessincronizado (ex.: primeiro snapshot com tm muito baixo).
+      if (stm > 0 && (!f.netTm || f.netTm < 0 || Math.abs(f.netTm - stm) > 1)) {
+        f.netTm = stm - NET_INTERP_MS / 1000;
+      }
     }
     f.hp = d.hp; f.maxHp = d.mhp; f.shield = !!d.sh; f.inBush = !!d.ib; f.alive = !!d.al;
     f.kills = d.k; f.tacticalType = d.tt;
@@ -2448,13 +2463,12 @@ function updateNetGuest(dt) {
       performance.now() - net.lastReceive > 3000) {
     netEnterReconnectGrace();
   }
-  // PREVISÃO LOCAL: o próprio lutador anda na hora, sem esperar o snapshot
-  // (tick + latência). Sem isso, 200 ms de ping tornam o controle injogável.
-  // A colisão aqui usa só o grid: bombas ficam para o servidor, senão a
-  // previsão trava ao colocar uma bomba no próprio pé.
   const human = getHuman();
   const mv = (human && human.alive) ? readMoveVector('p1') : { x: 0, y: 0 };
   const moving = Math.abs(mv.x) > 0.01 || Math.abs(mv.y) > 0.01;
+  // PREVISÃO LOCAL: o próprio lutador anda na hora, sem esperar o snapshot
+  // (tick + latência). A colisão aqui usa só o grid; bombas ficam para o
+  // servidor, senão a previsão trava ao colocar uma bomba no próprio pé.
   if (human && human.alive && moving && !match.ended && !net.hold) {
     const len = Math.hypot(mv.x, mv.y) || 1;
     const spd = fighterSpeed(human);
@@ -2480,18 +2494,19 @@ function updateNetGuest(dt) {
     if (!f.alive) continue;
     if (f === human) {
       // Absorve o erro de previsão sem sacudir: em ping alto o servidor
-      // confirma um estado de alguns quadros atrás. Em vez de puxar o
-      // lutador de uma vez (tremida), o deslocamento decai suavemente.
+      // confirma um estado de alguns quadros atrás. O deslocamento é
+      // absorvido de forma suave e LIMITADA à velocidade do próprio lutador
+      // (nunca mais rápido), para a correção parecer movimento e não tranco.
       const ox = f.netOffX || 0, oy = f.netOffY || 0;
       if (ox || oy) {
-        const frac = 1 - Math.exp(-14 * dt);
+        const frac = 1 - Math.exp(-8 * dt);
         let cx = ox * frac, cy = oy * frac;
-        const cl = Math.hypot(cx, cy), maxStep = 320 * dt;
+        const cl = Math.hypot(cx, cy), maxStep = 110 * dt;
         if (cl > maxStep && cl > 0) { cx = (cx / cl) * maxStep; cy = (cy / cl) * maxStep; }
         f.x += cx; f.y += cy;
         f.netOffX = ox - cx; f.netOffY = oy - cy;
-        if (Math.abs(f.netOffX) < 0.02) f.netOffX = 0;
-        if (Math.abs(f.netOffY) < 0.02) f.netOffY = 0;
+        if (Math.abs(f.netOffX) < 0.05) f.netOffX = 0;
+        if (Math.abs(f.netOffY) < 0.05) f.netOffY = 0;
       }
       // Com número de sequência, a reconciliação já foi feita no snapshot.
       // O caminho antigo (sem ack) continua como reserva para servidor velho.
@@ -2505,25 +2520,45 @@ function updateNetGuest(dt) {
         }
       }
     } else {
-      // ADVERSÁRIO: interpolação por buffer de snapshots (relógio do SERVIDOR),
-      // desenhando ~80 ms no passado. Como os snapshots chegam a 30 Hz e o
-      // render roda a 60, interpolamos entre dois estados em tempo de jogo:
-      // o adversário anda liso mesmo com jitter de rede (padrão dos jogos
-      // online). Se o buffer ainda não tem 2 amostras, usa o lerp antigo.
+      // ADVERSÁRIO: interpolação por buffer de snapshots (relógio do SERVIDOR).
+      // Em rede instável o buffer cresce junto com o jitter (até 260 ms) e,
+      // se ainda faltar amostra, o movimento é EXTRAPOLADO por até 120 ms em
+      // vez de congelar. Congelar-e-voltar era o que parecia "tremida".
+      // Se o servidor travar o adversário por vários ticks (mesma posição),
+      // usamos a última velocidade conhecida para não congelar a render.
+      // Garantia: SEMPRE atualiza f.x/f.y (nunca deixa o adversário parado
+      // na posição antiga do snapshot).
       const hist = f.netHist;
       let done = false;
       if (hist && hist.length >= 2 && hist[hist.length - 1].tm > 0) {
         const latest = hist[hist.length - 1].tm;
-        if (typeof f.netTm !== 'number' || Math.abs(f.netTm - latest) > 0.6) {
-          f.netTm = latest - NET_INTERP_MS / 1000;
-        }
+        const interp = clamp(NET_INTERP_MS + (f.netJit || 0) * 1.6, NET_INTERP_MS, 260) / 1000;
+        if (!f.netTm || f.netTm < 0 || Math.abs(f.netTm - latest) > 0.6) f.netTm = latest - interp;
         f.netTm += dt;
-        // Nunca à frente do último snapshot (sem "adivinhar" posição)...
-        if (f.netTm > latest) f.netTm = latest;
-        // ...e nunca tanto atrás que o atraso cresça sem controle.
-        else if (f.netTm < latest - 0.35) f.netTm = latest - NET_INTERP_MS / 1000;
-        while (hist.length > 2 && hist[1].tm < f.netTm - 0.35) hist.shift();
-        const s = netSampleHist(hist, f.netTm, 'tm');
+        const maxAhead = latest + 0.12;
+        if (f.netTm > maxAhead) f.netTm = maxAhead;
+        else if (f.netTm < latest - 0.45) f.netTm = latest - interp;
+        while (hist.length > 2 && hist[1].tm < f.netTm - 0.45) hist.shift();
+        let s = netSampleHist(hist, f.netTm, 'tm');
+        // Se o buffer ainda não cobre o instante alvo (rede atrasou), e dá
+        // para extrapolar, usa a última velocidade conhecida — assim o
+        // adversário nunca "congela" e volta (o que parecia tremida).
+        if (!s && f.netTm > latest) {
+          const a = hist[hist.length - 2], b = hist[hist.length - 1];
+          const span = b.tm - a.tm;
+          if (span > 0.001) {
+            const ahead = Math.min(f.netTm - b.tm, 0.12);
+            let vx = (b.x - a.x) / span, vy = (b.y - a.y) / span;
+            // Se o servidor travou (vx,vy ≈ 0), usa a última velocidade conhecida.
+            if (Math.hypot(vx, vy) < 5 && f.lastNetVel) {
+              vx = f.lastNetVel.vx; vy = f.lastNetVel.vy;
+            }
+            const vlen = Math.hypot(vx, vy), cap = 520;
+            if (vlen > cap) { vx = (vx / vlen) * cap; vy = (vy / vlen) * cap; }
+            if (vlen > 5) f.lastNetVel = { vx, vy };
+            s = { x: b.x + vx * ahead, y: b.y + vy * ahead };
+          }
+        }
         if (s) { f.x = s.x; f.y = s.y; done = true; }
         else {
           const last = hist[hist.length - 1];
@@ -2534,9 +2569,13 @@ function updateNetGuest(dt) {
             f.y += (last.y - f.y) * Math.min(0.5, k * 1.4);
           }
         }
-      } else {
-        f.x += (f.netX - f.x) * k;
-        f.y += (f.netY - f.y) * k;
+      }
+      // Fallback garantido: se por qualquer razão a interpolação não rodou,
+      // aproxima da posição autoritativa do snapshot (netX/netY) para não
+      // deixar o adversário "fantasma" na posição antiga.
+      if (!done) {
+        f.x += (f.netX - f.x) * Math.min(0.3, k);
+        f.y += (f.netY - f.y) * Math.min(0.3, k);
       }
     }
   }
@@ -2589,12 +2628,14 @@ function netReconcileLocal(rec) {
   const err = Math.hypot(base.x - rec.x, base.y - rec.y);
   net.corrErr = err;
   if (err > net.corrMax) net.corrMax = err;
-  // Correção SUAVE: em vez de puxar o lutador 75% na hora (o que causa o
-  // "tremendo" em ping alto), guardamos a diferença como um deslocamento que
-  // é absorvido aos poucos nos próximos quadros. Só teleporta em divergência
-  // grande (ex.: dash/queda que o cliente não previu).
-  if (err > 160) {
+  // Correção SUAVE: em vez de puxar o lutador de uma vez (o que causa o
+  // "tremendo"), guardamos a diferença como um deslocamento absorvido aos
+  // poucos. Só teleporta em divergência grande (dash/queda não previstos)
+  // e ignora erros mínimos (ruído de rede/arredondamento) para não vibrar.
+  if (err > 150) {
     rec.x = base.x; rec.y = base.y;
+    rec.netOffX = 0; rec.netOffY = 0;
+  } else if (err < 2.5) {
     rec.netOffX = 0; rec.netOffY = 0;
   } else {
     rec.netOffX = base.x - rec.x;
@@ -4739,12 +4780,15 @@ function adaptRenderScale(rawDt) {
   const avgMs = (perfAccum / perfFrames) * 1000;
   perfAccum = 0; perfFrames = 0;
   if (perfCooldown > 0) return;
-  if (avgMs > 26 && renderScale > QUALITY.scaleMin) {
+  // Histerese maior: sem ela o app ficava alternando a resolução quando o
+  // aparelho rodava perto do limite, e cada troca recria o canvas (um solavanco
+  // visível). Só cai acima de 30 ms e só sobe abaixo de 15 ms.
+  if (avgMs > 30 && renderScale > QUALITY.scaleMin) {
     renderScale = Math.max(QUALITY.scaleMin, renderScale - 0.15);
-    resize(); perfCooldown = 2.5;
-  } else if (avgMs < 16.5 && renderScale < QUALITY.scaleCap) {
+    resize(); perfCooldown = 3;
+  } else if (avgMs < 15 && renderScale < QUALITY.scaleCap) {
     renderScale = Math.min(QUALITY.scaleCap, renderScale + 0.1);
-    resize(); perfCooldown = 4;
+    resize(); perfCooldown = 5;
   }
 }
 
