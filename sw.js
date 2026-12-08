@@ -1,5 +1,5 @@
 // Deve acompanhar o ?v= dos scripts e estilos em index.html.
-const APP_VERSION = 85;
+const APP_VERSION = 86;
 const CACHE = `blast-royale-v1.${APP_VERSION}.0`;
 const versioned = url => `${url}?v=${APP_VERSION}`;
 const APP_SHELL = [

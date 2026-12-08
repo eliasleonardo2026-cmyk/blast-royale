@@ -38,7 +38,7 @@ const CLIENT_BUILD = (() => {
 // Quanto o ADVERSÁRIO é desenhado no passado. O buffer de snapshots cobre o
 // jitter da rede; 80 ms (≈2,5 snapshots a 30 Hz) é o valor usado em jogos
 // online de tiro. O jogador local continua 100% previsto (sem atraso).
-const NET_INTERP_MS = 80;
+const NET_INTERP_MS = 45;
 
 const netServer = {
   base: (() => {
@@ -949,9 +949,13 @@ function netServerSocketFrame(data) {
     // Ping real medido pelo WebSocket (ida e volta), a cada 2 s.
     const rtt = Math.max(0, performance.now() - Number(frame.ts || 0));
     if (rtt > 0) {
-      net.ping = net.ping ? Math.round(net.ping * 0.6 + rtt * 0.4) : Math.round(rtt);
+      // Mediana de uma janela curta: um pico isolado de jitter não "gruda" o
+      // número exibido por vários segundos (era o que fazia o ping parecer
+      // sempre acima de 200 mesmo quando a rede estava boa).
       net.rttHist.push(rtt);
-      if (net.rttHist.length > 30) net.rttHist.shift();
+      if (net.rttHist.length > 9) net.rttHist.shift();
+      const sorted = [...net.rttHist].sort((a, b) => a - b);
+      net.ping = Math.round(sorted[Math.floor(sorted.length / 2)]);
     }
     netUpdateBadge();
     return;
@@ -2154,7 +2158,7 @@ function netRenderDiag() {
   d.textContent =
 `📶 DIAGNÓSTICO  v${CLIENT_BUILD}
 ping ${ms} ms  (mín ${rtt.length ? Math.round(Math.min(...rtt)) : 0} / máx ${rtt.length ? Math.round(Math.max(...rtt)) : 0})
-jitter ${Math.round(jit)} ms
+jitter ${Math.round(jit)} ms  ·  adv ${NET_INTERP_MS} ms
 snapshots ${snapRate.toFixed(1)}/s  gap ${Math.round(snapGapAvg)} ms
 pior gap ${Math.round(snapGapMax)} ms
 fps ${net.fps || 0}  p95 ${Math.round(frameP95)} ms
@@ -2462,7 +2466,7 @@ function netApplySnapshot(s) {
       // Serve para aumentar o buffer do adversário em rede instável.
       if (last) {
         const gap = nowMs - last.t;
-        const err = Math.abs(gap - 33.3);
+        const err = Math.abs(gap - 20);
         f.netJit = f.netJit ? (f.netJit * 0.85 + err * 0.15) : err;
       }
       f.netHist.push({ t: nowMs, tm: stm, x: d.x, y: d.y });
