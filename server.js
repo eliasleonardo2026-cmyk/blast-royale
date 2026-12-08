@@ -367,11 +367,13 @@ function peersInfo(room) {
   const members = ROLE_ORDER.slice(0, cap).map(role => {
     const m = room.peers[role];
     const idx = indexByRole(role);
-    return { role, index: idx, team: teamForIndex(idx, cap), name: m ? String(m.name) : '', av: m ? (m.avatar || '🐍') : '', present: !!m };
+    return { role, index: idx, team: teamForIndex(idx, cap), name: m ? String(m.name) : '', av: m ? (m.avatar || '🐍') : '', present: !!m, ready: !!(m && m.ready) };
   });
+  const present = members.filter(x => x.present);
   return {
     host: !!room.peers.host, guest: !!room.peers.guest,
-    mode, capacity: cap, count: members.filter(x => x.present).length, members
+    mode, capacity: cap, count: present.length, members,
+    allReady: present.length > 0 && present.every(x => x.ready)
   };
 }
 
@@ -596,6 +598,9 @@ function handleArenaMessage(room, fromRole, msg) {
       room.arena = createArena(msg);
       room.arena.lastTick = Date.now();
       room.updated = Date.now();
+      // Partida começou: zera os PRONTOs para a revanche exigir de novo.
+      for (const r in room.peers) if (room.peers[r]) room.peers[r].ready = false;
+      broadcastSockets(room, { peers: peersInfo(room) });
       broadcastArena(room, room.arena.snapshot());
       recordMetric('arenaStarted');
     } catch (err) {
@@ -1544,6 +1549,16 @@ if (WebSocketServer) {
       return;
     }
     if (frame.type === 'leave') { gameWsLeave(ws); return; }
+    // Lobby: cada jogador marca/desmarca PRONTO. O servidor guarda e avisa a
+    // todos para a UI do lobby refletir na hora (host só inicia com todos prontos).
+    if (frame.type === 'ready') {
+      if (room.peers[role]) {
+        room.peers[role].ready = !!frame.ready;
+        room.updated = Date.now();
+        broadcastSockets(room, { peers: peersInfo(room) });
+      }
+      return;
+    }
     if (!frame.m || typeof frame.m !== 'object') return;
     if (handleArenaMessage(room, role, frame.m)) return;
     relayMessage(room, role, frame.m);

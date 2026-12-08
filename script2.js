@@ -65,6 +65,12 @@ const netServer = {
   // Modo da sala online escolhido ao criar (1v1 | 2v2 | 3v3). O servidor monta
   // a capacidade (2 | 4 | 6) e define papel, índice e time de cada membro.
   mode: '1v1', capacity: 2, playerIndex: 0, team: 1,
+  // Lobby pré-partida: cada jogador marca PRONTO; o host inicia quando todos
+  // estão prontos e a sala está cheia.
+  ready: false,
+  // Salas por CÓDIGO usam lobby manual; partidas por BUSCA (quick match /
+  // mata-mata) começam sozinhas assim que os dois estão conectados.
+  autoStart: false,
   ws: null, wsWanted: false, wsTries: 0, wsConnected: false,
   wsPingTimer: null, wsReconnectTimer: null,
   // Health-check: cache só é confiável quando deu certo. Falha não fica
@@ -594,6 +600,7 @@ function netServerUI() {
   const codeOut = document.getElementById('netServerCodeOut');
   if (codeOut) codeOut.textContent = netServer.code || '----';
   if (netServer.code) netServerHint(netServer.role === 'guest' ? 'serverWaitOffer' : 'serverWaitGuest');
+  netServerLobbyUI();
   quickMatchUI();
 }
 
@@ -624,35 +631,114 @@ function netServerRoomFull() {
 function netServerMembersUI() {
   const el = document.getElementById('netServerMembers');
   const meta = document.getElementById('netServerMeta');
-  if (!el) return;
-  const cap = netServer.capacity || 2;
   const members = (netServer.peers && Array.isArray(netServer.peers.members)) ? netServer.peers.members : [];
-  el.innerHTML = '';
-  for (let i = 0; i < cap; i++) {
-    const m = members.find(x => x.index === i);
-    const present = !!(m && m.present);
-    const chip = document.createElement('span');
-    chip.className = 'net-member-chip ' + (present ? ('t' + ((m.team || 1))) : 'empty');
-    // Personagem (avatar) de cada jogador no lugar da bolinha.
-    const charSpan = document.createElement('span');
-    charSpan.className = 'net-member-char';
-    charSpan.textContent = present ? (m.av || '🐍') : '…';
-    chip.appendChild(charSpan);
-    const nameSpan = document.createElement('span');
-    nameSpan.textContent = present
-      ? ((m.name || ('Jogador ' + (i + 1))) + (m.team ? (' · T' + (m.team === 1 ? '1' : '2')) : ''))
-      : 'Aguardando…';
-    chip.appendChild(nameSpan);
-    el.appendChild(chip);
+  const cap = netServer.capacity || 2;
+  if (el) {
+    el.innerHTML = '';
+    for (let i = 0; i < cap; i++) {
+      const m = members.find(x => x.index === i);
+      const present = !!(m && m.present);
+      const chip = document.createElement('span');
+      chip.className = 'net-member-chip ' + (present ? ('t' + ((m.team || 1))) : 'empty') + (present && m.ready ? ' is-ready' : '');
+      const charSpan = document.createElement('span');
+      charSpan.className = 'net-member-char';
+      charSpan.textContent = present ? (m.av || '🐍') : '…';
+      chip.appendChild(charSpan);
+      const nameSpan = document.createElement('span');
+      nameSpan.textContent = present
+        ? ((m.name || ('Jogador ' + (i + 1))) + (m.team ? (' · T' + (m.team === 1 ? '1' : '2')) : ''))
+        : 'Aguardando…';
+      chip.appendChild(nameSpan);
+      if (present) {
+        const tag = document.createElement('span');
+        tag.className = 'net-member-ready';
+        tag.textContent = m.ready ? 'PRONTO' : 'aguardando';
+        chip.appendChild(tag);
+      }
+      el.appendChild(chip);
+    }
   }
   if (meta) {
     const mode = String(netServer.mode || '1v1').toUpperCase();
     const pres = netServerPresent();
     const full = netServerRoomFull();
+    const allReady = netServerAllReady();
     meta.textContent = netServer.code
-      ? `Sala ${mode} • ${pres}/${cap} jogadores` + (netServer.team ? ` • Time ${netServer.team}` : '') + (full ? ' • ✅ Pronto!' : '')
+      ? `Sala ${mode} • ${pres}/${cap} jogadores` + (netServer.team ? ` • Time ${netServer.team}` : '')
+        + (full && allReady ? ' • ✅ Todos prontos' : '')
       : '';
   }
+  netServerLobbyUI();
+}
+
+/* ---------- Lobby: PRONTO + INICIAR (host) ---------- */
+function netServerAllReady() {
+  const p = netServer.peers;
+  const members = (p && Array.isArray(p.members)) ? p.members.filter(m => m.present) : [];
+  if (!members.length) return false;
+  if (typeof p.allReady === 'boolean') return p.allReady;
+  return members.every(m => m.ready);
+}
+function netServerCanStart() {
+  return netServer.role === 'host' && netServerRoomFull() && netServerAllReady();
+}
+function netServerLobbyHint(full) {
+  const cap = netServer.capacity || 2;
+  const pres = netServerPresent();
+  if (!full) return `Aguardando jogadores (${pres}/${cap})…`;
+  if (netServer.role === 'host') {
+    return netServerAllReady() ? '✅ Todos prontos — toque em INICIAR PARTIDA.' : 'Aguardando todos marcarem PRONTO…';
+  }
+  return netServer.ready ? '✅ Você está pronto. Esperando o host iniciar…' : 'Toque em ESTOU PRONTO para o host liberar o início.';
+}
+function netServerLobbyUI() {
+  const room = document.getElementById('netServerRoom');
+  const inRoom = !!netServer.code && room && !room.classList.contains('hidden');
+  const isHost = netServer.role === 'host';
+  const readyBtn = document.getElementById('btnServerReady');
+  const startBtn = document.getElementById('btnServerStart');
+  if (readyBtn) {
+    readyBtn.classList.toggle('hidden', !inRoom || net.started);
+    readyBtn.textContent = netServer.ready ? '✖ CANCELAR PRONTO' : '✔ ESTOU PRONTO';
+    readyBtn.classList.toggle('ready-on', !!netServer.ready);
+  }
+  if (startBtn) {
+    startBtn.classList.toggle('hidden', !inRoom || !isHost || net.started);
+    const can = netServerCanStart();
+    startBtn.disabled = !can;
+    startBtn.classList.toggle('opacity-40', !can);
+    startBtn.classList.toggle('pointer-events-none', !can);
+  }
+  // Dica textual no rodapé da sala.
+  if (inRoom && !net.started) netServerHint(netServerLobbyHint(netServerRoomFull()));
+}
+function netServerWsSend(frame) {
+  try {
+    if (netServer.ws && netServer.ws.readyState === 1) { netServer.ws.send(JSON.stringify(frame)); return true; }
+  } catch (e) {}
+  return false;
+}
+function netServerSetReady(v) {
+  netServer.ready = !!v;
+  // Otimista: reflete na hora mesmo antes do servidor confirmar.
+  const me = (netServer.peers && Array.isArray(netServer.peers.members)) ? netServer.peers.members.find(m => m.index === netServer.playerIndex) : null;
+  if (me) me.ready = !!v;
+  netServerWsSend({ type: 'ready', ready: !!v });
+  netServerMembersUI();
+}
+function netServerToggleReady() {
+  if (!netServer.code || net.started) return;
+  netServerSetReady(!netServer.ready);
+}
+function netServerStartMatch() {
+  if (netServer.role !== 'host' || net.started) return;
+  if (!netServerCanStart()) {
+    netServerHint(netServerRoomFull()
+      ? (netServerAllReady() ? 'Sala pronta — toque em INICIAR.' : 'Aguarde todos marcarem PRONTO.')
+      : 'Aguardando jogadores completarem a sala.');
+    return;
+  }
+  netStartCountdown();
 }
 
 /* ---------- Countdown pré-partida (3, 2, 1 + placar dos times) ---------- */
@@ -873,16 +959,12 @@ function netServerSocketFrame(data) {
   if (frame.peers) {
     netServer.peers = frame.peers;
     netServerMembersUI();
-    const ready = netServerRoomFull();
-    // Host só inicia a simulação quando TODOS os jogadores estão na sala
-    // (cheia) — em 2v2/3v3 nada de começar sem o time completo.
-    if (net.role === 'host' && !net.started && !net.closing && ready) netStartCountdown();
+    const full = netServerRoomFull();
+    // Partidas por busca começam sozinhas quando a sala enche.
+    if (netServer.autoStart && net.role === 'host' && !net.started && !net.closing && full) netStartCountdown();
     // Durante a partida, se a sala deixa de estar cheia (alguém caiu), encerra.
-    if (net.relay && net.started && !ready && netServer.role === 'host' && !net.closing) netHandleDrop();
-    if (netServer.role === 'host') {
-      const cap = netServer.capacity || 2;
-      netServerHint(ready ? `✅ Sala cheia (${netServerPresent()}/${cap}) — iniciando…` : `Aguardando jogadores (${netServerPresent()}/${cap})…`);
-    }
+    if (net.relay && net.started && !full && netServer.role === 'host' && !net.closing) netHandleDrop();
+    if (!net.started) netServerHint(netServerLobbyHint(full));
   }
   if (frame.closed) {
     netServerHint('serverRoomClosed');
@@ -896,9 +978,9 @@ function netServerSocketFrame(data) {
   }
 
   if (frame.m && typeof frame.m === 'object') {
-    // O hello do convidado também dispara a partida do host, caso o aviso de
-    // peers tenha chegado antes — só quando a sala estiver cheia.
-    if (frame.m.t === 'hi' && net.role === 'host' && !net.started && !net.closing && netServerRoomFull()) netStartCountdown();
+    // Partida por busca: o hello do convidado pode disparar o início do host
+    // (a sala por código, com lobby, começa só pelo botão INICIAR).
+    if (netServer.autoStart && frame.m.t === 'hi' && net.role === 'host' && !net.started && !net.closing && netServerRoomFull()) netStartCountdown();
     if (Number(frame.seq)) netServer.since = Number(frame.seq);
     netHandleMessage(frame.m);
   }
@@ -929,6 +1011,9 @@ function netServerSocketOpen() {
         token: netServer.token
       }));
     } catch (e) {}
+    // Ressincroniza o PRONTO ao (re)conectar (o toque pode ter ocorrido antes
+    // do socket abrir).
+    if (netServer.ready) netServerWsSend({ type: 'ready', ready: true });
     netServerPingStart();
   };
   ws.onmessage = ev => netServerSocketFrame(ev.data);
@@ -1129,7 +1214,7 @@ function netServerStartPoll() {
 
 async function netServerCreateRoom() {
   const dict = netServerDict();
-  if (!hasCompetitiveNick()) { openNickGate(netServerCreateRoom); return; }
+  if (!requireOnlineAccess(netServerCreateRoom)) return;
   if (netServer.busy) return;
   if (!(await netServerCheck(!netServer.available))) { showToast(dict.serverErrorMsg); return; }
   netServer.busy = true;
@@ -1142,6 +1227,8 @@ async function netServerCreateRoom() {
     netServer.token = room.token;
     netServer.role = 'host';
     netServer.mode = room.mode || netServer.mode;
+    netServer.autoStart = false;  // sala por código: lobby manual (PRONTO + iniciar)
+    netServer.ready = false;
     // Servidor novo informa capacity; servidor antigo (pré-2v2/3v3) não:
     // nesse caso deriva do modo escolhido para a sala não "voltar pra 1v1".
     netServer.capacity = room.capacity || capForMode(netServer.mode);
@@ -1168,7 +1255,7 @@ async function netServerJoinRoom(rawCode) {
   const dict = netServerDict();
   const code = String(rawCode || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
   if (code.length !== 4) { showToast(dict.serverBadCode); return; }
-  if (!hasCompetitiveNick()) { openNickGate(() => netServerJoinRoom(code)); return; }
+  if (!requireOnlineAccess(() => netServerJoinRoom(code))) return;
   if (netServer.busy) return;
   if (!(await netServerCheck(!netServer.available))) { showToast(dict.serverErrorMsg); return; }
   netServer.busy = true;
@@ -1179,6 +1266,8 @@ async function netServerJoinRoom(rawCode) {
     netServer.code = joined.code;
     netServer.token = joined.token;
     netServer.role = 'guest';
+    netServer.autoStart = false;  // sala por código: lobby manual (PRONTO + iniciar)
+    netServer.ready = false;
     // Modo/capacidade vêm do servidor da sala (novos); se o servidor antigo
     // não os informar, mantém o laço atual e deriva a capacidade.
     if (joined.mode || joined.capacity) {
@@ -1221,6 +1310,8 @@ async function netServerLeave(silent = false) {
   netServer.busy = false;
   clearRejoinInfo(); // limpa info de rejoin ao sair
   netServer.quick = false;
+  netServer.ready = false;
+  netServer.autoStart = false;
   netServer.bracketSlot = '';
   netServer.bracketRival = '';
   netServer.mode = '1v1'; netServer.capacity = 2;
@@ -1335,6 +1426,8 @@ function quickMatchEnter(room, meta = {}) {
   netServer.role = room.role === 'guest' ? 'guest' : 'host';
   netServer.since = 0;
   netServer.peers = room.peers || { host: true, guest: true };
+  netServer.autoStart = true;   // partida por busca: começa sozinha
+  netServer.ready = false;
   netServer.quick = !meta.slot;
   netServer.bracketSlot = meta.slot || '';
   netServer.bracketRival = meta.rival || '';
@@ -1388,7 +1481,7 @@ async function quickMatchPollLoop() {
 async function quickMatchSearch() {
   const dict = netServerDict();
   if (matchmaking.polling) { quickMatchCancel(); return; }
-  if (!hasCompetitiveNick()) { openNickGate(quickMatchSearch); return; }
+  if (!requireOnlineAccess(quickMatchSearch)) return;
   if (bracketDuel.polling) { showToast(dict.quickMatchInBracket || 'Você está na busca da chave. Cancele antes de buscar partida.'); return; }
   if (netServer.code) { showToast(dict.quickMatchLeaveRoom || ''); return; }
   if (!(await netServerCheck(!netServer.available))) { showToast(dict.serverErrorMsg || ''); return; }
@@ -1927,6 +2020,8 @@ function netResetRoundState() {
   net.corrErr = 0; net.corrMax = 0;
   net.helloArenaSent = false;
   net.rematchPending = false;
+  // Lobby: nova partida/rodada volta a exigir PRONTO.
+  netServer.ready = false;
   net.hold = false;
   net.dropped = false;
   clearTimeout(net.rematchTimer); net.rematchTimer = null;

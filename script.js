@@ -6259,6 +6259,65 @@ function requireCompetitiveNick(action) {
   if (hasCompetitiveNick()) { action(); return; }
   openNickGate(action);
 }
+
+/* ---- Login Google obrigatório no ONLINE ---- */
+let pendingGoogleAction = null;
+function isGoogleLogged() {
+  return !!(window.FirebaseSync && window.FirebaseSync.isGoogle);
+}
+// Portão do online: exige conta Google e, depois, nick competitivo. Retorna
+// true quando o chamador pode seguir; caso contrário abre o modal e guarda a
+// ação (que roda sozinha após o login).
+function requireOnlineAccess(action) {
+  if (!isGoogleLogged()) {
+    pendingGoogleAction = () => requireCompetitiveNick(action);
+    openGoogleGate();
+    return false;
+  }
+  if (!hasCompetitiveNick()) { openNickGate(action); return false; }
+  return true;
+}
+function openGoogleGate() {
+  const m = document.getElementById('googleGateModal');
+  const err = document.getElementById('googleGateError');
+  if (err) err.textContent = '';
+  if (m) m.classList.remove('hidden');
+}
+function closeGoogleGate() {
+  const m = document.getElementById('googleGateModal');
+  if (m) m.classList.add('hidden');
+  pendingGoogleAction = null;
+}
+async function googleGateLogin() {
+  const F = window.FirebaseSync;
+  const err = document.getElementById('googleGateError');
+  const btn = document.getElementById('btnGoogleGateLogin');
+  if (!F || !F.loginWithGoogle) {
+    if (err) err.textContent = 'Login indisponível agora. Tente de novo em instantes.';
+    return;
+  }
+  const prev = btn ? btn.textContent : '';
+  if (btn) { btn.textContent = 'Aguarde…'; btn.disabled = true; }
+  let r = null;
+  try { r = await F.loginWithGoogle(); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+  if (btn) { btn.textContent = prev; btn.disabled = false; }
+  if (r && r.ok && isGoogleLogged()) {
+    closeGoogleGate();
+    const a = pendingGoogleAction; pendingGoogleAction = null;
+    showToast('Conta Google conectada!');
+    if (a) { try { a(); } catch (e) {} }
+    return;
+  }
+  if (r && r.redirect) {
+    if (err) err.textContent = 'Redirecionando para o Google…';
+    return;
+  }
+  const code = r && r.error;
+  const msg = (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request')
+    ? 'Login cancelado. Toque de novo para entrar com o Google.'
+    : 'Não foi possível entrar com o Google' + (code ? ' (' + code + ')' : '') + '.';
+  if (err) err.textContent = msg;
+}
 function saveNickFromInput(input, successToast = 'profileSaved') {
   const dict = I18N[currentLang] || {};
   const check = GameState.validateNick(input ? input.value : '');
@@ -6866,7 +6925,7 @@ function setChampTab(tab) {
 
 function openOnlineLeague() {
   const dict = I18N[currentLang] || {};
-  requireCompetitiveNick(() => {
+  requireOnlineAccess(() => {
     setLobbySection('online');
     const target = netServer.available
       ? document.getElementById('btnServerCreate')
@@ -8345,6 +8404,10 @@ function bindUI() {
   });
   on('btnServerLeave', 'click', () => netServerLeave(false));
   on('btnServerCopy', 'click', netServerCopyLink);
+  on('btnServerReady', 'click', () => netServerToggleReady());
+  on('btnServerStart', 'click', () => netServerStartMatch());
+  on('btnGoogleGateLogin', 'click', () => googleGateLogin());
+  on('btnGoogleGateCancel', 'click', () => closeGoogleGate());
   on('netManualToggle', 'click', netServerToggleManual);
   const netModeRow = document.getElementById('netModeRow');
   if (netModeRow) {
