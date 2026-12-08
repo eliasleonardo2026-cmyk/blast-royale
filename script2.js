@@ -136,7 +136,10 @@ const net = {
   // snapshots, FPS, inputs/s e erro de reconciliação. Serve para achar a
   // causa real de "lag" no aparelho do jogador, sem depender de palpite.
   rttHist: [], snapTimes: [], frameTimes: [], inputTimes: [],
-  fps: 0, corrErr: 0, corrMax: 0, diagOpen: false, diagEl: null, diagAt: 0
+  fps: 0, corrErr: 0, corrMax: 0, diagOpen: false, diagEl: null, diagAt: 0,
+  // Gravador: últimos ~8 s de posição/erro do próprio lutador e do adversário,
+  // para o jogador copiar e mandar. É a "caixa preta" da rede.
+  netLog: [], netLogAt: 0
 };
 
 function netRelayStop() {
@@ -2021,6 +2024,7 @@ function netResetRoundState() {
   net.inputSeq = 0; net.inputHistory = [];
   net.ghosts = []; net.seenBombIds = new Set(); net.ghostSeq = 0;
   net.rttHist = []; net.snapTimes = []; net.frameTimes = []; net.inputTimes = [];
+  net.netLog = []; net.netLogAt = 0;
   net.corrErr = 0; net.corrMax = 0;
   net.helloArenaSent = false;
   net.rematchPending = false;
@@ -2115,17 +2119,59 @@ function netToggleDiag() {
     const d = document.createElement('div');
     d.id = 'netDiagPanel';
     d.style.cssText = [
-      'position:fixed', 'z-index:99999', 'top:64px', 'right:8px', 'max-width:230px',
+      'position:fixed', 'z-index:99999', 'top:64px', 'right:8px', 'max-width:240px',
       'padding:8px 10px', 'border-radius:10px', 'font:11px/1.45 ui-monospace,monospace',
       'color:#e2e8f0', 'background:rgba(2,6,23,0.94)', 'border:1px solid rgba(34,211,238,0.45)',
-      'box-shadow:0 6px 20px rgba(0,0,0,0.55)', 'white-space:pre', 'pointer-events:auto'
+      'box-shadow:0 6px 20px rgba(0,0,0,0.55)', 'pointer-events:auto'
     ].join(';');
     d.addEventListener('click', (ev) => { ev.stopPropagation(); });
+    const txt = document.createElement('div');
+    txt.id = 'netDiagText';
+    txt.style.cssText = 'white-space:pre;';
+    d.appendChild(txt);
+    const btn = document.createElement('button');
+    btn.id = 'netDiagCopy';
+    btn.type = 'button';
+    btn.textContent = '📋 copiar diagnóstico';
+    btn.style.cssText = 'margin-top:6px;width:100%;padding:5px;border-radius:6px;border:1px solid rgba(34,211,238,0.5);background:rgba(34,211,238,0.15);color:#67e8f9;font:bold 10px ui-monospace,monospace;cursor:pointer;';
+    btn.addEventListener('click', (ev) => { ev.stopPropagation(); netCopyDiag(); });
+    d.appendChild(btn);
     document.body.appendChild(d);
     net.diagEl = d;
   }
   net.diagEl.classList.toggle('hidden');
   if (!net.diagEl.classList.contains('hidden')) { net.corrMax = 0; netRenderDiag(); }
+}
+
+/* Monta um texto com as métricas + a "caixa preta" (posições/erro dos últimos
+   segundos) e copia para a área de transferência. O jogador cola e manda. */
+function netCopyDiag() {
+  const lines = [];
+  lines.push('BLAST DIAG v' + CLIENT_BUILD + ' role=' + (match.netRole || '-') + ' relay=' + (net.relay ? 1 : 0));
+  lines.push('ping=' + Math.round(net.ping || 0) + ' rttHist=' + net.rttHist.slice(-15).map(x => Math.round(x)).join(','));
+  lines.push('fps=' + (net.fps || 0) + ' adv=' + NET_INTERP_MS + ' build=' + CLIENT_BUILD);
+  const gaps = [];
+  for (let i = 1; i < net.snapTimes.length; i++) gaps.push(Math.round(net.snapTimes[i] - net.snapTimes[i - 1]));
+  lines.push('snapGaps=' + gaps.slice(-25).join(','));
+  const fgaps = [];
+  for (let i = 1; i < net.frameTimes.length; i++) fgaps.push(Math.round(net.frameTimes[i]));
+  lines.push('frameMs(last20)=' + fgaps.slice(-20).join(','));
+  lines.push('--- log t,x,y,err,rx,ry (20/s) ---');
+  (net.netLog || []).forEach(s => lines.push([s.t, s.x, s.y, s.e, s.rx, s.ry].join(',')));
+  const text = lines.join('\n');
+  const ok = () => showToast('✅ Diagnóstico copiado! É só colar e me mandar.');
+  const fallback = () => {
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); ok(); } catch (e) { showToast('Copie do console (F12).'); }
+    ta.remove();
+  };
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(ok).catch(fallback);
+    else fallback();
+  } catch (e) { fallback(); }
+  console.log(text);
 }
 
 function netRenderDiag() {
@@ -2155,7 +2201,8 @@ function netRenderDiag() {
   const frameP95 = frames.length ? frames[Math.floor(frames.length * 0.95)] : 0;
   const inpRate = net.inputTimes.filter(t => now - t < 1000).length;
   const ms = Math.round(net.ping || rttAvg || 0);
-  d.textContent =
+  const txtEl = document.getElementById('netDiagText') || d;
+  txtEl.textContent =
 `📶 DIAGNÓSTICO  v${CLIENT_BUILD}
 ping ${ms} ms  (mín ${rtt.length ? Math.round(Math.min(...rtt)) : 0} / máx ${rtt.length ? Math.round(Math.max(...rtt)) : 0})
 jitter ${Math.round(jit)} ms  ·  adv ${NET_INTERP_MS} ms
@@ -2655,6 +2702,21 @@ function updateNetGuest(dt) {
     }
   }
   for (let i = explosions.length - 1; i >= 0; i--) { explosions[i].timer -= dt; if (explosions[i].timer <= 0) explosions.splice(i, 1); }
+  // Caixa preta da rede: ~20 amostras/s por ~8 s.
+  const tNow = performance.now();
+  if (tNow - (net.netLogAt || 0) > 50) {
+    net.netLogAt = tNow;
+    const hm = human;
+    let rem = null;
+    for (const f of fighters) { if (f !== hm) { rem = f; break; } }
+    net.netLog.push({
+      t: Math.round(tNow),
+      x: hm ? Math.round(hm.x * 10) / 10 : 0, y: hm ? Math.round(hm.y * 10) / 10 : 0,
+      e: Math.round(net.corrErr),
+      rx: rem ? Math.round(rem.x * 10) / 10 : 0, ry: rem ? Math.round(rem.y * 10) / 10 : 0
+    });
+    if (net.netLog.length > 170) net.netLog.shift();
+  }
   netSendInput(dt);
   hudAccum += dt;
   if (hudAccum >= 0.1) { hudAccum = 0; updateHUD(); }
