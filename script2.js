@@ -2619,59 +2619,35 @@ function updateNetGuest(dt) {
         }
       }
     } else {
-      // ADVERSÁRIO: interpolação por buffer de snapshots (relógio do SERVIDOR).
-      // Em rede instável o buffer cresce junto com o jitter (até 260 ms) e,
-      // se ainda faltar amostra, o movimento é EXTRAPOLADO por até 120 ms em
-      // vez de congelar. Congelar-e-voltar era o que parecia "tremida".
-      // Se o servidor travar o adversário por vários ticks (mesma posição),
-      // usamos a última velocidade conhecida para não congelar a render.
-      // Garantia: SEMPRE atualiza f.x/f.y (nunca deixa o adversário parado
-      // na posição antiga do snapshot).
+      // ADVERSÁRIO: interpolação por "relógio de snapshot". O instante alvo é
+      // derivado do ÚLTIMO snapshot (relógio do servidor) + tempo decorrido
+      // desde a chegada, SEMPRE atrás dele — nunca extrapola. Integrar o tempo
+      // e deixar o alvo passar do último snapshot fazia o adversário tremer
+      // (extrapolava e voltava). Aqui ele fica sempre suave, ~interp ms atrás.
       const hist = f.netHist;
       let done = false;
       if (hist && hist.length >= 2 && hist[hist.length - 1].tm > 0) {
-        const latest = hist[hist.length - 1].tm;
+        const lastE = hist[hist.length - 1];
+        const latest = lastE.tm;
         const interp = clamp(NET_INTERP_MS + (f.netJit || 0) * 1.6, NET_INTERP_MS, 260) / 1000;
-        if (!f.netTm || f.netTm < 0 || Math.abs(f.netTm - latest) > 0.6) f.netTm = latest - interp;
-        f.netTm += dt;
-        const maxAhead = latest + 0.12;
-        if (f.netTm > maxAhead) f.netTm = maxAhead;
-        else if (f.netTm < latest - 0.45) f.netTm = latest - interp;
-        while (hist.length > 2 && hist[1].tm < f.netTm - 0.45) hist.shift();
-        let s = netSampleHist(hist, f.netTm, 'tm');
-        // Se o buffer ainda não cobre o instante alvo (rede atrasou), e dá
-        // para extrapolar, usa a última velocidade conhecida — assim o
-        // adversário nunca "congela" e volta (o que parecia tremida).
-        if (!s && f.netTm > latest) {
-          const a = hist[hist.length - 2], b = hist[hist.length - 1];
-          const span = b.tm - a.tm;
-          if (span > 0.001) {
-            const ahead = Math.min(f.netTm - b.tm, 0.12);
-            let vx = (b.x - a.x) / span, vy = (b.y - a.y) / span;
-            // Se o servidor travou (vx,vy ≈ 0), usa a última velocidade conhecida.
-            if (Math.hypot(vx, vy) < 5 && f.lastNetVel) {
-              vx = f.lastNetVel.vx; vy = f.lastNetVel.vy;
-            }
-            const vlen = Math.hypot(vx, vy), cap = 520;
-            if (vlen > cap) { vx = (vx / vlen) * cap; vy = (vy / vlen) * cap; }
-            if (vlen > 5) f.lastNetVel = { vx, vy };
-            s = { x: b.x + vx * ahead, y: b.y + vy * ahead };
-          }
-        }
+        const sinceArrival = Math.max(0, Math.min((performance.now() - lastE.t) / 1000, 0.5));
+        let target = latest - interp + sinceArrival;
+        if (target > latest) target = latest;          // nunca à frente do último snapshot
+        else if (target < latest - 0.5) target = latest - interp;
+        while (hist.length > 2 && hist[1].tm < target - 0.5) hist.shift();
+        const s = netSampleHist(hist, target, 'tm');
         if (s) { f.x = s.x; f.y = s.y; done = true; }
         else {
           const last = hist[hist.length - 1];
           const jump = Math.hypot(last.x - f.x, last.y - f.y);
           if (jump > 260) { f.x = last.x; f.y = last.y; }
           else {
-            f.x += (last.x - f.x) * Math.min(0.5, k * 1.4);
-            f.y += (last.y - f.y) * Math.min(0.5, k * 1.4);
+            f.x += (last.x - f.x) * Math.min(0.4, k);
+            f.y += (last.y - f.y) * Math.min(0.4, k);
           }
         }
       }
-      // Fallback garantido: se por qualquer razão a interpolação não rodou,
-      // aproxima da posição autoritativa do snapshot (netX/netY) para não
-      // deixar o adversário "fantasma" na posição antiga.
+      // Fallback: se a interpolação não rodou, aproxima da posição autoritativa.
       if (!done) {
         f.x += (f.netX - f.x) * Math.min(0.3, k);
         f.y += (f.netY - f.y) * Math.min(0.3, k);
@@ -2727,15 +2703,15 @@ function netReconcileLocal(rec) {
   const err = Math.hypot(base.x - rec.x, base.y - rec.y);
   net.corrErr = err;
   if (err > net.corrMax) net.corrMax = err;
-  // Correção SUAVE: em vez de puxar o lutador de uma vez (o que causa o
-  // "tremendo"), guardamos a diferença como um deslocamento absorvido aos
-  // poucos. Só teleporta em divergência grande (dash/queda não previstos)
-  // e ignora erros mínimos (ruído de rede/arredondamento) para não vibrar.
+  // Correção SUAVE e SEM oscilar: ignora erro pequeno (ruído) e só substitui
+  // o deslocamento quando o erro AUMENTA. Reinjetar o mesmo erro a cada 20 ms
+  // (snapshots a 50 Hz) re-aplicava a correção sem parar e o boneco vibrava.
+  const curOff = Math.hypot(rec.netOffX || 0, rec.netOffY || 0);
   if (err > 150) {
     rec.x = base.x; rec.y = base.y;
     rec.netOffX = 0; rec.netOffY = 0;
-  } else if (err < 2.5) {
-    rec.netOffX = 0; rec.netOffY = 0;
+  } else if (err < 4 || err <= curOff) {
+    // nada a fazer: erro pequeno, ou já estamos corrigindo ≥ o erro atual.
   } else {
     rec.netOffX = base.x - rec.x;
     rec.netOffY = base.y - rec.y;
