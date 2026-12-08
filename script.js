@@ -8158,7 +8158,12 @@ function bindUI() {
     pauseGame();
   });
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) pauseGame(true);
+    if (document.hidden) {
+      // Trocar de aba/minimizar pode engolir o keyup: sem isso, o direcional
+      // fica "preso" e o personagem anda sozinho ao voltar.
+      try { keys.clear(); resetJoystick(); } catch (e) {}
+      pauseGame(true);
+    }
   });
   // Queda de rede do próprio navegador: abre a janela de reconexão
   // imediatamente, sem esperar o timeout do WebRTC.
@@ -8588,7 +8593,10 @@ function update(dt) {
 }
 
 function updateCamera(dt) {
-  const k = 1 - Math.exp(-6 * dt);
+  // Câmera responsiva: ~50 ms para centralizar o jogador. Antes eram ~167 ms,
+  // o que fazia o mundo "continuar andando" depois de soltar o direcional
+  // (parecia que o personagem corria sozinho). -20 ≈ 50 ms de constante.
+  const k = 1 - Math.exp(-20 * dt);
   if (spectate.active) {
     if (spectate.cam === 'total') {
       const topPad = 44, bottomPad = 150;
