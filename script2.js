@@ -2629,13 +2629,18 @@ function updateNetGuest(dt) {
   const px0 = human ? human.x : 0, py0 = human ? human.y : 0;
   const mv = (human && human.alive) ? readMoveVector('p1') : { x: 0, y: 0 };
   const moving = Math.abs(mv.x) > 0.01 || Math.abs(mv.y) > 0.01;
+  // Passo SUAVIZADO: em 46 fps o intervalo entre quadros oscila (16→33 ms), o
+  // que faz o boneco "pular" num quadro e "travar" no outro. Uma média móvel
+  // no passo deixa o movimento uniforme mesmo com FPS irregular.
+  net.dtS = (net.dtS == null) ? dt : (net.dtS * 0.75 + dt * 0.25);
+  const mdt = clamp(net.dtS, 1 / 240, 0.05);
   // PREVISÃO LOCAL: o próprio lutador anda na hora, sem esperar o snapshot
   // (tick + latência). A colisão aqui usa só o grid; bombas ficam para o
   // servidor, senão a previsão trava ao colocar uma bomba no próprio pé.
   if (human && human.alive && moving && !match.ended && !net.hold) {
     const len = Math.hypot(mv.x, mv.y) || 1;
     const spd = fighterSpeed(human);
-    netPredictMove(human, (mv.x / len) * spd * dt, (mv.y / len) * spd * dt);
+    netPredictMove(human, (mv.x / len) * spd * mdt, (mv.y / len) * spd * mdt);
     human.facingAngle = Math.atan2(mv.y, mv.x);
   }
   const k = 1 - Math.exp(-16 * dt);
