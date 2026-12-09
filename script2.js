@@ -2639,15 +2639,16 @@ function updateNetGuest(dt) {
   for (const f of fighters) {
     if (!f.alive) continue;
     if (f === human) {
-      // Absorve o erro de previsão sem sacudir: em ping alto o servidor
-      // confirma um estado de alguns quadros atrás. O deslocamento é
-      // absorvido de forma suave e LIMITADA à velocidade do próprio lutador
-      // (nunca mais rápido), para a correção parecer movimento e não tranco.
+      // Correção do atraso de previsão — DEVAGAR. Antes ela somava até 110 px/s
+      // ao movimento, então o boneco "disparava do nada" (118 + 110 ≈ 2×).
+      // Agora ela anda NO MÁXIMO ~30 px/s enquanto você se move (some no
+      // movimento) e até ~90 px/s quando você está parado (aí não incomoda).
       const ox = f.netOffX || 0, oy = f.netOffY || 0;
       if (ox || oy) {
         const frac = 1 - Math.exp(-8 * dt);
         let cx = ox * frac, cy = oy * frac;
-        const cl = Math.hypot(cx, cy), maxStep = 110 * dt;
+        const maxStep = (moving ? 30 : 90) * dt;
+        const cl = Math.hypot(cx, cy);
         if (cl > maxStep && cl > 0) { cx = (cx / cl) * maxStep; cy = (cy / cl) * maxStep; }
         f.x += cx; f.y += cy;
         f.netOffX = ox - cx; f.netOffY = oy - cy;
