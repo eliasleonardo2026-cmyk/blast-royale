@@ -2201,6 +2201,15 @@ function netRenderDiag() {
   const frameP95 = frames.length ? frames[Math.floor(frames.length * 0.95)] : 0;
   const inpRate = net.inputTimes.filter(t => now - t < 1000).length;
   const ms = Math.round(net.ping || rttAvg || 0);
+  // Velocidade AO VIVO do próprio lutador (px/s), da última amostra da caixa
+  // preta. Normal ~118–150; se pular pra 220+ é o "dispara".
+  let vel = 0;
+  const lg = net.netLog || [];
+  if (lg.length >= 2) {
+    const a = lg[lg.length - 2], b = lg[lg.length - 1];
+    const sdt = (b.t - a.t) / 1000;
+    if (sdt > 0) vel = Math.round(Math.hypot(b.x - a.x, b.y - a.y) / sdt);
+  }
   const txtEl = document.getElementById('netDiagText') || d;
   txtEl.textContent =
 `📶 DIAGNÓSTICO  v${CLIENT_BUILD}
@@ -2209,6 +2218,7 @@ jitter ${Math.round(jit)} ms  ·  adv ${NET_INTERP_MS} ms
 snapshots ${snapRate.toFixed(1)}/s  gap ${Math.round(snapGapAvg)} ms
 pior gap ${Math.round(snapGapMax)} ms
 fps ${net.fps || 0}  p95 ${Math.round(frameP95)} ms
+▶ velocidade ${vel} px/s   (normal ~120)
 inputs ${inpRate}/s
 correção ${Math.round(net.corrErr)} px  pico ${Math.round(net.corrMax)} px
 papel ${match.netRole || '-'}  ${net.relay ? 'relay' : 'ws'}`;
