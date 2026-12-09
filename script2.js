@@ -2156,8 +2156,8 @@ function netCopyDiag() {
   const fgaps = [];
   for (let i = 1; i < net.frameTimes.length; i++) fgaps.push(Math.round(net.frameTimes[i]));
   lines.push('frameMs(last20)=' + fgaps.slice(-20).join(','));
-  lines.push('--- log t,x,y,err,rx,ry (20/s) ---');
-  (net.netLog || []).forEach(s => lines.push([s.t, s.x, s.y, s.e, s.rx, s.ry].join(',')));
+  lines.push('--- log t,x,y,err,sx,sy,rx,ry (20/s) ---');
+  (net.netLog || []).forEach(s => lines.push([s.t, s.x, s.y, s.e, s.sx, s.sy, s.rx, s.ry].join(',')));
   const text = lines.join('\n');
   const ok = () => showToast('✅ Diagnóstico copiado! É só colar e me mandar.');
   const fallback = () => {
@@ -2610,6 +2610,9 @@ function updateNetGuest(dt) {
     netEnterReconnectGrace();
   }
   const human = getHuman();
+  // Posição no início do quadro — usada para limitar a velocidade total
+  // (previsão + correção) e matar o "dispara do nada".
+  const px0 = human ? human.x : 0, py0 = human ? human.y : 0;
   const mv = (human && human.alive) ? readMoveVector('p1') : { x: 0, y: 0 };
   const moving = Math.abs(mv.x) > 0.01 || Math.abs(mv.y) > 0.01;
   // PREVISÃO LOCAL: o próprio lutador anda na hora, sem esperar o snapshot
@@ -2647,7 +2650,9 @@ function updateNetGuest(dt) {
       if (ox || oy) {
         const frac = 1 - Math.exp(-8 * dt);
         let cx = ox * frac, cy = oy * frac;
-        const maxStep = (moving ? 30 : 90) * dt;
+        // Limite frouxo aqui: o limite REAL de velocidade é aplicado no fim
+        // do quadro (não deixa o boneco passar de ~1,5× o próprio passo).
+        const maxStep = 140 * dt;
         const cl = Math.hypot(cx, cy);
         if (cl > maxStep && cl > 0) { cx = (cx / cl) * maxStep; cy = (cy / cl) * maxStep; }
         f.x += cx; f.y += cy;
@@ -2703,6 +2708,19 @@ function updateNetGuest(dt) {
     }
   }
   for (let i = explosions.length - 1; i >= 0; i--) { explosions[i].timer -= dt; if (explosions[i].timer <= 0) explosions.splice(i, 1); }
+  // LIMITE DE VELOCIDADE TOTAL: o boneco não pode andar mais rápido que o
+  // próprio passo. A previsão já andou spd*dt; a correção de rede só pode
+  // acrescentar ~12% (e, parado, um arrasto leve de ~30 px/s). Isso elimina o
+  // "dispara do nada" independentemente da causa do atraso.
+  if (human && human.alive) {
+    const cap = Math.max(fighterSpeed(human), 30) * dt * 1.5;
+    const ddx = human.x - px0, ddy = human.y - py0;
+    const dd = Math.hypot(ddx, ddy);
+    if (dd > cap && dd > 0) {
+      human.x = px0 + (ddx / dd) * cap;
+      human.y = py0 + (ddy / dd) * cap;
+    }
+  }
   // Caixa preta da rede: ~20 amostras/s por ~8 s.
   const tNow = performance.now();
   if (tNow - (net.netLogAt || 0) > 50) {
@@ -2714,6 +2732,7 @@ function updateNetGuest(dt) {
       t: Math.round(tNow),
       x: hm ? Math.round(hm.x * 10) / 10 : 0, y: hm ? Math.round(hm.y * 10) / 10 : 0,
       e: Math.round(net.corrErr),
+      sx: hm ? Math.round((hm.netX || 0) * 10) / 10 : 0, sy: hm ? Math.round((hm.netY || 0) * 10) / 10 : 0,
       rx: rem ? Math.round(rem.x * 10) / 10 : 0, ry: rem ? Math.round(rem.y * 10) / 10 : 0
     });
     if (net.netLog.length > 170) net.netLog.shift();
