@@ -2561,7 +2561,7 @@ function netApplySnapshot(s) {
   // Reconciliação padrão (estilo jogos de tiro): pega a posição confirmada do
   // servidor e reaplica só os inputs que ele ainda não processou.
   netReconcileLocal(getHuman());
-  bombs = (s.b || []).map(d => ({ id: d.i, type: d.t, x: d.x, y: d.y, c: d.c, r: d.r, ownerId: d.o || '', range: 1, fuse: d.f, vx: 0, vy: 0, passThroughPlayers: new Set(), exploded: false, seed: d.s, skinId: d.sk || 'classic' }));
+  bombs = (s.b || []).map(d => ({ id: d.i, type: d.t, x: d.x, y: d.y, c: d.c, r: d.r, ownerId: d.o || '', range: Number(d.rg) || 1, fuse: d.f, vx: 0, vy: 0, passThroughPlayers: new Set(), exploded: false, seed: d.s, skinId: d.sk || 'classic' }));
   // Casamento das bombas previstas localmente: quando o servidor confirma uma
   // bomba nova do MEU lutador, descarta um fantasma pendente. Assim o jogador
   // vê a bomba no mesmo instante do toque, e ela não duplica ao chegar o
@@ -2836,6 +2836,9 @@ function netPredictOccupy(px, py, radius, f) {
     const fc = worldToGrid(f.x, f.y);
     for (const b of bombs) {
       if (b.exploded) continue;
+      // O dono pode passar pela própria bomba (igual ao servidor): sem isso a
+      // previsão travava na própria bomba e o boneco dava uma "travadinha".
+      if (b.ownerId && b.ownerId === f.id) continue;
       const bc = Math.floor(b.x / TILE_SIZE), br = Math.floor(b.y / TILE_SIZE);
       if (bc === fc.c && br === fc.r) continue;
       const left = bc * TILE_SIZE, top = br * TILE_SIZE;
