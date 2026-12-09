@@ -2273,9 +2273,11 @@ function netQueuePickup(fighter, type) {
 
 function netQueueAction(action) {
   net.pending[action] = true;
-  // Ação de bomba é prevista localmente: aparece na hora do toque e é
-  // confirmada/descartada quando o snapshot do servidor chega.
-  if (action === 'bomb') netPredictBomb();
+  // A bomba NÃO é mais prevista localmente ("fantasma"). O fantasma era posto
+  // na célula PREVISTA do cliente, que às vezes caía numa célula diferente da
+  // do servidor (a bomba "aparecia num lugar e ia para outro"), e trocava a
+  // skin. Agora a bomba aparece só quando o servidor confirma: sempre na
+  // célula certa e com a skin certa. O atraso (~30 ms) é imperceptível.
 }
 
 /* Cria uma bomba "fantasma" na célula prevista do jogador local. Ela entra
