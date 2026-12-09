@@ -130,6 +130,7 @@ function createArena(init) {
       cosmeticSkin: d.cs || null,
       trailId: d.tr || 'none',
       explosionSkin: d.xs || 'classic',
+      bombSkinId: d.bs || 'classic',
       avatar: d.av || ''
     };
     st.fighters.push(f);
@@ -401,7 +402,8 @@ function createArena(init) {
       c: g.c, r: g.r, ownerId: f.id, range: f.bombRange,
       fuse: type === 'SHOCK' ? 1.35 : type === 'CRYO' ? 1.15 : type === 'C4' ? 30 : 2.35,
       vx: 0, vy: 0, exploded: false, seed: Math.random() * 10,
-      pass: new Set(), blastId: f.explosionSkin || 'classic'
+      pass: new Set(), blastId: f.explosionSkin || 'classic',
+      skinId: f.bombSkinId || 'classic'
     };
     st.bombs.push(bomb);
     updateBombPass(bomb);
@@ -790,7 +792,7 @@ function createArena(init) {
       })),
       b: st.bombs.filter(b => !b.exploded).map(b => ({
         i: b.id, t: b.type, x: round1(b.x), y: round1(b.y), c: b.c, r: b.r,
-        s: round2(b.seed), f: round2(b.fuse), sk: b.blastId || 'classic',
+        s: round2(b.seed), f: round2(b.fuse), sk: b.skinId || 'classic',
         o: b.ownerId || ''
       })),
       x: st.explosions.map(ex => ({
@@ -848,6 +850,7 @@ function createArena(init) {
     if (msg.cs) f.cosmeticSkin = String(msg.cs).slice(0, 32);
     if (msg.tr) f.trailId = String(msg.tr).slice(0, 32);
     if (msg.xs) f.explosionSkin = String(msg.xs).slice(0, 32);
+    if (msg.bs) f.bombSkinId = String(msg.bs).slice(0, 32);
     if (msg.av) f.avatar = String(msg.av).slice(0, 8);
   }
 

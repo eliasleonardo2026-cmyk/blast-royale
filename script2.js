@@ -391,7 +391,7 @@ function netWireChannel(dc) {
       netSetStatus('netWaitingHost', 'ok');
       const fallback = (I18N[currentLang] || {}).nickFallback || 'JOGADOR';
       const name = (GameState.state.profile.nick || UI.nameInput.value || fallback).trim().slice(0, 15) || fallback;
-      try { dc.send(JSON.stringify({ t: 'hi', n: name, cs: GameState.state.skins.equipped, tr: GameState.state.cosmetics.trails.equipped, xs: GameState.state.cosmetics.explosions.equipped, av: GameState.state.profile.avatar })); } catch (e) {}
+      try { dc.send(JSON.stringify({ t: 'hi', n: name, cs: GameState.state.skins.equipped, tr: GameState.state.cosmetics.trails.equipped, xs: GameState.state.cosmetics.explosions.equipped, bs: GameState.state.bombs.equipped, av: GameState.state.profile.avatar })); } catch (e) {}
     }
   });
   dc.addEventListener('close', () => {
@@ -1098,7 +1098,7 @@ function netEnterRelay(opts = {}) {
     netSetStatus('netWaitingHost', 'ok');
     const fallback = (I18N[currentLang] || {}).nickFallback || 'JOGADOR';
     const name = (GameState.state.profile.nick || UI.nameInput.value || fallback).trim().slice(0, 15) || fallback;
-    netSend({ t: 'hi', si: netServer.playerIndex || Math.max(0, (netServer.capacity || 2) > 2 ? 1 : 1), n: name, cs: GameState.state.skins.equipped, tr: GameState.state.cosmetics.trails.equipped, xs: GameState.state.cosmetics.explosions.equipped, av: GameState.state.profile.avatar });
+    netSend({ t: 'hi', si: netServer.playerIndex || Math.max(0, (netServer.capacity || 2) > 2 ? 1 : 1), n: name, cs: GameState.state.skins.equipped, tr: GameState.state.cosmetics.trails.equipped, xs: GameState.state.cosmetics.explosions.equipped, bs: GameState.state.bombs.equipped, av: GameState.state.profile.avatar });
   }
   return true;
 }
@@ -2377,6 +2377,7 @@ function netBuildArenaInit() {
         ck: f.canKick ? 1 : 0, sh: f.shield ? 1 : 0,
         cs: f.cosmeticSkin || '', tr: f.trailId || 'none',
         xs: f.explosionSkin || 'classic',
+        bs: f.bombSkinId || 'classic',
         av: (mem && mem.av) ? String(mem.av).slice(0, 8) : (f.avatar || '')
       };
     })
@@ -2467,6 +2468,7 @@ function netApplySnapshot(s) {
       cs: GameState.state.skins.equipped,
       tr: GameState.state.cosmetics.trails.equipped,
       xs: GameState.state.cosmetics.explosions.equipped,
+      bs: GameState.state.bombs.equipped,
       av: GameState.state.profile.avatar
     });
   }
