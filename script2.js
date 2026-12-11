@@ -977,8 +977,9 @@ function netServerSocketFrame(data) {
     const full = netServerRoomFull();
     // Partidas por busca começam sozinhas quando a sala enche.
     if (netServer.autoStart && net.role === 'host' && !net.started && !net.closing && full) netStartCountdown();
-    // Durante a partida, se a sala deixa de estar cheia (alguém caiu), encerra.
-    if (net.relay && net.started && !full && netServer.role === 'host' && !net.closing) netHandleDrop();
+    // Durante a partida, se a sala deixa de estar cheia (alguém caiu), encerra —
+    // para TODOS (antes só o host encerrava e os convidados seguiam jogando).
+    if (net.relay && net.started && !full && !net.closing) netHandleDrop();
     if (!net.started) netServerHint(netServerLobbyHint(full));
   }
   if (frame.closed) {
@@ -1327,6 +1328,7 @@ async function netServerLeave(silent = false) {
   netServer.quick = false;
   netServer.ready = false;
   netServer.autoStart = false;
+  net.rejoined = false;
   netServer.bracketSlot = '';
   netServer.bracketRival = '';
   netServer.mode = '1v1'; netServer.capacity = 2;
@@ -2016,16 +2018,19 @@ function netStartHostMatch() {
   netUpdateBadge();
 }
 
-function netStartGuestMatch() {
+function netStartGuestMatch(roleArg) {
   if (net.started) return;
+  // Chamado no primeiro snapshot. No rejoin do HOST, ele também adota o estado
+  // do servidor (a arena já existe) — por isso o papel é parametrizável.
+  const r = (roleArg === 'host') ? 'host' : 'guest';
   hideCountdownOverlay();
-  net.started = true; net.role = 'guest'; match.netRole = 'guest';
+  net.started = true; net.role = r; match.netRole = r;
   match.myControl = 'p1'; match.localControls = ['p1'];
   UI.startScreen.classList.add('hidden'); UI.hud.classList.remove('hidden');
   netResetRoundState();
   net.lastReceive = performance.now();
   initArena(false, onlineModeId(netServer.capacity), selectedMap);
-  match.netRole = 'guest'; match.myControl = 'p1'; match.localControls = ['p1'];
+  match.netRole = r; match.myControl = 'p1'; match.localControls = ['p1'];
   match.bracketSlot = netServer.bracketSlot || '';
   match.bracketRival = netServer.bracketRival || '';
   netUpdateBadge();
@@ -2483,7 +2488,8 @@ function netApplySnapshot(s) {
   // O snapshot agora vem do SERVIDOR, não do host. Os dois lados aplicam o
   // mesmo estado; só o convidado arma a partida na primeira chegada.
   if (!net.started) {
-    if (net.role === 'guest') netStartGuestMatch();
+    if (net.role === 'guest') netStartGuestMatch('guest');
+    else if (net.rejoined) netStartGuestMatch('host');
     else return;
   }
   // O hello original pode ter chegado antes de a arena existir no servidor.
@@ -5115,6 +5121,9 @@ async function checkRejoin() {
     netServer.since = data.seq || 0;
 
     net.role = netServer.role;
+    // Marca que veio de rejoin: no primeiro snapshot o HOST também adota o
+    // estado do servidor (sem isso ele ficava preso na tela inicial).
+    net.rejoined = true;
 
     // Entra no relay e reconecta
     netEnterRelay({ quiet: true, deferHostStart: true });

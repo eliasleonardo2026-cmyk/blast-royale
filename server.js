@@ -255,6 +255,19 @@ function recordMetric(key, value = 1) {
   }
 }
 
+// Telemetria enviada pelo CLIENTE (POST /api/metrics): agrega por nome de evento.
+function recordClientMetric(body) {
+  const ev = String((body && (body.event || body.type)) || '').slice(0, 40);
+  if (!ev) return;
+  metrics.clientEvents = metrics.clientEvents || {};
+  metrics.clientEvents[ev] = (metrics.clientEvents[ev] || 0) + 1;
+  if (ev === 'bomb_placed') metrics.bombPlacements += 1;
+  else if (ev === 'powerup_pickup') metrics.powerupPickups += 1;
+  else if (ev === 'dash_use') metrics.dashUses += 1;
+  else if (ev === 'match_ended') metrics.matchesEnded += 1;
+  if (metrics.clientEvents[ev] > 1000000) metrics.clientEvents[ev] = 1000000;
+}
+
 function getMetricsSnapshot() {
   const now = Date.now();
   const recentDurations = metrics.matchDurations.filter(d => now - d.ts < 3600000);
@@ -454,6 +467,14 @@ function promoteNewHost(room) {
       room.peers.host = room.peers[r];
       room.peers[r] = null;
       room.peers.host.token = crypto.randomBytes(16).toString('hex'); // novo token de host
+      // Move também os SOCKETS para o assento novo — sem isso os broadcasts iam
+      // para sockets['host'] (vazio) e o host promovido nunca recebia nada: a
+      // sala virava "zumbi" e os sobreviventes ficavam presos.
+      if (room.sockets) {
+        room.sockets.host = room.sockets[r] || new Set();
+        room.sockets[r] = new Set();
+        for (const ws of room.sockets.host) { if (ws.__game) ws.__game.role = 'host'; }
+      }
       room.updated = Date.now();
       metrics.hostMigrations++;
       broadcastSockets(room, {
@@ -633,8 +654,15 @@ if (createArena) {
       arena.lastTick = now;
       try { arena.tick(dt); }
       catch (err) { console.error('arena tick:', err.message); return; }
-      try { broadcastArena(room, arena.snapshot()); }
+      let snap = null;
+      try { snap = arena.snapshot(); broadcastArena(room, snap); }
       catch (err) { console.error('arena snapshot:', err.message); }
+      // MATA-MATA: o servidor decide o resultado lendo o SEU próprio snapshot
+      // final (o host não envia mais snapshots — antes o observer nunca rodava
+      // e a chave nunca avançava de rodada).
+      if (snap && snap.e && typeof bracketRooms !== 'undefined' && bracketRooms.has(room.code)) {
+        try { bracketObserveRelay(room, 'host', snap); } catch (err) {}
+      }
     });
   }, 20);
   if (arenaTimer.unref) arenaTimer.unref();
@@ -1353,6 +1381,15 @@ async function handleApi(req, res, url) {
   // GET /api/metrics  → telemetria do servidor
   if (parts[1] === 'metrics' && req.method === 'GET') {
     return sendJson(res, 200, { ok: true, data: getMetricsSnapshot() });
+  }
+  // POST /api/metrics → telemetria do CLIENTE (aceita e descarta). Sem isso o
+  // cliente tomava 404 e todas as métricas dele eram perdidas.
+  if (parts[1] === 'metrics' && req.method === 'POST') {
+    readBody(req).then(body => {
+      try { if (body && typeof body === 'object') recordClientMetric(body); } catch (e) {}
+      sendJson(res, 200, { ok: true });
+    }).catch(() => sendJson(res, 200, { ok: true }));
+    return;
   }
 
   // GET /api/rooms/:code/state  → estado da partida para rejoin

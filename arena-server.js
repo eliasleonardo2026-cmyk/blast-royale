@@ -717,12 +717,17 @@ function createArena(init) {
       if (st.activeAirdrop.timer <= 0) {
         const ad = st.activeAirdrop;
         ad.landed = true;
+        ad.landedTimer = 1.5;  // o cliente vê "pousou" por 1,5 s
         if (inBounds(ad.c, ad.r) && (st.grid[ad.r][ad.c] === CELL.FLOOR || st.grid[ad.r][ad.c] === CELL.BUSH)) {
           st.grid[ad.r][ad.c] = CELL.AIRDROP_CRATE;
           st.gridRev++;
         }
-        st.activeAirdrop = null;
       }
+    } else {
+      // Mantém o estado "landed" no ar por um instante antes de sumir — antes
+      // setava activeAirdrop=null na mesma hora e o cliente nunca via o pouso.
+      st.activeAirdrop.landedTimer = (st.activeAirdrop.landedTimer || 0) - dt;
+      if (st.activeAirdrop.landedTimer <= 0) st.activeAirdrop = null;
     }
   }
 
