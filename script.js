@@ -6372,6 +6372,8 @@ function renderProfile() {
   const stats = document.getElementById('profileStats');
   if (stats) {
     const comp = p.competitive;
+    const div = leagueDivision(comp.leaguePoints);
+    const nxt = leagueNextDivision(comp.leaguePoints);
     const lv = levelInfo();
     const xpText = lv.maxed ? 'MAX' : `${lv.into}/${lv.need}`;
     stats.innerHTML = `
@@ -6386,11 +6388,13 @@ function renderProfile() {
       <div class="profile-stat-group">
         <span class="profile-stat-title">${dict.profileCompetitive || 'ESTATÍSTICAS COMPETITIVAS'}</span>
         <div class="profile-stats">
+          <div class="profile-stat"><b style="color:${div.color}">${div.emoji} ${div.name}</b><span>${dict.profileDivision || 'DIVISÃO'}</span></div>
           <div class="profile-stat"><b>${comp.leaguePoints}</b><span>${dict.profileLeaguePts || 'PTS LIGA'}</span></div>
           <div class="profile-stat"><b>${comp.rankedWins}</b><span>${dict.profileRankedWins || 'V RANQ.'}</span></div>
           <div class="profile-stat"><b>${comp.rankedLosses}</b><span>${dict.profileRankedLosses || 'D RANQ.'}</span></div>
           <div class="profile-stat"><b>${comp.trophies}</b><span>${dict.profileTrophies || 'TROFÉUS'}</span></div>
         </div>
+        ${nxt ? `<div class="profile-div-next">${(dict.profileNextDiv || 'Próxima divisão: {n} — faltam {p} pts').replace('{n}', nxt.emoji + ' ' + nxt.name).replace('{p}', Math.max(0, nxt.min - comp.leaguePoints))}</div>` : ''}
       </div>`;
   }
   const box = document.getElementById('profileAvatars');
@@ -6408,6 +6412,27 @@ function renderProfileRank() {
   const rank = GameState.trophyRank();
   el.style.setProperty('--rank-color', rank.color);
   el.innerHTML = `🏆 <b>${comp.trophies || 0}</b> · ${rank.label[currentLang] || rank.label.pt}`;
+}
+
+/* Divisões da liga (progressão). Cada faixa de pontos vira um emblema visível
+   no placar e no perfil — dá meta de curto e longo prazo ao jogador. */
+const LEAGUE_DIVISIONS = [
+  { id: 'bronze', name: 'Bronze', emoji: '🥉', min: 0, color: '#d97757' },
+  { id: 'prata', name: 'Prata', emoji: '🥈', min: 15, color: '#cbd5e1' },
+  { id: 'ouro', name: 'Ouro', emoji: '🥇', min: 40, color: '#fbbf24' },
+  { id: 'platina', name: 'Platina', emoji: '🛡️', min: 80, color: '#67e8f9' },
+  { id: 'diamante', name: 'Diamante', emoji: '💎', min: 150, color: '#a5f3fc' },
+  { id: 'lenda', name: 'Lenda', emoji: '🔥', min: 260, color: '#fb7185' }
+];
+function leagueDivision(points) {
+  const p = Math.max(0, Number(points) || 0);
+  let d = LEAGUE_DIVISIONS[0];
+  for (const x of LEAGUE_DIVISIONS) if (p >= x.min) d = x;
+  return d;
+}
+function leagueNextDivision(points) {
+  const p = Math.max(0, Number(points) || 0);
+  return LEAGUE_DIVISIONS.find(x => x.min > p) || null;
 }
 
 function renderLeague() {
@@ -6428,10 +6453,11 @@ function renderLeague() {
   </div>`;
   el.innerHTML = head + table.map(row => {
     const cos = row.cosmeticRank && rarityTier(row.cosmeticRank) >= 4 ? ` cos-${row.cosmeticRank}` : '';
+    const div = leagueDivision(row.points);
     return `
-    <div class="league-row${row.pos <= 8 ? ' g8' : ''}${row.me ? ' me' : ''}${cos}" data-player="${row.me ? 'me' : escapeHtml(row.name)}" tabindex="0" role="button" title="${escapeHtml((I18N[currentLang] || {}).tabProfile || 'Perfil')}">
+    <div class="league-row${row.pos <= 8 ? ' g8' : ''}${row.me ? ' me' : ''}${cos}" data-player="${row.me ? 'me' : escapeHtml(row.name)}" tabindex="0" role="button" title="${escapeHtml(div.emoji + ' ' + div.name)}">
       <span class="league-pos">${row.pos}</span>
-      <span class="league-player">${escapeHtml(row.avatar || '🐍')} ${escapeHtml(row.name)}${row.me ? ` <span class="me-tag">${dict.leagueYou || 'VOCÊ'}</span>` : ''}</span>
+      <span class="league-player"><span class="league-div" style="color:${div.color}">${div.emoji}</span> ${escapeHtml(row.avatar || '🐍')} ${escapeHtml(row.name)}${row.me ? ` <span class="me-tag">${dict.leagueYou || 'VOCÊ'}</span>` : ''}</span>
       <span class="league-pts">${row.points}</span>
       <span class="league-w">${row.wins}</span>
       <span class="league-l">${row.losses}</span>
