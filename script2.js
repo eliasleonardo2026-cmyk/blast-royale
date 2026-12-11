@@ -810,7 +810,15 @@ function netStartCountdown() {
   showCountdownOverlay(at);
   setTimeout(() => {
     net.preparing = false;
-    if (!net.closing && !net.dropped) netStartHostMatch();
+    if (net.closing || net.dropped) return;
+    // Revalida nos 3 s: alguém pode ter DESMARCADO pronto ou saído da sala.
+    // (Nas partidas por busca/autoStart não há PRONTO — inicia direto.)
+    if (!netServer.autoStart && netServer.role === 'host' && !netServerCanStart()) {
+      hideCountdownOverlay();
+      netServerHint('Alguém saiu do PRONTO ou a sala esvaziou — confira e toque em INICIAR de novo.');
+      return;
+    }
+    netStartHostMatch();
   }, 3000);
 }
 
@@ -1433,6 +1441,17 @@ function quickMatchEnter(room, meta = {}) {
   netServer.role = room.role === 'guest' ? 'guest' : 'host';
   netServer.since = 0;
   netServer.peers = room.peers || { host: true, guest: true };
+  // O matchmake NÃO manda index/team: deriva do papel no elenco da sala. Sem
+  // isso o convidado controlava o lutador do host e via vitória/derrota trocada.
+  {
+    const myRole = netServer.role;
+    const ms = (netServer.peers && Array.isArray(netServer.peers.members)) ? netServer.peers.members : [];
+    const mem = ms.find(m => m && m.role === myRole);
+    netServer.playerIndex = (mem && typeof mem.index === 'number') ? mem.index : (myRole === 'guest' ? 1 : 0);
+    netServer.team = (mem && typeof mem.team === 'number') ? mem.team : (myRole === 'guest' ? 2 : 1);
+    if (netServer.peers && netServer.peers.mode) netServer.mode = netServer.peers.mode;
+    netServer.capacity = (netServer.peers && netServer.peers.capacity) || capForMode(netServer.mode);
+  }
   netServer.autoStart = true;   // partida por busca: começa sozinha
   netServer.ready = false;
   netServer.quick = !meta.slot;
@@ -2486,7 +2505,14 @@ function netApplySnapshot(s) {
   }
   // Adota o modo de time online (1v1/2v2/3v3) que o servidor está simulando.
   if (s.mm && MODE_CONFIG[s.mm]) match.mode = s.mm;
-  if (s.e && !match.ended) { endMatch(netServer.team === s.w, isOnlineMode(match.mode)); return; }
+  if (s.e && !match.ended) {
+    // `isOnlineMode` NÃO é o mesmo que "modo de time": no 1v1 online (ONLINE)
+    // o fim deve usar o texto normal, não os rótulos de TIME. E winner 0 = KO
+    // duplo → empate.
+    const endCfg = MODE_CONFIG[match.mode];
+    endMatch(netServer.team === s.w, !!(endCfg && endCfg.teamMode), { draw: !s.w });
+    return;
+  }
   if (!s.e && match.ended && net.role === 'guest') netGuestRematch();
   if (s.mp && s.mp !== match.mapId && MAPS.some(m => m.id === s.mp)) {
     // O convidado precisa usar o mesmo mapa/tema escolhido pelo host.

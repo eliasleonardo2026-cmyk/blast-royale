@@ -3840,7 +3840,7 @@ function eliminateFighter(victim, killer, isStorm = false, cause = null) {
   spawnParticles(victim.x, victim.y, victim.color, 28, 210, 0.7);
   triggerShake(6, victim.x, victim.y);
   const drops = [];
-  for (let i = 1; i < victim.maxBombs; i++) drops.push('BOMB');
+  for (let i = 3; i < victim.maxBombs; i++) drops.push('BOMB');
   for (let i = 2; i < victim.bombRange; i++) drops.push('RANGE');
   for (let i = 1; i < victim.speedLevel; i++) drops.push('SPEED');
   if (victim.canKick) drops.push('KICK');

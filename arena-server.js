@@ -214,7 +214,9 @@ function createArena(init) {
 
   function dropPowerups(victim) {
     const drops = [];
-    for (let i = 1; i < victim.maxBombs; i++) drops.push('BOMB');
+    // Base de fábrica: 3 bombas, 2 de alcance, 1 de velocidade. Só dropa o que
+    // o jogador GANHOU acima disso (antes a bomba usava base 1 → 2 de graça).
+    for (let i = 3; i < victim.maxBombs; i++) drops.push('BOMB');
     for (let i = 2; i < victim.bombRange; i++) drops.push('RANGE');
     for (let i = 1; i < victim.speedLevel; i++) drops.push('SPEED');
     if (victim.canKick) drops.push('KICK');
