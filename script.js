@@ -2953,7 +2953,7 @@ const match = {
   netRole: null, myControl: 'p1', localControls: ['p1'],
   elapsedTime: 0, safeRing: 1, stormInterval: 25, stormTimer: 25, stormTick: 0,
   stormWarning: false, warningDuration: 4.5, airdropTimer: 20,
-  shake: 0, shakeEnabled: true, humanRank: 12, demoRestart: 0, hitFlash: 0, lastDeath: null,
+  shake: 0, shakeEnabled: true, humanRank: 12, demoRestart: 0, hitFlash: 0, hitStop: 0, lastDeath: null,
   humanSurvived: null, eventMode: false, eventGoldSpawned: false, suddenDeath: false
 };
 
@@ -3820,6 +3820,9 @@ function damageFighter(f, amount, killer, isStorm = false, cause = null) {
     else match.humanHeartsTaken = (match.humanHeartsTaken || 0) + heartsRemoved;
   }
   spawnParticles(f.x, f.y, '#f43f5e', 16, 150, 0.45);
+  // Juice: número de dano + hit-stop quando o jogador leva o golpe.
+  addFloatingLabel('-' + heartsRemoved, f.x, f.y - 22, f.isHuman ? '#fca5a5' : '#fda4af');
+  if (f.isHuman) match.hitStop = 0.06;
   if (f.hp > 0) {
     f.invulnTimer = 2;
     addFloatingLabel('-1 ❤️', f.x, f.y - 24, '#fb7185');

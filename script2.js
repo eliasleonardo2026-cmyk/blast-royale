@@ -2589,6 +2589,19 @@ function netApplySnapshot(s) {
     f.cosmeticRank = d.rk || 0;
     return f;
   });
+  // Juice online: números de dano e hit-stop a partir da QUEDA de HP no snapshot.
+  for (const f of fighters) {
+    const old = prev.get(f.id);
+    if (!old) continue;
+    if (old.alive && f.alive && typeof old.hp === 'number' && f.hp < old.hp) {
+      const dmg = old.hp - f.hp;
+      if (dmg > 0) {
+        addFloatingLabel('-' + dmg, f.x, f.y - 22, f === humanRef ? '#fca5a5' : '#fda4af');
+        if (f === humanRef) match.hitStop = 0.06;
+      }
+    }
+    if (old.alive && !f.alive) match.hitStop = Math.max(match.hitStop, 0.09);
+  }
   if (humanRef && prevHp != null && humanRef.alive && humanRef.hp < prevHp) match.hitFlash = 0.45;
   // Reconciliação padrão (estilo jogos de tiro): pega a posição confirmada do
   // servidor e reaplica só os inputs que ele ainda não processou.
@@ -5013,9 +5026,13 @@ function loop(ts) {
     const seconds = ts / 1000;
     if (!lastTime) lastTime = seconds;
     const rawDt = Math.max(0, seconds - lastTime);
-    const dt = Math.min(0.05, rawDt);
+    let dt = Math.min(0.05, rawDt);
     lastTime = seconds;
     nowT = seconds;
+    // HIT-STOP: no instante do impacto o mundo quase congela por ~60 ms — é o
+    // truque de "juice" que dá peso ao dano. Só atrasa a gameplay; o render
+    // continua chamando a si mesmo normalmente.
+    if (match.hitStop > 0) { match.hitStop -= rawDt; dt *= 0.12; }
     adaptRenderScale(rawDt);
     if (match.hitFlash > 0) match.hitFlash = Math.max(0, match.hitFlash - dt);
     pollGamepads();
