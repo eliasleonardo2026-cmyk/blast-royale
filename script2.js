@@ -391,7 +391,7 @@ function netWireChannel(dc) {
       netSetStatus('netWaitingHost', 'ok');
       const fallback = (I18N[currentLang] || {}).nickFallback || 'JOGADOR';
       const name = (GameState.state.profile.nick || UI.nameInput.value || fallback).trim().slice(0, 15) || fallback;
-      try { dc.send(JSON.stringify({ t: 'hi', n: name, cs: GameState.state.skins.equipped, tr: GameState.state.cosmetics.trails.equipped, xs: GameState.state.cosmetics.explosions.equipped, bs: GameState.state.bombs.equipped, av: GameState.state.profile.avatar })); } catch (e) {}
+      try { dc.send(JSON.stringify({ t: 'hi', n: name, cs: GameState.state.skins.equipped, tr: GameState.state.cosmetics.trails.equipped, xs: GameState.state.cosmetics.explosions.equipped, bs: GameState.state.bombs.equipped, cid: getMyCharacterId(), av: GameState.state.profile.avatar })); } catch (e) {}
     }
   });
   dc.addEventListener('close', () => {
@@ -1276,7 +1276,7 @@ function netEnterRelay(opts = {}) {
     netSetStatus('netWaitingHost', 'ok');
     const fallback = (I18N[currentLang] || {}).nickFallback || 'JOGADOR';
     const name = (GameState.state.profile.nick || UI.nameInput.value || fallback).trim().slice(0, 15) || fallback;
-    netSend({ t: 'hi', si: netServer.playerIndex || Math.max(0, (netServer.capacity || 2) > 2 ? 1 : 1), n: name, cs: GameState.state.skins.equipped, tr: GameState.state.cosmetics.trails.equipped, xs: GameState.state.cosmetics.explosions.equipped, bs: GameState.state.bombs.equipped, av: GameState.state.profile.avatar });
+    netSend({ t: 'hi', si: netServer.playerIndex || Math.max(0, (netServer.capacity || 2) > 2 ? 1 : 1), n: name, cs: GameState.state.skins.equipped, tr: GameState.state.cosmetics.trails.equipped, xs: GameState.state.cosmetics.explosions.equipped, bs: GameState.state.bombs.equipped, cid: getMyCharacterId(), av: GameState.state.profile.avatar });
   }
   return true;
 }
@@ -2578,6 +2578,7 @@ function netOnHello(msg) {
   if (msg.tr && cosmeticCatalog('trails').some(t => t.id === msg.tr)) f.trailId = msg.tr;
   if (msg.xs && cosmeticCatalog('explosions').some(x => x.id === msg.xs)) f.explosionSkin = msg.xs;
   if (msg.av) f.avatar = String(msg.av).slice(0, 8);
+  if (msg.cid) f.characterId = String(msg.cid).slice(0, 12);
 }
 
 function netFeedEvent(killer, victim, mode) {
@@ -2627,6 +2628,7 @@ function netBuildArenaInit() {
         cs: f.cosmeticSkin || '', tr: f.trailId || 'none',
         xs: f.explosionSkin || 'classic',
         bs: f.bombSkinId || 'classic',
+        cid: f.characterId || getMyCharacterId(),
         av: (mem && mem.av) ? String(mem.av).slice(0, 8) : (f.avatar || '')
       };
     })
@@ -2659,7 +2661,7 @@ function netBuildSnapshot() {
     sw: match.stormWarning ? 1 : 0,
     ad: activeAirdrop ? { c: activeAirdrop.c, r: activeAirdrop.r, timer: Math.round(activeAirdrop.timer * 10) / 10, landed: !!activeAirdrop.landed } : null,
     f: fighters.map(f => ({ i: f.id, d: f.device, n: f.name, c: f.color, v: f.visor, tm: f.team, x: Math.round(f.x * 10) / 10, y: Math.round(f.y * 10) / 10, a: Math.round(f.facingAngle * 100) / 100, hp: f.hp, mhp: f.maxHp, sh: f.shield ? 1 : 0, ck: f.canKick ? 1 : 0, ib: f.inBush ? 1 : 0, al: f.alive ? 1 : 0, dn: f.downed ? 1 : 0, rv: Math.round((f.reviveBar || 0) * 10) / 10, k: f.kills, tt: f.tacticalType, ta: [f.tacticalAmmo.SHOCK, f.tacticalAmmo.CRYO, f.tacticalAmmo.C4], mb: f.maxBombs, br: f.bombRange, sl: f.speedLevel, dc: Math.round(f.dashCooldown * 100) / 100, dm: f.dashCooldownMax, it: Math.round(f.invulnTimer * 100) / 100, cs: f.cosmeticSkin || '', tr: f.trailId || 'none', xs: f.explosionSkin || 'classic', av: f.avatar || '', rk: f.cosmeticSkin ? rarityTier(cosmeticRarity('skins', f.cosmeticSkin)) : 0 })),
-    b: bombs.filter(b => !b.exploded).map(b => ({ i: b.id, t: b.type, x: Math.round(b.x * 10) / 10, y: Math.round(b.y * 10) / 10, c: b.c, r: b.r, s: Math.round(b.seed * 100) / 100, f: Math.round(b.fuse * 100) / 100, sk: b.skinId || 'classic' })),
+    b: bombs.filter(b => !b.exploded).map(b => ({ i: b.id, t: b.type, x: Math.round(b.x * 10) / 10, y: Math.round(b.y * 10) / 10, c: b.c, r: b.r, s: Math.round(b.seed * 100) / 100, f: Math.round(b.fuse * 100) / 100, sk: b.skinId || 'classic', hvy: b.isHeavy ? 1 : 0 })),
     x: explosions.map(ex => ({ i: ex.id, t: ex.type, x: Math.round(ex.x * 10) / 10, y: Math.round(ex.y * 10) / 10, cells: ex.cells, rad: ex.radius || 0, col: ex.color, ct: ex.center, rt: ex.tier || 0, tm: Math.round(ex.timer * 100) / 100, mt: ex.maxTimer })),
     p: powerups.map(pu => ({ t: pu.type, x: Math.round(pu.x * 10) / 10, y: Math.round(pu.y * 10) / 10, b: Math.round(pu.bobPhase * 100) / 100 })),
     // Efeito visual do gelo também precisa chegar ao convidado.
@@ -2719,6 +2721,7 @@ function netApplySnapshot(s) {
       tr: GameState.state.cosmetics.trails.equipped,
       xs: GameState.state.cosmetics.explosions.equipped,
       bs: GameState.state.bombs.equipped,
+      cid: getMyCharacterId(),
       av: GameState.state.profile.avatar
     });
   }
@@ -2784,6 +2787,7 @@ function netApplySnapshot(s) {
       }
     }
     f.hp = d.hp; f.maxHp = d.mhp; f.shield = !!d.sh; f.inBush = !!d.ib; f.alive = !!d.al; f.downed = !!d.dn; f.reviveBar = Number(d.rv) || 0;
+    if (d.cid) f.characterId = d.cid; f.voltShield = !!d.sv; f.phantomActive = !!d.rt;
     f.kills = d.k; f.tacticalType = d.tt;
     const ta = Array.isArray(d.ta) ? d.ta : [];
     f.tacticalAmmo = { SHOCK: Number(ta[0]) || 0, CRYO: Number(ta[1]) || 0, C4: Number(ta[2]) || 0 };
@@ -2819,7 +2823,7 @@ function netApplySnapshot(s) {
   // Reconciliação padrão (estilo jogos de tiro): pega a posição confirmada do
   // servidor e reaplica só os inputs que ele ainda não processou.
   netReconcileLocal(getHuman());
-  bombs = (s.b || []).map(d => ({ id: d.i, type: d.t, x: d.x, y: d.y, c: d.c, r: d.r, ownerId: d.o || '', range: Number(d.rg) || 1, fuse: d.f, vx: 0, vy: 0, passThroughPlayers: new Set(), exploded: false, seed: d.s, skinId: d.sk || 'classic' }));
+  bombs = (s.b || []).map(d => ({ id: d.i, type: d.t, x: d.x, y: d.y, c: d.c, r: d.r, ownerId: d.o || '', range: Number(d.rg) || 1, fuse: d.f, vx: 0, vy: 0, passThroughPlayers: new Set(), exploded: false, seed: d.s, skinId: d.sk || 'classic', isHeavy: !!d.hvy }));
   // Casamento das bombas previstas localmente: quando o servidor confirma uma
   // bomba nova do MEU lutador, descarta um fantasma pendente. Assim o jogador
   // vê a bomba no mesmo instante do toque, e ela não duplica ao chegar o
@@ -4764,9 +4768,61 @@ function humanAccentByDevice(device) {
   return map[device] || null;
 }
 
+function drawFighterLabels(f) {
+  ctx.save();
+  // Escudo comprado/coletado
+  if (f.shield) {
+    ctx.beginPath(); ctx.arc(f.x, f.y, PLAYER_RADIUS + 5, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(34,211,238,0.9)'; ctx.lineWidth = 2; ctx.stroke();
+  }
+  // Marcador do jogador local
+  if (f.isHuman) {
+    const accent = deviceAccent(f);
+    ctx.beginPath();
+    ctx.moveTo(f.x, f.y - PLAYER_RADIUS - 22);
+    ctx.lineTo(f.x - 5, f.y - PLAYER_RADIUS - 30);
+    ctx.lineTo(f.x + 5, f.y - PLAYER_RADIUS - 30);
+    ctx.closePath();
+    ctx.fillStyle = accent ? accent.solid : '#34d399'; ctx.fill();
+  }
+  // Estrela em bots aliados
+  if (f.team === 1 && !f.isHuman) {
+    ctx.font = 'bold 14px sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#34d399';
+    ctx.fillText('★', f.x, f.y - PLAYER_RADIUS - 24);
+  }
+  // Nome (pílula escura) — visível de perto
+  const near = f.isHuman || f.team === 1 || Math.hypot(f.x - cam.x, f.y - cam.y) < 460;
+  if (near && f.name) {
+    ctx.font = 'bold 11px Inter, sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const label = f.name;
+    const w = ctx.measureText(label).width + 12;
+    ctx.fillStyle = 'rgba(2,6,23,0.72)';
+    rr(f.x - w / 2, f.y - PLAYER_RADIUS - 18, w, 14, 7); ctx.fill();
+    if (f.team === 1) ctx.fillStyle = '#a7f3d0';
+    else if (f.team === 2) ctx.fillStyle = '#fecaca';
+    else ctx.fillStyle = '#e2e8f0';
+    ctx.fillText(label, f.x, f.y - PLAYER_RADIUS - 10);
+  }
+  ctx.restore();
+}
+
 function drawFighters() {
   for (const f of fighters) {
     if (!f.alive) continue;
+    // PERSONAGENS REAIS (sprite PNG) — caminho principal
+    if (typeof drawCharacterBody === 'function' && typeof fighterCharacter === 'function') {
+      const chr = fighterCharacter(f);
+      ctx.save();
+      ctx.fillStyle = 'rgba(0,0,0,0.28)';
+      ctx.beginPath(); ctx.ellipse(f.x, f.y + 13, PLAYER_RADIUS * 0.95, PLAYER_RADIUS * 0.34, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+      drawCharacterBody(f, chr);
+      drawFighterLabels(f);
+      continue;
+    }
     const accent = deviceAccent(f);
     let alpha = 1;
     if (f.inBush && !f.isHuman) alpha = 0.6;
@@ -5442,6 +5498,7 @@ window.onload = function () {
     loadPrefs();
     loadSettings();
     GameState.load();
+    if (typeof preloadCharacterSprites === 'function') preloadCharacterSprites();
     const isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints || 0) > 0;
     if (isTouch) {
       document.body.classList.add('is-touch');

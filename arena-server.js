@@ -132,7 +132,15 @@ function createArena(init) {
       trailId: d.tr || 'none',
       explosionSkin: d.xs || 'classic',
       bombSkinId: d.bs || 'classic',
-      avatar: d.av || ''
+      avatar: d.av || '',
+      characterId: String(d.cid || (d.i ? d.i.slice(0,2).replace(/[^a-z]/g,'') : 'kuro')).slice(0, 12),
+      // Poderes específicos
+      phantomTimer: 0,          // Kuro — Passo Fantasma (ativa atravessar bombas)
+      voltShieldUp: true,       // Volt — Blindagem (absorve 1 dano)
+      rexBombCounter: 0,        // Rex — Bomba Pesada (a cada 3)
+      flashyDashTimer: 0,       // Flashy — Arrancada (dash ativo)
+      brutusKick: 0,            // Brutus — Chute Canhão (multiplicador)
+      reviveFrom: null          // Clara — revive de quem
     };
     st.fighters.push(f);
   });
@@ -159,6 +167,8 @@ function createArena(init) {
     if (t !== CELL.FLOOR && t !== CELL.BUSH) return false;
     for (const b of st.bombs) {
       if (b.exploded) continue;
+      // Kuro — Passo Fantasma: atravessa bombas sem ser bloqueado
+      if (f && f.phantomTimer > 0) continue;
       if (b.c === c && b.r === r && !(f && b.pass.has(f.id))) return false;
     }
     return true;
@@ -255,6 +265,8 @@ function createArena(init) {
   function damageFighter(f, amount, killer, cause) {
     if (!f.alive || f.invulnTimer > 0 || amount <= 0) return;
     if (killer && killer !== f && f.team !== 0 && killer.team === f.team) return;
+    // Volt — Blindagem: absorve 1 dano completo
+    if (f.voltShieldUp && amount > 0 && killer && killer !== f) { f.voltShieldUp = false; f.voltShieldPoof = 0.5; return; }
     f.hp -= amount;
     if (f.hp > 0) { f.invulnTimer = 2; return; }
     f.hp = 0;
@@ -305,7 +317,7 @@ function createArena(init) {
     }
   }
 
-  function crossCells(bomb) {
+  function crossCells(bomb, isHeavy) {
     const bc = Math.floor(bomb.x / TILE), br = Math.floor(bomb.y / TILE);
     const cells = [{ c: bc, r: br }];
     for (const [dx, dy] of DIRS) {
@@ -315,6 +327,8 @@ function createArena(init) {
         const t = st.grid[r][c];
         if (t === CELL.CRUSHED || t === CELL.PILLAR) break;
         if (t === CELL.CRATE || t === CELL.AIRDROP_CRATE) {
+          // Rex — Bomba Pesada: atravessa a primeira caixa sem parar
+          if (isHeavy && i === 1) { destroyCrate(c, r, t === CELL.AIRDROP_CRATE); cells.push({ c, r }); continue; }
           destroyCrate(c, r, t === CELL.AIRDROP_CRATE);
           cells.push({ c, r });
           break;
@@ -382,7 +396,7 @@ function createArena(init) {
       return;
     }
 
-    const cells = crossCells(bomb);
+    const cells = crossCells(bomb, bomb.isHeavy);
     st.explosions.push({
       id: ++st.explosionSeq, type: 'cross', x: bomb.x, y: bomb.y,
       cells, color: bomb.type === 'C4' ? '#fb7185' : '#fb923c',
@@ -406,6 +420,13 @@ function createArena(init) {
     if (tile !== CELL.FLOOR && tile !== CELL.BUSH) return null;
     if (st.bombs.some(b => !b.exploded && b.c === g.c && b.r === g.r)) return null;
     if (type === 'NORMAL' && f.activeBombs >= f.maxBombs) return null;
+    // Rex — Bomba Pesada: a cada 3 plantações a bomba fica reforçada
+    let heavy = false;
+    if (type === 'NORMAL' && f.characterId === 'rex') {
+      f.rexBombCounter = (f.rexBombCounter || 0) + 1;
+      heavy = f.rexBombCounter >= 3;
+      if (heavy) f.rexBombCounter = 0;
+    }
     const bomb = {
       id: 'B_' + (++st.bombSeq), type,
       x: (g.c + 0.5) * TILE, y: (g.r + 0.5) * TILE,
@@ -413,7 +434,8 @@ function createArena(init) {
       fuse: type === 'SHOCK' ? 1.35 : type === 'CRYO' ? 1.15 : type === 'C4' ? 30 : 2.35,
       vx: 0, vy: 0, exploded: false, seed: Math.random() * 10,
       pass: new Set(), blastId: f.explosionSkin || 'classic',
-      skinId: f.bombSkinId || 'classic'
+      skinId: f.bombSkinId || 'classic',
+      isHeavy: heavy, ownerChar: f.characterId
     };
     st.bombs.push(bomb);
     updateBombPass(bomb);
@@ -579,8 +601,9 @@ function createArena(init) {
           else if (b.pass.has(f.id)) continue;
         } else if (b.pass.has(f.id)) continue;
         if (b.c !== pg.c || b.r !== pg.r) continue;
-        if (Math.abs(moveX) >= Math.abs(moveY)) { b.vx = Math.sign(moveX) * 340; b.vy = 0; }
-        else { b.vx = 0; b.vy = Math.sign(moveY) * 340; }
+        const kickSpd = (f.characterId === 'brutus') ? 680 : 340;
+        if (Math.abs(moveX) >= Math.abs(moveY)) { b.vx = Math.sign(moveX) * kickSpd; b.vy = 0; }
+        else { b.vx = 0; b.vy = Math.sign(moveY) * kickSpd; }
         b.pass.clear();
         kicked = true;
       }
@@ -633,6 +656,8 @@ function createArena(init) {
       else if (action === 'tactical') useTactical(f);
       else if (action === 'cycle') cycleTactical(f);
       else if (action === 'dash') tryDash(f);
+      else if (action === 'phantom') { if (f.characterId === 'kuro' && f.phantomTimer <= 0) f.phantomTimer = 2.5; }
+      else if (action === 'flashyDash') { if (f.characterId === 'flashy' && f.flashyDashTimer <= 0) { f.flashyDashTimer = 0.35; const spd = 380; f.kbX += Math.cos(f.facingAngle) * spd; f.kbY += Math.sin(f.facingAngle) * spd; } }
     }
   }
 
@@ -811,12 +836,13 @@ function createArena(init) {
         mb: f.maxBombs, br: f.bombRange, sl: f.speedLevel,
         dc: round2(f.dashCooldown), dm: f.dashCooldownMax, it: round2(f.invulnTimer),
         cs: f.cosmeticSkin || '', tr: f.trailId || 'none', xs: f.explosionSkin || 'classic',
+        cid: f.characterId || 'kuro', sv: f.voltShieldUp ? 1 : 0, rt: f.phantomTimer > 0 ? 1 : 0,
         av: f.avatar || '', rk: 0
       })),
       b: st.bombs.filter(b => !b.exploded).map(b => ({
         i: b.id, t: b.type, x: round1(b.x), y: round1(b.y), c: b.c, r: b.r,
         s: round2(b.seed), f: round2(b.fuse), sk: b.skinId || 'classic',
-        rg: b.range, o: b.ownerId || ''
+        rg: b.range, o: b.ownerId || '', hvy: b.isHeavy ? 1 : 0
       })),
       x: st.explosions.map(ex => ({
         i: ex.id, t: ex.type, x: round1(ex.x), y: round1(ex.y),
@@ -881,6 +907,13 @@ function createArena(init) {
     dt = clamp(Number(dt) || 0, 0.001, 0.1);
     if (st.ended) return;
     st.elapsed += dt;
+
+    // Decaimento dos timers de personagem
+    for (const f of st.fighters) {
+      if (f.phantomTimer > 0) f.phantomTimer = Math.max(0, f.phantomTimer - dt);
+      if (f.flashyDashTimer > 0) f.flashyDashTimer = Math.max(0, f.flashyDashTimer - dt);
+      if (f.voltShieldPoof > 0) f.voltShieldPoof = Math.max(0, f.voltShieldPoof - dt);
+    }
 
     for (const [key, val] of st.cryoTiles.entries()) {
       const left = val - dt;

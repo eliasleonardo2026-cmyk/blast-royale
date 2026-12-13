@@ -3507,6 +3507,7 @@ function makeFighter(idx, sp, name, color, visor, device = 'bot', team = 0, prof
   const evm = match.eventMods || null;
   const f = {
     id: `F_${idx}`, name, isHuman, device, team,
+    characterId: (typeof getMyCharacterId === 'function' && device === 'p1') ? getMyCharacterId() : null,
     alive: true, hp: evm && evm.hp ? evm.hp : 2, maxHp: evm && evm.hp ? evm.hp : 2,
     x: (sp.c + 0.5) * TILE_SIZE, y: (sp.r + 0.5) * TILE_SIZE,
     netX: 0, netY: 0, vx: 0, vy: 0, kbX: 0, kbY: 0,
