@@ -139,7 +139,7 @@ function loadCharacterSprite(id) {
   if (typeof Image === 'undefined') return null;
   const img = new Image();
   img.loading = true;
-  img.src = `assets/characters/${id}.png?v=108`;
+  img.src = `assets/characters/${id}.png?v=109`;
   img.addEventListener('load', () => { img.loading = false; img.loaded = true; });
   img.addEventListener('error', () => { img.loading = false; img.error = true; console.warn('Falha ao carregar sprite:', id); });
   CHAR_SPRITES[id] = img;
@@ -206,12 +206,28 @@ function drawCharSprite(f, charId) {
 
   const H = (typeof TILE_SIZE !== 'undefined' ? TILE_SIZE : 32) * 1.5;
   const W = H;
-  const moving = Math.hypot(f.vx || 0, f.vy || 0) > 20;
-  const bob = moving ? Math.sin(nowT * 14 + (f.name || '').length) * 2.2 : 0;
-  const feetY = f.y + 13 + bob;
+  const spd = Math.hypot(f.vx || 0, f.vy || 0);
+  const moving = spd > 20;
+  const seed = ((f.name || 'x').length * 1.7) % 6.283;
+  // Ciclo de caminhada: pernas alternam e o corpo sobe/desce
+  const cyc = nowT * 15 + seed;
+  const swing = moving ? Math.sin(cyc) : 0;
+  const bob = moving ? -Math.abs(swing) * 1.6 : 0;
+  const feetY = f.y + 13;
   const sx = f.x - W / 2;
-  const sy = feetY - H;
+  const sy = feetY - H + bob;
   const flip = Math.cos(f.facingAngle) < 0;
+
+  const iw = img.naturalWidth || 256;
+  const ih = img.naturalHeight || 256;
+  const hipSrc = Math.round(ih * 0.60);
+  const legSh = ih - hipSrc;
+  const topH = H * (hipSrc / ih);
+  const legH = H - topH;
+  const halfW = W / 2;
+  // Cada perna levanta alternadamente (nunca afunda no chão)
+  const liftL = -Math.max(0, swing) * (moving ? 3.6 : 0);
+  const liftR = -Math.max(0, -swing) * (moving ? 3.6 : 0);
 
   ctx.save();
   if (f.phantomActive || (f.characterId === 'kuro' && f.phantomTimer > 0)) {
@@ -219,7 +235,11 @@ function drawCharSprite(f, charId) {
   }
   if (f.invulnTimer > 0 && Math.floor(nowT * 16) % 2 === 0) ctx.globalAlpha *= 0.5;
   if (flip) { ctx.translate(f.x * 2, 0); ctx.scale(-1, 1); }
-  ctx.drawImage(img, sx, sy, W, H);
+  // Tronco/cabeça (parte superior)
+  ctx.drawImage(img, 0, 0, iw, hipSrc, sx, sy, W, topH + 1);
+  // Pernas: metade esquerda e direita, animadas separadamente
+  ctx.drawImage(img, 0, hipSrc - 1, iw * 0.5, legSh + 1, sx, sy + topH - 1 + liftL, halfW, legH + 1);
+  ctx.drawImage(img, iw * 0.5, hipSrc - 1, iw * 0.5, legSh + 1, sx + halfW, sy + topH - 1 + liftR, halfW, legH + 1);
   ctx.restore();
 
   // Anel/elipse de time no chão
