@@ -7900,6 +7900,8 @@ function bindUI() {
       netServerShowEmote({ from: netServer.role, id });
     });
   });
+  // Microfone no LOBBY (pede permissão só no toque)
+  on('btnLobbyMic', 'click', () => { SFX.init(); if (window.VoiceChat) window.VoiceChat.toggleMic(); });
   document.getElementById('btnPlayAgain').addEventListener('click', () => {
     if (tutorial.finished) {
       tutorial.finished = false;

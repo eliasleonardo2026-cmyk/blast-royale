@@ -4,9 +4,9 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>Blast Royale — Tactical Bomb Arena</title>
-<link rel="stylesheet" href="tailwind.css?v=102" />
-<link rel="stylesheet" href="style.css?v=102" />
-<link rel="stylesheet" href="ui-extra.css?v=102" />
+<link rel="stylesheet" href="tailwind.css?v=103" />
+<link rel="stylesheet" href="style.css?v=103" />
+<link rel="stylesheet" href="ui-extra.css?v=103" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,600;0,700;1,700&family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
@@ -98,6 +98,9 @@
         <button type="button" class="hud-chat-btn" data-chat="ops" title="Ops!">🙈</button>
         <button type="button" class="hud-chat-btn" data-chat="espera" title="Espera!">⏸️</button>
       </div>
+
+      <!-- Selo de fala do adversário (VAD) -->
+      <div id="voiceSpeakingTag" class="hidden">🔊 FALANDO</div>
 
       <!-- Mensagens recebidas do chat rápido (flutuante) -->
       <div id="hudChatMsgs" class="hidden absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-30 flex flex-col gap-1 pointer-events-none max-w-xs"></div>
@@ -792,6 +795,7 @@
             <button type="button" data-emote="😂" title="Haha">😂</button>
             <button type="button" data-emote="🐔" title="Calma aí">🐔</button>
           </div>
+          <button id="btnLobbyMic" type="button" class="net-server-btn lobby-mic hidden">🎤 Ativar microfone</button>
           <div class="lobby-hostcfg" id="lobbyHostCfg">
             <span class="net-server-label">Mapa da arena (líder)</span>
             <div class="net-mode-row" id="lobbyMapRow"></div>
@@ -1338,10 +1342,10 @@
   </div>
 </div>
 
-<script src="script.js?v=102"></script>
-<script src="script2.js?v=102"></script>
-<script src="firebase-sync.js?v=102"></script>
-<script src="social.js?v=102"></script>
+<script src="script.js?v=103"></script>
+<script src="script2.js?v=103"></script>
+<script src="firebase-sync.js?v=103"></script>
+<script src="social.js?v=103"></script>
 <!-- Filtros SVG para simulação de daltonismo (acessibilidade) -->
 <svg width="0" height="0" style="position:absolute">
   <defs>

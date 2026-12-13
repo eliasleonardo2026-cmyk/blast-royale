@@ -721,6 +721,26 @@ function netServerSendEmote(id) {
   netServerWsSend({ type: 'emote', id: String(id || '').slice(0, 12) });
 }
 
+/* Anel de FALA (VAD) nos cards do lobby e um selo no HUD da partida. */
+let netVoiceSpeakingAt = 0;
+function netVoiceSpeakingUI() {
+  const vc = window.VoiceChat;
+  if (!vc || !vc.getLevels) return;
+  const lv = vc.getLevels();
+  const myIdx = netServer.playerIndex || 0;
+  const micOn = !!(vc.isMicOn && vc.isMicOn());
+  const cards = document.querySelectorAll('#netServerMembers .lobby-card');
+  for (const c of cards) {
+    const slot = Number(c.getAttribute('data-slot'));
+    const on = (slot === myIdx) ? (micOn && lv.local > 0.16) : (lv.remote > 0.16);
+    c.classList.toggle('speaking', !!on);
+  }
+  const tag = document.getElementById('voiceSpeakingTag');
+  if (tag) tag.classList.toggle('hidden', !(lv.remote > 0.16));
+  const micBtn = document.getElementById('btnLobbyMic');
+  if (micBtn) micBtn.textContent = micOn ? '🎙️ Microfone ligado' : '🎤 Ativar microfone';
+}
+
 /* ---------- Lobby: PRONTO + INICIAR (host) ---------- */
 function netServerAllReady() {
   const p = netServer.peers;
@@ -790,6 +810,9 @@ function netServerLobbyUI() {
   // Emotes: só no lobby.
   const emotes = document.getElementById('lobbyEmotes');
   if (emotes) emotes.classList.toggle('hidden', !inRoom || net.started);
+  // Microfone do lobby: só no lobby.
+  const micBtn = document.getElementById('btnLobbyMic');
+  if (micBtn) micBtn.classList.toggle('hidden', !inRoom || net.started);
 }
 function netServerWsSend(frame) {
   try {
@@ -1871,10 +1894,50 @@ const VoiceChat = (() => {
     stream: null, pc: null, remoteAudio: null,
     makingOffer: false, ignoreOffer: false, polite: false,
     pendingSignals: [],
+    // VAD: nível de áudio (0..1) do meu mic e do adversário, para o anel de fala.
+    level: { local: 0, remote: 0 },
+    localAnalyser: null, remoteAnalyser: null, levelTicker: null, audioCtx: null,
     // O transporte dos sinais SDP/ICE é o datachannel do jogo até o Firebase
     // entrar. Para migrar: VoiceChat.transport = (kind, data) => db.ref(...).
     transport: null
   };
+
+  /* ---------- VAD (Voice Activity Detection) ---------- */
+  function readLevel(an) {
+    if (!an) return 0;
+    try {
+      const buf = new Uint8Array(an.fftSize);
+      an.getByteTimeDomainData(buf);
+      let peak = 0;
+      for (let i = 0; i < buf.length; i++) { const v = Math.abs(buf[i] - 128); if (v > peak) peak = v; }
+      return Math.min(1, peak / 38);
+    } catch (e) { return 0; }
+  }
+  function attachAnalyser(stream, which) {
+    if (!stream) return;
+    try {
+      if (!state.audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        state.audioCtx = new AC();
+      }
+      if (state.audioCtx.state === 'suspended') state.audioCtx.resume().catch(() => {});
+      const src = state.audioCtx.createMediaStreamSource(stream);
+      const an = state.audioCtx.createAnalyser();
+      an.fftSize = 512;
+      an.smoothingTimeConstant = 0.55;
+      src.connect(an);
+      if (which === 'local') state.localAnalyser = an; else state.remoteAnalyser = an;
+      if (!state.levelTicker) {
+        state.levelTicker = setInterval(() => {
+          state.level.local = readLevel(state.localAnalyser);
+          state.level.remote = readLevel(state.remoteAnalyser);
+        }, 120);
+      }
+    } catch (e) { /* sem AudioContext: VAD fica inativo, voz segue normal */ }
+  }
+  function getLevels() { return state.level; }
+  function isMicOn() { return state.micOn; }
 
   function dict() { return I18N[currentLang] || {}; }
 
@@ -1917,8 +1980,10 @@ const VoiceChat = (() => {
     state.polite = net.role === 'guest';
     pc.addEventListener('track', ev => {
       const audio = remoteAudioEl();
+      const rstream = ev.streams[0] || new MediaStream([ev.track]);
+      attachAnalyser(rstream, 'remote');
       if (!audio) return;
-      audio.srcObject = ev.streams[0] || new MediaStream([ev.track]);
+      audio.srcObject = rstream;
       audio.muted = state.oppMuted;
       const p = audio.play();
       if (p && typeof p.catch === 'function') p.catch(() => {});
@@ -1989,6 +2054,7 @@ const VoiceChat = (() => {
           audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
         });
       }
+      attachAnalyser(state.stream, 'local');
       const pc = ensurePeer();
       const track = state.stream.getAudioTracks()[0];
       if (track) {
@@ -2096,6 +2162,7 @@ const VoiceChat = (() => {
   return {
     toggleMic, toggleMuteOpponent, sendSignal, onSignalReceived, destroy,
     flushSignals, setVisible, openReport, closeReport, confirmReport, updateUI,
+    getLevels, isMicOn,
     get micOn() { return state.micOn; },
     get oppMuted() { return state.oppMuted; },
     get visible() { return state.visible; },
@@ -5212,7 +5279,9 @@ function loop(ts) {
       console.error('Erro no loop do jogo (frame ignorado, loop mantido):', err);
     }
   }
-  
+  // Anel de fala (VAD) — throttled a ~7 Hz, custo desprezível.
+  if (nowT - netVoiceSpeakingAt > 0.15) { netVoiceSpeakingAt = nowT; netVoiceSpeakingUI(); }
+
   requestAnimationFrame(loop);
 }
 

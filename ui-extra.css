@@ -1061,3 +1061,10 @@ html[data-reduce-motion="1"] *, html[data-reduce-motion="1"] *::before, html[dat
 .lobby-emotes button { width: 1.9rem; height: 1.9rem; border-radius: 0.6rem; background: rgba(30,41,59,0.9); border: 1px solid rgba(148,163,184,0.3); font-size: 0.95rem; cursor: pointer; }
 .lobby-emotes button:active { transform: scale(0.9); }
 .lobby-hostcfg { margin-top: 0.4rem; }
+
+/* VAD / fala (v103) */
+.lobby-card.speaking { box-shadow: 0 0 0 2px rgba(52,211,153,0.9), inset 0 0 14px rgba(52,211,153,0.2); }
+.lobby-card.speaking .lobby-av { animation: lobbySpeak 0.9s ease-in-out infinite; }
+@keyframes lobbySpeak { 0%,100% { transform: scale(1); } 50% { transform: scale(1.12); } }
+.lobby-mic { margin-top: 0.35rem; }
+#voiceSpeakingTag { position: fixed; right: 0.6rem; top: 30%; z-index: 40; padding: 0.15rem 0.55rem; border-radius: 999px; background: rgba(52,211,153,0.2); border: 1px solid rgba(52,211,153,0.6); color: #6ee7b7; font-size: 0.6rem; font-weight: 800; animation: lobbySpeak 0.9s ease-in-out infinite; }
