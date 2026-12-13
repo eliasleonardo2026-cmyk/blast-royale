@@ -1036,3 +1036,28 @@ html[data-reduce-motion="1"] *, html[data-reduce-motion="1"] *::before, html[dat
 .net-chat-row button { padding: 0.32rem 0.6rem; border-radius: 0.5rem; border: 1px solid rgba(34,211,238,0.5); background: rgba(34,211,238,0.15); color: #67e8f9; font-weight: 800; cursor: pointer; }
 .hud-chat-toggle { position: fixed; right: 0.6rem; top: 46%; z-index: 40; width: 2.1rem; height: 2.1rem; border-radius: 0.8rem; background: rgba(2,6,23,0.85); border: 1px solid rgba(34,211,238,0.45); color: #67e8f9; font-size: 0.95rem; cursor: pointer; }
 .hud-chat-panel { position: fixed; right: 0.6rem; top: 52%; z-index: 45; width: 15rem; max-width: 72vw; padding: 0.5rem; border-radius: 0.8rem; background: rgba(2,6,23,0.82); border: 1px solid rgba(34,211,238,0.35); backdrop-filter: blur(3px); }
+
+/* Lobby de esquadrao (v102) */
+.net-server-members { display: grid; grid-template-columns: repeat(auto-fit, minmax(7.2rem, 1fr)); gap: 0.4rem; margin-top: 0.3rem; }
+.lobby-card { position: relative; display: flex; flex-direction: column; align-items: center; gap: 0.15rem; padding: 0.5rem 0.4rem; border-radius: 0.9rem; background: linear-gradient(180deg, rgba(15,23,42,0.92), rgba(2,6,23,0.92)); border: 1px solid rgba(148,163,184,0.3); }
+.lobby-card.team1 { border-color: rgba(56,189,248,0.55); box-shadow: inset 0 0 12px rgba(56,189,248,0.12); }
+.lobby-card.team2 { border-color: rgba(248,113,113,0.55); box-shadow: inset 0 0 12px rgba(248,113,113,0.12); }
+.lobby-card.empty { opacity: 0.5; border-style: dashed; }
+.lobby-card.is-ready { border-color: rgba(52,211,153,0.78); }
+.lobby-crown { position: absolute; top: -0.5rem; left: -0.25rem; font-size: 1.05rem; filter: drop-shadow(0 1px 3px rgba(0,0,0,0.7)); }
+.lobby-av { font-size: 1.5rem; line-height: 1; }
+.lobby-av.empty { opacity: 0.5; }
+.lobby-name { font-size: 0.66rem; font-weight: 800; color: #e2e8f0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lobby-tags { display: flex; gap: 0.3rem; flex-wrap: wrap; justify-content: center; }
+.lobby-team, .lobby-ping { font-size: 0.55rem; font-weight: 800; padding: 0.05rem 0.3rem; border-radius: 999px; background: rgba(30,41,59,0.9); border: 1px solid rgba(148,163,184,0.3); color: #cbd5e1; }
+.lobby-ping.ok { color: #6ee7b7; border-color: rgba(52,211,153,0.5); }
+.lobby-ping.mid { color: #fcd34d; border-color: rgba(251,191,36,0.5); }
+.lobby-ping.bad { color: #fda4af; border-color: rgba(251,113,133,0.5); }
+.lobby-ready { font-size: 0.55rem; font-weight: 800; text-transform: uppercase; color: #94a3b8; }
+.lobby-card.is-ready .lobby-ready { color: #6ee7b7; }
+.lobby-emote { position: absolute; top: -1.4rem; left: 50%; font-size: 1.4rem; animation: lobbyEmote 2.6s ease forwards; pointer-events: none; z-index: 5; }
+@keyframes lobbyEmote { 0% { opacity: 0; transform: translate(-50%, 8px) scale(0.6); } 15% { opacity: 1; transform: translate(-50%, -4px) scale(1.15); } 70% { opacity: 1; transform: translate(-50%, -6px) scale(1); } 100% { opacity: 0; transform: translate(-50%, -18px) scale(0.9); } }
+.lobby-emotes { display: flex; gap: 0.25rem; margin-top: 0.4rem; flex-wrap: wrap; }
+.lobby-emotes button { width: 1.9rem; height: 1.9rem; border-radius: 0.6rem; background: rgba(30,41,59,0.9); border: 1px solid rgba(148,163,184,0.3); font-size: 0.95rem; cursor: pointer; }
+.lobby-emotes button:active { transform: scale(0.9); }
+.lobby-hostcfg { margin-top: 0.4rem; }

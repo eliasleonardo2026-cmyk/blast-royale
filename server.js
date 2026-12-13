@@ -380,7 +380,7 @@ function peersInfo(room) {
   const members = ROLE_ORDER.slice(0, cap).map(role => {
     const m = room.peers[role];
     const idx = indexByRole(role);
-    return { role, index: idx, team: teamForIndex(idx, cap), name: m ? String(m.name) : '', av: m ? (m.avatar || '🐍') : '', present: !!m, ready: !!(m && m.ready) };
+    return { role, index: idx, team: teamForIndex(idx, cap), name: m ? String(m.name) : '', av: m ? (m.avatar || '🐍') : '', present: !!m, ready: !!(m && m.ready), ping: (m && typeof m.ping === 'number') ? m.ping : 0 };
   });
   const present = members.filter(x => x.present);
   return {
@@ -1614,6 +1614,24 @@ if (WebSocketServer) {
         chat: { from: role, name: peer ? String(peer.name || '').slice(0, 24) : '', text, at: now }
       });
       room.updated = now;
+      return;
+    }
+    // PING por jogador (medido no cliente) para o card do lobby.
+    if (frame.type === 'stat') {
+      const peer = room.peers[role];
+      if (peer) {
+        peer.ping = Math.max(0, Math.min(999, Math.round(Number(frame.ping) || 0)));
+        const pings = {};
+        for (const r in room.peers) if (room.peers[r]) pings[r] = room.peers[r].ping || 0;
+        broadcastSockets(room, { pings });
+      }
+      return;
+    }
+    // EMOTE do lobby: balãozinho animado sobre o card do jogador.
+    if (frame.type === 'emote') {
+      const id = String(frame.id || '').slice(0, 12);
+      if (!id) return;
+      broadcastSockets(room, { emote: { from: role, id } });
       return;
     }
     if (!frame.m || typeof frame.m !== 'object') return;

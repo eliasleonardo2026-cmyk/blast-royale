@@ -641,24 +641,52 @@ function netServerMembersUI() {
     for (let i = 0; i < cap; i++) {
       const m = members.find(x => x.index === i);
       const present = !!(m && m.present);
-      const chip = document.createElement('span');
-      chip.className = 'net-member-chip ' + (present ? ('t' + ((m.team || 1))) : 'empty') + (present && m.ready ? ' is-ready' : '');
-      const charSpan = document.createElement('span');
-      charSpan.className = 'net-member-char';
-      charSpan.textContent = present ? (m.av || '🐍') : '…';
-      chip.appendChild(charSpan);
-      const nameSpan = document.createElement('span');
-      nameSpan.textContent = present
-        ? ((m.name || ('Jogador ' + (i + 1))) + (m.team ? (' · T' + (m.team === 1 ? '1' : '2')) : ''))
-        : 'Aguardando…';
-      chip.appendChild(nameSpan);
+      const card = document.createElement('div');
+      card.className = 'lobby-card' + (present ? (' team' + ((m.team || 1))) : ' empty') + (present && m.ready ? ' is-ready' : '');
+      card.setAttribute('data-slot', String(i));
       if (present) {
-        const tag = document.createElement('span');
-        tag.className = 'net-member-ready';
-        tag.textContent = m.ready ? 'PRONTO' : 'aguardando';
-        chip.appendChild(tag);
+        if (m.role === 'host') {
+          const crown = document.createElement('span');
+          crown.className = 'lobby-crown';
+          crown.textContent = '👑';
+          crown.title = 'Líder da sala';
+          card.appendChild(crown);
+        }
+        const av = document.createElement('div');
+        av.className = 'lobby-av';
+        av.textContent = m.av || '🐍';
+        card.appendChild(av);
+        const nm = document.createElement('div');
+        nm.className = 'lobby-name';
+        nm.textContent = m.name || ('Jogador ' + (i + 1));
+        card.appendChild(nm);
+        const tags = document.createElement('div');
+        tags.className = 'lobby-tags';
+        const tm = document.createElement('span');
+        tm.className = 'lobby-team';
+        tm.textContent = m.team === 2 ? '🔴 T2' : '🔵 T1';
+        tags.appendChild(tm);
+        const pg = document.createElement('span');
+        const pv = Number(m.ping) || 0;
+        pg.className = 'lobby-ping' + (!pv ? '' : pv < 80 ? ' ok' : pv < 160 ? ' mid' : ' bad');
+        pg.textContent = '📶 ' + (pv ? (pv + ' ms') : '—');
+        tags.appendChild(pg);
+        card.appendChild(tags);
+        const rd = document.createElement('div');
+        rd.className = 'lobby-ready';
+        rd.textContent = m.ready ? '✅ PRONTO' : 'aguardando';
+        card.appendChild(rd);
+      } else {
+        const av = document.createElement('div');
+        av.className = 'lobby-av empty';
+        av.textContent = '…';
+        card.appendChild(av);
+        const nm = document.createElement('div');
+        nm.className = 'lobby-name';
+        nm.textContent = 'Aguardando…';
+        card.appendChild(nm);
       }
-      el.appendChild(chip);
+      el.appendChild(card);
     }
   }
   if (meta) {
@@ -672,6 +700,25 @@ function netServerMembersUI() {
       : '';
   }
   netServerLobbyUI();
+}
+
+/* ---------- Emotes do lobby: balãozinho sobre o card ---------- */
+function netServerShowEmote(ev) {
+  if (!ev || !ev.id) return;
+  const members = (netServer.peers && Array.isArray(netServer.peers.members)) ? netServer.peers.members : [];
+  const m = members.find(x => x && x.role === ev.from);
+  const slot = m ? m.index : 0;
+  const card = document.querySelector(`#netServerMembers [data-slot="${slot}"]`);
+  if (!card) return;
+  const b = document.createElement('div');
+  b.className = 'lobby-emote';
+  b.textContent = String(ev.id).slice(0, 8);
+  card.appendChild(b);
+  setTimeout(() => { try { b.remove(); } catch (e) {} }, 2600);
+}
+function netServerSendEmote(id) {
+  if (!netServer.code) return;
+  netServerWsSend({ type: 'emote', id: String(id || '').slice(0, 12) });
 }
 
 /* ---------- Lobby: PRONTO + INICIAR (host) ---------- */
@@ -714,6 +761,35 @@ function netServerLobbyUI() {
   }
   // Dica textual no rodapé da sala.
   if (inRoom && !net.started) netServerHint(netServerLobbyHint(netServerRoomFull()));
+  // Configuração do LÍDER: mapa da arena (com prévia) — só antes de começar.
+  const hostCfg = document.getElementById('lobbyHostCfg');
+  if (hostCfg) hostCfg.classList.toggle('hidden', !inRoom || !isHost || net.started);
+  const mapRow = document.getElementById('lobbyMapRow');
+  if (mapRow && inRoom && isHost && !net.started) {
+    const maps = (typeof MAPS !== 'undefined') ? MAPS.slice(0, 4) : [];
+    const cur = (typeof selectedMap !== 'undefined' && selectedMap) ? selectedMap : match.mapId;
+    if (mapRow.children.length !== maps.length) {
+      mapRow.innerHTML = '';
+      maps.forEach(mp => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'net-mode-btn';
+        b.setAttribute('data-map', mp.id);
+        b.textContent = (mp.emoji || '') + ' ' + mp.name;
+        b.addEventListener('click', () => {
+          if (typeof selectedMap !== 'undefined') selectedMap = mp.id;
+          match.mapId = mp.id;
+          if (typeof match !== 'undefined' && match.theme !== undefined) match.theme = getMap(mp.id);
+          netServerLobbyUI();
+        });
+        mapRow.appendChild(b);
+      });
+    }
+    mapRow.querySelectorAll('.net-mode-btn').forEach(b => b.classList.toggle('active', b.getAttribute('data-map') === cur));
+  }
+  // Emotes: só no lobby.
+  const emotes = document.getElementById('lobbyEmotes');
+  if (emotes) emotes.classList.toggle('hidden', !inRoom || net.started);
 }
 function netServerWsSend(frame) {
   try {
@@ -967,6 +1043,12 @@ function netServerSocketFrame(data) {
       if (net.rttHist.length > 9) net.rttHist.shift();
       const sorted = [...net.rttHist].sort((a, b) => a - b);
       net.ping = Math.round(sorted[Math.floor(sorted.length / 2)]);
+      // Compartilha o ping com a sala (card do lobby) a cada ~5 s.
+      const nowP = performance.now();
+      if (netServer.code && nowP - (netServer.lastStatSent || 0) > 5000) {
+        netServer.lastStatSent = nowP;
+        netServerWsSend({ type: 'stat', ping: net.ping });
+      }
     }
     netUpdateBadge();
     return;
@@ -994,6 +1076,13 @@ function netServerSocketFrame(data) {
   }
 
   if (frame.chat) { netOnChat(frame.chat); }
+  if (frame.pings) {
+    netServer.pings = frame.pings;
+    const ms = (netServer.peers && netServer.peers.members) || [];
+    for (const m of ms) if (m && m.present && frame.pings[m.role] != null) m.ping = frame.pings[m.role];
+    netServerMembersUI();
+  }
+  if (frame.emote) netServerShowEmote(frame.emote);
 
   if (frame.m && typeof frame.m === 'object') {
     // Partida por busca: o hello do convidado pode disparar o início do host

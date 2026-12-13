@@ -7890,6 +7890,16 @@ function bindUI() {
   on('btnHudChatSend', 'click', sendHudChat);
   const hudChatInputEl = document.getElementById('hudChatInput');
   if (hudChatInputEl) hudChatInputEl.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); sendHudChat(); } });
+
+  // Emotes do lobby (balãozinho sobre o card do jogador)
+  document.querySelectorAll('#lobbyEmotes button[data-emote]').forEach(b => {
+    b.addEventListener('click', () => {
+      const id = b.getAttribute('data-emote');
+      if (!id) return;
+      netServerSendEmote(id);
+      netServerShowEmote({ from: netServer.role, id });
+    });
+  });
   document.getElementById('btnPlayAgain').addEventListener('click', () => {
     if (tutorial.finished) {
       tutorial.finished = false;

@@ -4,9 +4,9 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>Blast Royale — Tactical Bomb Arena</title>
-<link rel="stylesheet" href="tailwind.css?v=101" />
-<link rel="stylesheet" href="style.css?v=101" />
-<link rel="stylesheet" href="ui-extra.css?v=101" />
+<link rel="stylesheet" href="tailwind.css?v=102" />
+<link rel="stylesheet" href="style.css?v=102" />
+<link rel="stylesheet" href="ui-extra.css?v=102" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,600;0,700;1,700&family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
@@ -784,6 +784,18 @@
               <button id="btnNetChatSend" type="button" aria-label="Enviar">➤</button>
             </div>
           </div>
+          <div class="lobby-emotes" id="lobbyEmotes" role="group" aria-label="Reações">
+            <button type="button" data-emote="🔥" title="Bora!">🔥</button>
+            <button type="button" data-emote="💣" title="Bomba!">💣</button>
+            <button type="button" data-emote="😎" title="Hoje eu ganho">😎</button>
+            <button type="button" data-emote="👋" title="Oi!">👋</button>
+            <button type="button" data-emote="😂" title="Haha">😂</button>
+            <button type="button" data-emote="🐔" title="Calma aí">🐔</button>
+          </div>
+          <div class="lobby-hostcfg" id="lobbyHostCfg">
+            <span class="net-server-label">Mapa da arena (líder)</span>
+            <div class="net-mode-row" id="lobbyMapRow"></div>
+          </div>
         </div>
       </div>
       <button id="netManualToggle" type="button" class="net-manual-toggle hidden" data-i18n="serverManual">Usar códigos manuais</button>
@@ -1326,10 +1338,10 @@
   </div>
 </div>
 
-<script src="script.js?v=101"></script>
-<script src="script2.js?v=101"></script>
-<script src="firebase-sync.js?v=101"></script>
-<script src="social.js?v=101"></script>
+<script src="script.js?v=102"></script>
+<script src="script2.js?v=102"></script>
+<script src="firebase-sync.js?v=102"></script>
+<script src="social.js?v=102"></script>
 <!-- Filtros SVG para simulação de daltonismo (acessibilidade) -->
 <svg width="0" height="0" style="position:absolute">
   <defs>
