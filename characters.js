@@ -139,7 +139,7 @@ function loadCharacterSprite(id) {
   if (typeof Image === 'undefined') return null;
   const img = new Image();
   img.loading = true;
-  img.src = `assets/characters/${id}.png?v=110`;
+  img.src = `assets/characters/${id}.png?v=111`;
   img.addEventListener('load', () => { img.loading = false; img.loaded = true; });
   img.addEventListener('error', () => { img.loading = false; img.error = true; console.warn('Falha ao carregar sprite:', id); });
   CHAR_SPRITES[id] = img;
@@ -210,12 +210,14 @@ function drawCharSprite(f, charId) {
   // não pixels/s, então NÃO servem de base.
   const moving = !!f._animMoving;
   const seed = ((f.name || 'x').length * 1.7) % 6.283;
-  // Ciclo de caminhada avança com a distância percorrida (pernas alternam)
+  // Ciclo de caminhada avança com a distância percorrida. Passo mais lento
+  // (~2 passos/seg) para não parecer que o personagem "bate o pé".
   const cyc = (f._walkPhase || 0) + seed;
   const swing = moving ? Math.sin(cyc) : 0;
-  const bob = moving ? -Math.abs(swing) * 1.6 : 0;
+  const bob = moving ? -Math.abs(swing) * 1.0 : 0;
+  const sway = moving ? swing * 0.7 : 0;
   const feetY = f.y + 13;
-  const sx = f.x - W / 2;
+  const sx = f.x - W / 2 + sway;
   const sy = feetY - H + bob;
   const flip = Math.cos(f.facingAngle) < 0;
 
@@ -226,9 +228,12 @@ function drawCharSprite(f, charId) {
   const topH = H * (hipSrc / ih);
   const legH = H - topH;
   const halfW = W / 2;
-  // Cada perna levanta alternadamente (nunca afunda no chão)
-  const liftL = -Math.max(0, swing) * (moving ? 3.6 : 0);
-  const liftR = -Math.max(0, -swing) * (moving ? 3.6 : 0);
+  const hipY = sy + topH;
+  // Alternância: cada perna levanta e gira no quadril, opostas entre si.
+  const liftL = moving ? Math.max(0, swing) * 2.2 : 0;
+  const liftR = moving ? Math.max(0, -swing) * 2.2 : 0;
+  const rotL = moving ? swing * 0.16 : 0;
+  const rotR = moving ? -swing * 0.16 : 0;
 
   ctx.save();
   if (f.phantomActive || (f.characterId === 'kuro' && f.phantomTimer > 0)) {
@@ -238,9 +243,18 @@ function drawCharSprite(f, charId) {
   if (flip) { ctx.translate(f.x * 2, 0); ctx.scale(-1, 1); }
   // Tronco/cabeça (parte superior)
   ctx.drawImage(img, 0, 0, iw, hipSrc, sx, sy, W, topH + 1);
-  // Pernas: metade esquerda e direita, animadas separadamente
-  ctx.drawImage(img, 0, hipSrc - 1, iw * 0.5, legSh + 1, sx, sy + topH - 1 + liftL, halfW, legH + 1);
-  ctx.drawImage(img, iw * 0.5, hipSrc - 1, iw * 0.5, legSh + 1, sx + halfW, sy + topH - 1 + liftR, halfW, legH + 1);
+  // Perna esquerda — gira no quadril (pivô no topo da perna)
+  ctx.save();
+  ctx.translate(sx + W * 0.25, hipY);
+  ctx.rotate(rotL);
+  ctx.drawImage(img, 0, hipSrc - 1, iw * 0.5, legSh + 1, -halfW / 2, -1 - liftL, halfW, legH + 1);
+  ctx.restore();
+  // Perna direita
+  ctx.save();
+  ctx.translate(sx + W * 0.75, hipY);
+  ctx.rotate(rotR);
+  ctx.drawImage(img, iw * 0.5, hipSrc - 1, iw * 0.5, legSh + 1, -halfW / 2, -1 - liftR, halfW, legH + 1);
+  ctx.restore();
   ctx.restore();
 
   // Anel/elipse de time no chão
@@ -272,7 +286,7 @@ function drawCharacterBody(f, charData) {
   f._animLX = f.x; f._animLY = f.y;
   f._animDist = dist;
   f._animMoving = dist > 0.06;
-  if (f._animMoving) f._walkPhase = (f._walkPhase || 0) + dist * 0.18;
+  if (f._animMoving) f._walkPhase = ((f._walkPhase || 0) + dist * 0.085) % (Math.PI * 2);
   else if (!f._walkPhase) f._walkPhase = 0;
   // Tenta renderizar o sprite PNG primeiro
   if (drawCharSprite(f, c.id)) return;
@@ -280,7 +294,7 @@ function drawCharacterBody(f, charData) {
   const ang = f.facingAngle;
   const cosA = Math.cos(ang), sinA = Math.sin(ang);
   const moving = !!f._animMoving;
-  const step = moving ? Math.sin((f._walkPhase || 0) * 16 + f.id.length) * 2.8 : 0;
+  const step = moving ? Math.sin((f._walkPhase || 0) + f.id.length) * 2.8 : 0;
   const pulse = 1 + Math.sin(nowT * 12 + f.id.length) * 0.06;
   const alpha = (f.invulnTimer > 0 && Math.floor(nowT * 16) % 2 === 0) ? 0.55 : 1;
 
