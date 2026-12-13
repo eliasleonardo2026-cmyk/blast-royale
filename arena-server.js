@@ -102,6 +102,7 @@ function createArena(init) {
       hp: Number(d.hp != null ? d.hp : d.mhp) || 2,
       maxHp: Number(d.mhp) || 2,
       alive: true,
+      downed: false, reviveTimer: 0, reviveBar: 0,
       kills: 0,
       shield: !!d.sh,
       canKick: !!d.ck,
@@ -257,6 +258,13 @@ function createArena(init) {
     f.hp -= amount;
     if (f.hp > 0) { f.invulnTimer = 2; return; }
     f.hp = 0;
+    f.alive = false;
+    // NOCAUTE em modo time: se o time ainda tem alguém de pé, o jogador cai
+    // por 6 s em vez de morrer. Se não houver aliado vivo, elimina normal.
+    if (st.teamMode) {
+      const allyAlive = st.fighters.some(o => o !== f && o.team === f.team && o.alive && !o.downed);
+      if (allyAlive) { f.downed = true; f.reviveTimer = 6; f.reviveBar = 0; f.hp = 0; f.alive = false; return; }
+    }
     eliminate(f, killer, cause);
   }
 
@@ -563,7 +571,13 @@ function createArena(init) {
       const pg = worldToGrid(probeX, probeY);
       let kicked = false;
       for (const b of st.bombs) {
-        if (b.exploded || b.pass.has(f.id)) continue;
+        if (b.exploded) continue;
+        // Em modo time, aliado pode chutar bomba do aliado (pass do dono cobre)
+        if (st.teamMode && b.ownerId && b.ownerId !== f.id) {
+          const owner = st.fighters.find(x => x.id === b.ownerId);
+          if (owner && owner.team === f.team && owner.team !== 0) { /* passa, liberado para chutar */ }
+          else if (b.pass.has(f.id)) continue;
+        } else if (b.pass.has(f.id)) continue;
         if (b.c !== pg.c || b.r !== pg.r) continue;
         if (Math.abs(moveX) >= Math.abs(moveY)) { b.vx = Math.sign(moveX) * 340; b.vy = 0; }
         else { b.vx = 0; b.vy = Math.sign(moveY) * 340; }
@@ -751,8 +765,10 @@ function createArena(init) {
   function checkEnd() {
     if (st.ended) return;
     if (st.teamMode) {
-      const t1 = st.fighters.filter(f => f.team === 1 && f.alive).length;
-      const t2 = st.fighters.filter(f => f.team === 2 && f.alive).length;
+      // Em modo time, nocauteado NÃO conta como vivo: se só sobrarem
+      // nocauteados, o time perdeu.
+      const t1 = st.fighters.filter(f => f.team === 1 && f.alive && !f.downed).length;
+      const t2 = st.fighters.filter(f => f.team === 2 && f.alive && !f.downed).length;
       if (t1 === 0 && t2 === 0) { st.ended = true; st.winner = 0; }
       else if (t1 === 0) { st.ended = true; st.winner = 2; }
       else if (t2 === 0) { st.ended = true; st.winner = 1; }
@@ -789,7 +805,7 @@ function createArena(init) {
         x: round1(f.x), y: round1(f.y), a: round2(f.facingAngle),
         q: f.inputSeq || 0,
         hp: f.hp, mhp: f.maxHp, sh: f.shield ? 1 : 0, ck: f.canKick ? 1 : 0,
-        ib: f.inBush ? 1 : 0, al: f.alive ? 1 : 0, k: f.kills,
+        ib: f.inBush ? 1 : 0, al: f.alive ? 1 : 0, dn: f.downed ? 1 : 0, rv: round1(f.reviveBar), k: f.kills,
         tt: f.tacticalType,
         ta: [f.tacticalAmmo.SHOCK, f.tacticalAmmo.CRYO, f.tacticalAmmo.C4],
         mb: f.maxBombs, br: f.bombRange, sl: f.speedLevel,
@@ -881,6 +897,16 @@ function createArena(init) {
       f.dashCooldown = Math.max(0, f.dashCooldown - dt);
       f.dashTimer = Math.max(0, f.dashTimer - dt);
       f.portalCooldown = Math.max(0, f.portalCooldown - dt);
+      // NOCAUTE: timer regressivo
+      if (f.downed) {
+        f.reviveTimer -= dt;
+        if (f.reviveTimer <= 0) { eliminate(f, null, 'timeout'); f.downed = false; continue; }
+        // Revive por aliado: 1,5 s encostado
+        const reviver = st.fighters.find(o => o !== f && o.team === f.team && o.alive && !o.downed && Math.hypot(o.x - f.x, o.y - f.y) < TILE * 0.9);
+        if (reviver) { f.reviveBar += dt; if (f.reviveBar >= 1.5) { f.downed = false; f.alive = true; f.hp = Math.round(f.maxHp * 0.4); f.invulnTimer = 1.2; reviver.kills = (reviver.kills || 0); feedEvent(reviver, f, 'revive'); } }
+        else f.reviveBar = Math.max(0, f.reviveBar - dt * 1.6);
+        continue;
+      }
       if (!f.alive) continue;
       // Sem input recente (aba em segundo plano, rede caiu), o lutador para.
       // O cliente SEMPRE manda o direcional (inclusive 0,0) ao soltar, então

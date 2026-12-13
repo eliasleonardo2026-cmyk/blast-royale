@@ -1098,6 +1098,7 @@ function netServerSocketFrame(data) {
     handleHostMigration(frame);
   }
 
+  if (frame.tacping) { netOnTacPing(frame.tacping); }
   if (frame.chat) { netOnChat(frame.chat); }
   if (frame.pings) {
     netServer.pings = frame.pings;
@@ -1117,6 +1118,22 @@ function netServerSocketFrame(data) {
 }
 
 /* ---------- Chat de TEXTO (lobby + partida) ---------- */
+/* ---------- Pings Táticos (2v2/3v3) ---------- */
+let netTacPings = [];
+function netSendTacPing(x, y, kind) {
+  if (!netServer.code || !MODE_CONFIG[match.mode] || !MODE_CONFIG[match.mode].teamMode) return;
+  netServerWsSend({ type: 'tacping', x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, kind: String(kind).slice(0, 16) });
+  netTacPings.push({ x, y, kind, at: performance.now(), me: true });
+  if (netTacPings.length > 30) netTacPings.shift();
+}
+function netOnTacPing(msg) {
+  if (!msg || !msg.x) return;
+  netTacPings.push({ x: msg.x, y: msg.y, kind: msg.kind || 'alert', at: performance.now(), me: false });
+  if (netTacPings.length > 30) netTacPings.shift();
+  spawnParticles(msg.x, msg.y, '#22d3ee', 4, 90, 0.5);
+}
+// Render dos pings no HUD (chamado de dentro de draw no render mais tarde)
+
 function netSendChat(text) {
   const t = String(text || '').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 120);
   if (!t) return false;
@@ -2641,7 +2658,7 @@ function netBuildSnapshot() {
     sr: match.safeRing, st: Math.round(match.stormTimer * 10) / 10,
     sw: match.stormWarning ? 1 : 0,
     ad: activeAirdrop ? { c: activeAirdrop.c, r: activeAirdrop.r, timer: Math.round(activeAirdrop.timer * 10) / 10, landed: !!activeAirdrop.landed } : null,
-    f: fighters.map(f => ({ i: f.id, d: f.device, n: f.name, c: f.color, v: f.visor, tm: f.team, x: Math.round(f.x * 10) / 10, y: Math.round(f.y * 10) / 10, a: Math.round(f.facingAngle * 100) / 100, hp: f.hp, mhp: f.maxHp, sh: f.shield ? 1 : 0, ck: f.canKick ? 1 : 0, ib: f.inBush ? 1 : 0, al: f.alive ? 1 : 0, k: f.kills, tt: f.tacticalType, ta: [f.tacticalAmmo.SHOCK, f.tacticalAmmo.CRYO, f.tacticalAmmo.C4], mb: f.maxBombs, br: f.bombRange, sl: f.speedLevel, dc: Math.round(f.dashCooldown * 100) / 100, dm: f.dashCooldownMax, it: Math.round(f.invulnTimer * 100) / 100, cs: f.cosmeticSkin || '', tr: f.trailId || 'none', xs: f.explosionSkin || 'classic', av: f.avatar || '', rk: f.cosmeticSkin ? rarityTier(cosmeticRarity('skins', f.cosmeticSkin)) : 0 })),
+    f: fighters.map(f => ({ i: f.id, d: f.device, n: f.name, c: f.color, v: f.visor, tm: f.team, x: Math.round(f.x * 10) / 10, y: Math.round(f.y * 10) / 10, a: Math.round(f.facingAngle * 100) / 100, hp: f.hp, mhp: f.maxHp, sh: f.shield ? 1 : 0, ck: f.canKick ? 1 : 0, ib: f.inBush ? 1 : 0, al: f.alive ? 1 : 0, dn: f.downed ? 1 : 0, rv: Math.round((f.reviveBar || 0) * 10) / 10, k: f.kills, tt: f.tacticalType, ta: [f.tacticalAmmo.SHOCK, f.tacticalAmmo.CRYO, f.tacticalAmmo.C4], mb: f.maxBombs, br: f.bombRange, sl: f.speedLevel, dc: Math.round(f.dashCooldown * 100) / 100, dm: f.dashCooldownMax, it: Math.round(f.invulnTimer * 100) / 100, cs: f.cosmeticSkin || '', tr: f.trailId || 'none', xs: f.explosionSkin || 'classic', av: f.avatar || '', rk: f.cosmeticSkin ? rarityTier(cosmeticRarity('skins', f.cosmeticSkin)) : 0 })),
     b: bombs.filter(b => !b.exploded).map(b => ({ i: b.id, t: b.type, x: Math.round(b.x * 10) / 10, y: Math.round(b.y * 10) / 10, c: b.c, r: b.r, s: Math.round(b.seed * 100) / 100, f: Math.round(b.fuse * 100) / 100, sk: b.skinId || 'classic' })),
     x: explosions.map(ex => ({ i: ex.id, t: ex.type, x: Math.round(ex.x * 10) / 10, y: Math.round(ex.y * 10) / 10, cells: ex.cells, rad: ex.radius || 0, col: ex.color, ct: ex.center, rt: ex.tier || 0, tm: Math.round(ex.timer * 100) / 100, mt: ex.maxTimer })),
     p: powerups.map(pu => ({ t: pu.type, x: Math.round(pu.x * 10) / 10, y: Math.round(pu.y * 10) / 10, b: Math.round(pu.bobPhase * 100) / 100 })),
@@ -2766,7 +2783,7 @@ function netApplySnapshot(s) {
         f.netTm = stm - NET_INTERP_MS / 1000;
       }
     }
-    f.hp = d.hp; f.maxHp = d.mhp; f.shield = !!d.sh; f.inBush = !!d.ib; f.alive = !!d.al;
+    f.hp = d.hp; f.maxHp = d.mhp; f.shield = !!d.sh; f.inBush = !!d.ib; f.alive = !!d.al; f.downed = !!d.dn; f.reviveBar = Number(d.rv) || 0;
     f.kills = d.k; f.tacticalType = d.tt;
     const ta = Array.isArray(d.ta) ? d.ta : [];
     f.tacticalAmmo = { SHOCK: Number(ta[0]) || 0, CRYO: Number(ta[1]) || 0, C4: Number(ta[2]) || 0 };

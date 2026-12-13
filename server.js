@@ -1634,6 +1634,17 @@ if (WebSocketServer) {
       broadcastSockets(room, { emote: { from: role, id } });
       return;
     }
+    // PING TÁTICO: para aliados na partida em modo time.
+    if (frame.type === 'tacping') {
+      const x = Number(frame.x) || 0, y = Number(frame.y) || 0;
+      const kind = String(frame.kind || 'alert').slice(0, 16);
+      const mRole = role;
+      for (const r in room.peers) {
+        if (r === mRole || !room.peers[r]) continue;
+        sendToSockets(room, r, { tacping: { x, y, kind, from: mRole } });
+      }
+      return;
+    }
     if (!frame.m || typeof frame.m !== 'object') return;
     if (handleArenaMessage(room, role, frame.m)) return;
     relayMessage(room, role, frame.m);
