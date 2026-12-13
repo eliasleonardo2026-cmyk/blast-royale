@@ -7866,15 +7866,17 @@ function bindUI() {
     });
   });
 
-  // Chat de TEXTO livre (lobby + partida)
+  // Chat de TEXTO livre (lobby + partida) — helper local (o `on` do bindUI é
+  // declarado mais abaixo; usá-lo aqui dava "Cannot access 'on' before init").
+  const onX = (id, ev, fn) => { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); };
   const sendNetChat = () => {
     const i = document.getElementById('netChatInput');
     if (i && netSendChat(i.value)) i.value = '';
   };
-  on('btnNetChatSend', 'click', sendNetChat);
+  onX('btnNetChatSend', 'click', sendNetChat);
   const netChatInputEl = document.getElementById('netChatInput');
   if (netChatInputEl) netChatInputEl.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); sendNetChat(); } });
-  on('btnHudChat', 'click', () => {
+  onX('btnHudChat', 'click', () => {
     const p = document.getElementById('hudChatPanel');
     if (!p) return;
     p.classList.toggle('hidden');
@@ -7887,7 +7889,7 @@ function bindUI() {
     const i = document.getElementById('hudChatInput');
     if (i && netSendChat(i.value)) i.value = '';
   };
-  on('btnHudChatSend', 'click', sendHudChat);
+  onX('btnHudChatSend', 'click', sendHudChat);
   const hudChatInputEl = document.getElementById('hudChatInput');
   if (hudChatInputEl) hudChatInputEl.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); sendHudChat(); } });
 
@@ -7901,7 +7903,7 @@ function bindUI() {
     });
   });
   // Microfone no LOBBY (pede permissão só no toque)
-  on('btnLobbyMic', 'click', () => { SFX.init(); if (window.VoiceChat) window.VoiceChat.toggleMic(); });
+  onX('btnLobbyMic', 'click', () => { SFX.init(); if (window.VoiceChat) window.VoiceChat.toggleMic(); });
   document.getElementById('btnPlayAgain').addEventListener('click', () => {
     if (tutorial.finished) {
       tutorial.finished = false;
