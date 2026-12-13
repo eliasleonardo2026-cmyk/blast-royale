@@ -993,12 +993,52 @@ function netServerSocketFrame(data) {
     handleHostMigration(frame);
   }
 
+  if (frame.chat) { netOnChat(frame.chat); }
+
   if (frame.m && typeof frame.m === 'object') {
     // Partida por busca: o hello do convidado pode disparar o início do host
     // (a sala por código, com lobby, começa só pelo botão INICIAR).
     if (netServer.autoStart && frame.m.t === 'hi' && net.role === 'host' && !net.started && !net.closing && netServerRoomFull()) netStartCountdown();
     if (Number(frame.seq)) netServer.since = Number(frame.seq);
     netHandleMessage(frame.m);
+  }
+}
+
+/* ---------- Chat de TEXTO (lobby + partida) ---------- */
+function netSendChat(text) {
+  const t = String(text || '').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  if (!t) return false;
+  const sent = netServerWsSend({ type: 'chat', text: t });
+  // Se o socket não aceitou (raro), mostra localmente pra não "sumir".
+  if (!sent) netChatAppend({ from: netServer.role || 'me', name: (GameState.state.profile.nick || 'Você'), text: t });
+  return sent;
+}
+function netOnChat(msg) {
+  if (!msg || !msg.text) return;
+  netChatAppend(msg);
+  // Chat in-game fechado → aviso rápido (toast) pra pessoa não perder a mensagem.
+  const panel = document.getElementById('hudChatPanel');
+  const open = panel && !panel.classList.contains('hidden');
+  const fromMe = msg.from === netServer.role;
+  if (!open && !fromMe && window.showChatMsg) window.showChatMsg(msg.text, 'opp');
+}
+function netChatAppend(msg) {
+  const isMe = msg.from === netServer.role || msg.from === 'me';
+  const name = String(msg.name || (isMe ? 'Você' : 'Jogador')).slice(0, 24);
+  for (const id of ['netChatLog', 'hudChatLog']) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    const row = document.createElement('div');
+    row.className = 'chat-line' + (isMe ? ' me' : '');
+    const b = document.createElement('b');
+    b.textContent = name + ': ';
+    b.style.color = isMe ? '#6ee7b7' : '#67e8f9';
+    const span = document.createElement('span');
+    span.textContent = String(msg.text).slice(0, 120);
+    row.appendChild(b); row.appendChild(span);
+    el.appendChild(row);
+    while (el.children.length > 60) el.removeChild(el.firstChild);
+    el.scrollTop = el.scrollHeight;
   }
 }
 
@@ -4463,6 +4503,21 @@ function drawBombs() {
     ctx.fillStyle = glow;
     ctx.beginPath(); ctx.arc(0, 0, 26, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
+    // Anel do TIME (2v2/3v3): na hora dá pra ver de quem é a bomba — azul =
+    // seu time (sem dano em você), vermelho = inimigo. Some fora de modo time.
+    if (MODE_CONFIG[match.mode] && MODE_CONFIG[match.mode].teamMode) {
+      const owner = fighters.find(x => x.id === b.ownerId);
+      const myTeam = (getHuman() || {}).team || 0;
+      if (owner && myTeam) {
+        const ally = owner.team === myTeam;
+        ctx.beginPath(); ctx.arc(b.x, b.y, 19, 0, Math.PI * 2);
+        ctx.strokeStyle = ally ? 'rgba(56,189,248,0.22)' : 'rgba(248,113,113,0.22)';
+        ctx.lineWidth = 7; ctx.stroke();
+        ctx.beginPath(); ctx.arc(b.x, b.y, 19, 0, Math.PI * 2);
+        ctx.strokeStyle = ally ? 'rgba(56,189,248,0.95)' : 'rgba(248,113,113,0.95)';
+        ctx.lineWidth = 2.2; ctx.stroke();
+      }
+    }
     if (isNormal) {
       const bombCosmetic = getBombSkin(b.skinId);
       drawBombSkinBody(b, bombCosmetic, pulse);

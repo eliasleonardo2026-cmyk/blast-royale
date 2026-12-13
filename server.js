@@ -1596,6 +1596,26 @@ if (WebSocketServer) {
       }
       return;
     }
+    // CHAT DE TEXTO: roteia para a sala INTEIRA (inclusive o autor, para ele ver
+    // a mensagem confirmada). Sanitiza (< > removidos), limita a 120 chars e
+    // aplica cooldown de 1 s por jogador contra spam.
+    if (frame.type === 'chat') {
+      const text = String(frame.text || '')
+        .replace(/[<>]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 120);
+      if (!text) return;
+      const now = Date.now();
+      if (now - (meta.lastChat || 0) < 1000) return;
+      meta.lastChat = now;
+      const peer = room.peers[role];
+      broadcastSockets(room, {
+        chat: { from: role, name: peer ? String(peer.name || '').slice(0, 24) : '', text, at: now }
+      });
+      room.updated = now;
+      return;
+    }
     if (!frame.m || typeof frame.m !== 'object') return;
     if (handleArenaMessage(room, role, frame.m)) return;
     relayMessage(room, role, frame.m);

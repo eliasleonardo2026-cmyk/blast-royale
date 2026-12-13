@@ -4,9 +4,9 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>Blast Royale — Tactical Bomb Arena</title>
-<link rel="stylesheet" href="tailwind.css?v=100" />
-<link rel="stylesheet" href="style.css?v=100" />
-<link rel="stylesheet" href="ui-extra.css?v=100" />
+<link rel="stylesheet" href="tailwind.css?v=101" />
+<link rel="stylesheet" href="style.css?v=101" />
+<link rel="stylesheet" href="ui-extra.css?v=101" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,600;0,700;1,700&family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
@@ -101,6 +101,16 @@
 
       <!-- Mensagens recebidas do chat rápido (flutuante) -->
       <div id="hudChatMsgs" class="hidden absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-30 flex flex-col gap-1 pointer-events-none max-w-xs"></div>
+
+      <!-- Chat de TEXTO: botão compacto + painel semitransparente (não pausa) -->
+      <button id="btnHudChat" type="button" class="hud-chat-toggle hidden" aria-label="Chat" title="Chat">💬</button>
+      <div id="hudChatPanel" class="hud-chat-panel hidden">
+        <div id="hudChatLog" class="net-chat-log" aria-live="polite"></div>
+        <div class="net-chat-row">
+          <input id="hudChatInput" type="text" maxlength="120" autocomplete="off" spellcheck="false" placeholder="Mensagem…" aria-label="Mensagem do chat" />
+          <button id="btnHudChatSend" type="button" aria-label="Enviar">➤</button>
+        </div>
+      </div>
 
       <!-- Placar compacto do Duelo 1v1 (MD3/MD5) -->
       <div id="hudDuel" class="hidden items-center gap-1.5 bg-slate-950/90 backdrop-blur-md border border-amber-500/50 px-2 py-1 rounded-xl shadow-lg self-start" aria-live="off">
@@ -767,6 +777,13 @@
             <button id="btnServerLeave" type="button" class="net-server-btn danger" data-i18n="serverLeave">Sair</button>
           </div>
           <p id="netServerHint" class="net-server-hint"></p>
+          <div class="net-chat">
+            <div id="netChatLog" class="net-chat-log" aria-live="polite"></div>
+            <div class="net-chat-row">
+              <input id="netChatInput" type="text" maxlength="120" autocomplete="off" spellcheck="false" placeholder="Mensagem…" aria-label="Mensagem do chat" />
+              <button id="btnNetChatSend" type="button" aria-label="Enviar">➤</button>
+            </div>
+          </div>
         </div>
       </div>
       <button id="netManualToggle" type="button" class="net-manual-toggle hidden" data-i18n="serverManual">Usar códigos manuais</button>
@@ -1309,10 +1326,10 @@
   </div>
 </div>
 
-<script src="script.js?v=100"></script>
-<script src="script2.js?v=100"></script>
-<script src="firebase-sync.js?v=100"></script>
-<script src="social.js?v=100"></script>
+<script src="script.js?v=101"></script>
+<script src="script2.js?v=101"></script>
+<script src="firebase-sync.js?v=101"></script>
+<script src="social.js?v=101"></script>
 <!-- Filtros SVG para simulação de daltonismo (acessibilidade) -->
 <svg width="0" height="0" style="position:absolute">
   <defs>

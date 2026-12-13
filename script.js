@@ -3464,8 +3464,14 @@ function initArena(isDemo = false, modeId = null, mapId = null) {
   // Chat rápido online: mostra o painel só em partidas online.
   const chatPanel = document.getElementById('hudChatQuick');
   const chatMsgs = document.getElementById('hudChatMsgs');
-  if (chatPanel) chatPanel.classList.toggle('hidden', !(isOnlineMode(cfg.id) || match.netRole));
+  const online = !!(isOnlineMode(cfg.id) || match.netRole);
+  if (chatPanel) chatPanel.classList.toggle('hidden', !online);
   if (chatMsgs) chatMsgs.classList.add('hidden');
+  // Chat de texto: botão só em partidas online; painel sempre começa fechado.
+  const chatToggleBtn = document.getElementById('btnHudChat');
+  if (chatToggleBtn) chatToggleBtn.classList.toggle('hidden', !online);
+  const hudChatP = document.getElementById('hudChatPanel');
+  if (hudChatP) hudChatP.classList.add('hidden');
   MUSIC.play(isDemo ? 'menu' : 'battle');
   if (!isDemo) MUSIC.unlock(); // Garante que o áudio da partida toque mesmo sem interação prévia.
   updateRotateGate();
@@ -7859,6 +7865,31 @@ function bindUI() {
       showChatMsg(text, 'me');
     });
   });
+
+  // Chat de TEXTO livre (lobby + partida)
+  const sendNetChat = () => {
+    const i = document.getElementById('netChatInput');
+    if (i && netSendChat(i.value)) i.value = '';
+  };
+  on('btnNetChatSend', 'click', sendNetChat);
+  const netChatInputEl = document.getElementById('netChatInput');
+  if (netChatInputEl) netChatInputEl.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); sendNetChat(); } });
+  on('btnHudChat', 'click', () => {
+    const p = document.getElementById('hudChatPanel');
+    if (!p) return;
+    p.classList.toggle('hidden');
+    if (!p.classList.contains('hidden')) {
+      const i = document.getElementById('hudChatInput');
+      if (i) setTimeout(() => { try { i.focus(); } catch (e) {} }, 30);
+    }
+  });
+  const sendHudChat = () => {
+    const i = document.getElementById('hudChatInput');
+    if (i && netSendChat(i.value)) i.value = '';
+  };
+  on('btnHudChatSend', 'click', sendHudChat);
+  const hudChatInputEl = document.getElementById('hudChatInput');
+  if (hudChatInputEl) hudChatInputEl.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); sendHudChat(); } });
   document.getElementById('btnPlayAgain').addEventListener('click', () => {
     if (tutorial.finished) {
       tutorial.finished = false;
