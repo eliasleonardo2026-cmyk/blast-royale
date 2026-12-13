@@ -139,7 +139,7 @@ function loadCharacterSprite(id) {
   if (typeof Image === 'undefined') return null;
   const img = new Image();
   img.loading = true;
-  img.src = `assets/characters/${id}.png?v=109`;
+  img.src = `assets/characters/${id}.png?v=110`;
   img.addEventListener('load', () => { img.loading = false; img.loaded = true; });
   img.addEventListener('error', () => { img.loading = false; img.error = true; console.warn('Falha ao carregar sprite:', id); });
   CHAR_SPRITES[id] = img;
@@ -206,11 +206,12 @@ function drawCharSprite(f, charId) {
 
   const H = (typeof TILE_SIZE !== 'undefined' ? TILE_SIZE : 32) * 1.5;
   const W = H;
-  const spd = Math.hypot(f.vx || 0, f.vy || 0);
-  const moving = spd > 20;
+  // Movimento real (deslocamento entre frames) — vx/vy são direção (-1..1),
+  // não pixels/s, então NÃO servem de base.
+  const moving = !!f._animMoving;
   const seed = ((f.name || 'x').length * 1.7) % 6.283;
-  // Ciclo de caminhada: pernas alternam e o corpo sobe/desce
-  const cyc = nowT * 15 + seed;
+  // Ciclo de caminhada avança com a distância percorrida (pernas alternam)
+  const cyc = (f._walkPhase || 0) + seed;
   const swing = moving ? Math.sin(cyc) : 0;
   const bob = moving ? -Math.abs(swing) * 1.6 : 0;
   const feetY = f.y + 13;
@@ -264,13 +265,22 @@ function drawCharSprite(f, charId) {
 // Chamado de dentro de drawFighters
 function drawCharacterBody(f, charData) {
   const c = charData || fighterCharacter(f);
+  // --- Detecção de movimento por deslocamento real (1x por frame) ---
+  const px = f._animLX, py = f._animLY;
+  let dist = (px == null || py == null) ? 0 : Math.hypot(f.x - px, f.y - py);
+  if (dist > 40) dist = 0; // teleporte/reposição não conta como passo
+  f._animLX = f.x; f._animLY = f.y;
+  f._animDist = dist;
+  f._animMoving = dist > 0.06;
+  if (f._animMoving) f._walkPhase = (f._walkPhase || 0) + dist * 0.18;
+  else if (!f._walkPhase) f._walkPhase = 0;
   // Tenta renderizar o sprite PNG primeiro
   if (drawCharSprite(f, c.id)) return;
   // Fallback: personagem geométrico estilizado
   const ang = f.facingAngle;
   const cosA = Math.cos(ang), sinA = Math.sin(ang);
-  const moving = Math.hypot(f.vx, f.vy) > 20;
-  const step = moving ? Math.sin(nowT * 16 + f.id.length) * 2.8 : 0;
+  const moving = !!f._animMoving;
+  const step = moving ? Math.sin((f._walkPhase || 0) * 16 + f.id.length) * 2.8 : 0;
   const pulse = 1 + Math.sin(nowT * 12 + f.id.length) * 0.06;
   const alpha = (f.invulnTimer > 0 && Math.floor(nowT * 16) % 2 === 0) ? 0.55 : 1;
 
