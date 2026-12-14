@@ -925,7 +925,7 @@ const MUSIC = new MusicPlayer();
 // Essas dimensões viram variáveis para o mesmo motor atender os dois formatos.
 let GRID_SIZE = 35;
 let GRID_MID = (GRID_SIZE - 1) / 2;
-let MAX_RING = Math.floor((GRID_SIZE - 5) / 2);
+let MAX_RING = Math.ceil(GRID_SIZE / 2);
 const TILE_SIZE = 48;
 const PLAYER_RADIUS = 14.5;
 let WORLD_PX = GRID_SIZE * TILE_SIZE;
@@ -3325,7 +3325,7 @@ const match = {
   stormWarning: false, warningDuration: 4.5, airdropTimer: 20,
   shake: 0, shakeEnabled: true, humanRank: 12, demoRestart: 0, hitFlash: 0, hitStop: 0, lastDeath: null,
   controlsLocked: false, serverCounting: false, localCountdownEndsAt: 0,
-  aliveCount: null, totalPlayers: null,
+  aliveCount: null, totalPlayers: null, totalCollapse: false, timeLimit: 210,
   humanSurvived: null, eventMode: false, eventGoldSpawned: false, suddenDeath: false
 };
 
@@ -3488,7 +3488,7 @@ function onlineSpawnCoords(cap) {
 function applyGridSize(n) {
   GRID_SIZE = n;
   GRID_MID = (n - 1) / 2;
-  MAX_RING = Math.floor((n - 5) / 2);
+  MAX_RING = Math.ceil(n / 2);
   WORLD_PX = n * TILE_SIZE;
   rebuildSpawns();
   markGridDirty();
@@ -3698,6 +3698,8 @@ function initArena(isDemo = false, modeId = null, mapId = null) {
   if (UI.pauseModal) UI.pauseModal.classList.add('hidden');
   match.demoRestart = 0; match.elapsedTime = 0; match.humanSurvived = null;
   match.safeRing = isDemo ? 0 : cfg.startRing;
+  match.totalCollapse = false;
+  match.timeLimit = 210;
   const stormMod = dailyEvent().mods.storm || 1;
   match.stormInterval = cfg.stormInterval * stormMod;
   match.stormTimer = (cfg.stormDelay || cfg.stormInterval) * stormMod;
@@ -5558,7 +5560,46 @@ function decideBotAction(f) {
   }
 }
 
+function botFinalAggression(f) {
+  if (!f || !f.alive || match.demoMode) return;
+  const safeWidth = GRID_SIZE - 2 * match.safeRing;
+  const finalPhase = match.totalCollapse || safeWidth <= 7 || match.elapsedTime >= 150;
+  if (!finalPhase) return;
+  const enemy = nearestEnemy(f, TILE_SIZE * 2.5);
+  if (!enemy) return;
+  const g = worldToGrid(f.x, f.y);
+  const hasBombHere = bombs.some(b => !b.exploded && b.c === g.c && b.r === g.r);
+  if (!hasBombHere && f.activeBombs < f.maxBombs && match.elapsedTime >= (f.ai.finalBombCd || 0)) {
+    if (placeBomb(f, 'NORMAL')) {
+      f.ai.finalBombCd = match.elapsedTime + 0.7 + Math.random() * 0.5;
+      f.ai.bombCd = match.elapsedTime + 0.7;
+      f.ai.pathTimer = 0;
+    }
+  }
+  // Anti-travamento: se não saiu do lugar, escolhe uma célula válida.
+  const moved = Math.hypot(f.x - (f.ai.lastX || f.x), f.y - (f.ai.lastY || f.y));
+  if (moved < 0.5) {
+    const dirs = [[0, -1], [0, 1], [-1, 0], [1, 0]].sort(() => Math.random() - 0.5);
+    for (const [dc, dr] of dirs) {
+      const c = g.c + dc, r = g.r + dr;
+      if (isTileWalkable(c, r, f)) { setBotStep(f, { c, r }, 0.1); break; }
+    }
+  }
+  const d = Math.hypot(enemy.x - f.x, enemy.y - f.y);
+  if (d <= TILE_SIZE * 1.7 && f.tacticalType === 'SHOCK' && (f.tacticalAmmo.SHOCK || 0) > 0 && (f.shield || f.hp > (enemy.hp || 0))) {
+    useTactical(f);
+    f.ai.finalBombCd = match.elapsedTime + 1;
+  }
+  if (d <= TILE_SIZE * 5 && f.dashCooldown <= 0) {
+    f.facingAngle = Math.atan2(enemy.y - f.y, enemy.x - f.x);
+    f.vx = Math.cos(f.facingAngle);
+    f.vy = Math.sin(f.facingAngle);
+    tryDash(f);
+  }
+}
+
 function updateAI(f, dt) {
+  botFinalAggression(f);
   f.ai.timer -= dt; f.ai.pathTimer -= dt;
   const moved = Math.hypot(f.x - f.ai.lastX, f.y - f.ai.lastY);
   f.ai.stuckTimer = moved < 0.35 ? f.ai.stuckTimer + dt : 0;
@@ -5621,6 +5662,16 @@ function updateAI(f, dt) {
    12. STORM, AIRDROPS & MATCH FLOW (COM VITÓRIA POR TIME)
    ======================================================================== */
 function updateStormAndAirdrops(dt) {
+  // Colapso Total: ~02:30 em diante a zona fecha 2 anéis por vez até 0.
+  const safeWidth = GRID_SIZE - 2 * match.safeRing;
+  if (!match.totalCollapse && (match.elapsedTime >= 150 || safeWidth <= 7 || match.safeRing >= MAX_RING - 3)) {
+    match.totalCollapse = true;
+    match.stormInterval = Math.min(match.stormInterval, 4.5);
+    match.warningDuration = Math.min(match.warningDuration, 1.2);
+    match.stormTimer = Math.min(match.stormTimer, 2.5);
+    if (UI.stormBanner) UI.stormBanner.classList.remove('hidden');
+    if (typeof SFX.playWarning === 'function') SFX.playWarning();
+  }
   match.stormTimer -= dt;
 
   // 💀 Morte súbita: quando sobram poucos vivos e a partida já demora,
@@ -5644,7 +5695,11 @@ function updateStormAndAirdrops(dt) {
   if (match.stormTimer <= 0) {
     match.stormWarning = false;
     UI.stormBanner.classList.add('hidden');
-    if (match.safeRing < MAX_RING) { crushRing(match.safeRing); match.safeRing++; }
+    const steps = match.totalCollapse ? 2 : 1;
+    for (let i = 0; i < steps && match.safeRing < MAX_RING; i++) {
+      crushRing(match.safeRing);
+      match.safeRing++;
+    }
     match.stormTimer = match.stormInterval;
   }
 
@@ -5806,6 +5861,20 @@ function checkMatchEnd(dt) {
   if (cfg.duel) { updateDuel(dt); return; }
   if (match.ended) return;
   if (match.netRole === 'guest') return;
+
+  // Teto de 3:30: decide por corações e depois por abates.
+  if (match.elapsedTime >= (match.timeLimit || 210) && !match.ended) {
+    const alive = fighters.filter(f => f.alive && !f.downed);
+    if (alive.length > 1) {
+      alive.sort((a, b) => (b.hp - a.hp) || ((b.kills || 0) - (a.kills || 0)));
+      const best = alive[0];
+      const tied = alive.filter(f => f.hp === best.hp && (f.kills || 0) === (best.kills || 0)).length > 1;
+      const human = getHuman();
+      const win = tied ? false : (cfg.teamMode ? !!(human && best.team === human.team) : !!best.isHuman);
+      endMatch(win, !!cfg.teamMode, { draw: tied });
+      return;
+    }
+  }
   
   // 🆕 Modo de time: vitória quando um time é eliminado
   if (cfg.teamMode) {
@@ -10078,7 +10147,9 @@ function updateSpectateCard() {
   if (killEl) killEl.textContent = String(f.kills || 0);
   if (posEl) {
     const idx = list.findIndex(x => x.id === f.id);
-    posEl.textContent = idx >= 0 ? `${idx + 1}/${list.length} vivos` : `${list.length} vivos`;
+    posEl.textContent = idx >= 0
+      ? (currentLang === 'en' ? `Camera ${idx + 1} of ${list.length}` : `Câmera ${idx + 1} de ${list.length}`)
+      : (currentLang === 'en' ? `${list.length} alive` : `${list.length} vivos`);
   }
 }
 
