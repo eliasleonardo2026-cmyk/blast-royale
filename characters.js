@@ -139,7 +139,7 @@ function loadCharacterSprite(id) {
   if (typeof Image === 'undefined') return null;
   const img = new Image();
   img.loading = true;
-  img.src = `assets/characters/${id}.png?v=113`;
+  img.src = `assets/characters/${id}.png?v=118`;
   img.addEventListener('load', () => { img.loading = false; img.loaded = true; });
   img.addEventListener('error', () => { img.loading = false; img.error = true; console.warn('Falha ao carregar sprite:', id); });
   CHAR_SPRITES[id] = img;
@@ -179,6 +179,103 @@ function setMyCharacterId(id) {
   } catch (e) {}
 }
 
+/* =========================================================================
+   SKINS POR PERSONAGEM — 4 visuais para cada um dos 6 personagens.
+   O sprite base é tingido UMA vez em um canvas offscreen
+   (CharacterSkinRenderer); o loop de render só faz drawImage.
+   ========================================================================= */
+const CHAR_SKIN_VARIANTS = {
+  kuro: [
+    { id: 'default', name: 'Ninja Clássico', desc: 'O traje original do ninja.', rarity: 'starter', price: 0, body: '#e63946', visor: '#a8d8ea', accent: '#1a1a2e', filter: '' },
+    { id: 'shadow', name: 'Sombra Obsidiana', desc: 'Tinta negra e olhos de brasa.', rarity: 'rare', price: 1500, body: '#312e81', visor: '#c7d2fe', accent: '#0f172a', filter: 'brightness(0.62) saturate(0.65) hue-rotate(205deg)' },
+    { id: 'gold', name: 'Shogun Dourado', desc: 'Armadura de shogun banhada a ouro.', rarity: 'epic', price: 3500, body: '#fbbf24', visor: '#fffbeb', accent: '#b45309', filter: 'sepia(0.5) saturate(1.9) hue-rotate(355deg) brightness(1.12)', aura: '#fbbf24' },
+    { id: 'spectral', name: 'Fantasma Carmesim', desc: 'Um espírito vingativo em chamas.', rarity: 'legendary', price: 8000, body: '#fb7185', visor: '#ffe4e6', accent: '#9f1239', filter: 'hue-rotate(320deg) saturate(1.8) brightness(1.18)', aura: '#fb7185' }
+  ],
+  volt: [
+    { id: 'default', name: 'Unidade 01', desc: 'O robô de fábrica.', rarity: 'starter', price: 0, body: '#3b82f6', visor: '#93c5f9', accent: '#1e3a5f', filter: '' },
+    { id: 'nuclear', name: 'Volt Nuclear', desc: 'Reator verde em estado crítico.', rarity: 'rare', price: 1500, body: '#a3e635', visor: '#ecfccb', accent: '#365314', filter: 'hue-rotate(65deg) saturate(1.6) brightness(1.08)', aura: '#a3e635' },
+    { id: 'gold', name: 'Mecha Dourado', desc: 'Chassi de ouro maciço.', rarity: 'epic', price: 3500, body: '#fbbf24', visor: '#fffbeb', accent: '#92400e', filter: 'sepia(0.6) saturate(2) hue-rotate(5deg) brightness(1.1)', aura: '#fbbf24' },
+    { id: 'ice', name: 'Protótipo Glacial', desc: 'Resfriamento criogênico extremo.', rarity: 'legendary', price: 8000, body: '#7dd3fc', visor: '#f0f9ff', accent: '#0369a1', filter: 'hue-rotate(165deg) saturate(1.35) brightness(1.16)', aura: '#7dd3fc' }
+  ],
+  rex: [
+    { id: 'default', name: 'Capitão Clássico', desc: 'O pirata demolidor de sempre.', rarity: 'starter', price: 0, body: '#f97316', visor: '#fbbf24', accent: '#7c2d12', filter: '' },
+    { id: 'corsair', name: 'Barba Negra', desc: 'Terror dos sete mares.', rarity: 'rare', price: 1500, body: '#dc2626', visor: '#fecaca', accent: '#450a0a', filter: 'brightness(0.72) saturate(1.35) hue-rotate(345deg)' },
+    { id: 'ghost', name: 'Pirata Fantasma', desc: 'Navega em névoa espectral.', rarity: 'epic', price: 3500, body: '#67e8f9', visor: '#ecfeff', accent: '#164e63', filter: 'hue-rotate(160deg) saturate(0.7) brightness(1.22)', aura: '#67e8f9' },
+    { id: 'admiral', name: 'Almirante Real', desc: 'Comanda a frota com punho de ouro.', rarity: 'legendary', price: 8000, body: '#fbbf24', visor: '#fffbeb', accent: '#1e3a8a', filter: 'sepia(0.55) saturate(1.7) hue-rotate(10deg) brightness(1.14)', aura: '#fbbf24' }
+  ],
+  clara: [
+    { id: 'default', name: 'Resgate Rosa', desc: 'A médica de campo da arena.', rarity: 'starter', price: 0, body: '#f472b6', visor: '#fdf2f8', accent: '#9d174d', filter: '' },
+    { id: 'angel', name: 'Anjo Dourado', desc: 'Asas de luz e bisturi sagrado.', rarity: 'rare', price: 1500, body: '#fbbf24', visor: '#fffbeb', accent: '#b45309', filter: 'sepia(0.5) saturate(1.8) hue-rotate(350deg) brightness(1.16)', aura: '#fde68a' },
+    { id: 'ruby', name: 'Valquíria Rubi', desc: 'Guerreira de armadura vermelha.', rarity: 'epic', price: 3500, body: '#f43f5e', visor: '#ffe4e6', accent: '#881337', filter: 'saturate(1.9) hue-rotate(340deg) brightness(0.95)', aura: '#f43f5e' },
+    { id: 'star', name: 'Estrela Cósmica', desc: 'Poeira de estrelas na armadura.', rarity: 'legendary', price: 8000, body: '#a78bfa', visor: '#f5f3ff', accent: '#4c1d95', filter: 'hue-rotate(250deg) saturate(1.5) brightness(1.18)', aura: '#a78bfa' }
+  ],
+  flashy: [
+    { id: 'default', name: 'Corredor Verde', desc: 'Velocidade em estado puro.', rarity: 'starter', price: 0, body: '#34d399', visor: '#d1fae5', accent: '#047857', filter: '' },
+    { id: 'bolt', name: 'Relâmpago Dourado', desc: 'Deixa um rastro de ouro pelo chão.', rarity: 'rare', price: 1500, body: '#facc15', visor: '#fefce8', accent: '#a16207', filter: 'sepia(0.45) saturate(1.9) hue-rotate(5deg) brightness(1.12)', aura: '#facc15' },
+    { id: 'turbo', name: 'Turbo Azul', desc: 'Turbina azul sempre no limite.', rarity: 'epic', price: 3500, body: '#3b82f6', visor: '#dbeafe', accent: '#1e3a8a', filter: 'hue-rotate(150deg) saturate(1.5) brightness(1.12)', aura: '#60a5fa' },
+    { id: 'crimson', name: 'Fúria Escarlate', desc: 'Vermelho de tanto acelerar.', rarity: 'legendary', price: 8000, body: '#ef4444', visor: '#fee2e2', accent: '#7f1d1d', filter: 'hue-rotate(330deg) saturate(1.8) brightness(1.05)', aura: '#ef4444' }
+  ],
+  brutus: [
+    { id: 'default', name: 'Traje Orbital', desc: 'O brutamontes astronauta.', rarity: 'starter', price: 0, body: '#94a3b8', visor: '#e2e8f0', accent: '#334155', filter: '' },
+    { id: 'gold', name: 'Cosmonauta Dourado', desc: 'Traje espacial de ouro reluzente.', rarity: 'rare', price: 1500, body: '#fbbf24', visor: '#fffbeb', accent: '#92400e', filter: 'sepia(0.55) saturate(1.9) hue-rotate(5deg) brightness(1.15)', aura: '#fbbf24' },
+    { id: 'titan', name: 'Titã de Titânio', desc: 'Blindagem que ri de explosões.', rarity: 'epic', price: 3500, body: '#64748b', visor: '#f1f5f9', accent: '#0f172a', filter: 'saturate(0.6) brightness(1.1) contrast(1.25)', aura: '#94a3b8' },
+    { id: 'arctic', name: 'Explorador Ártico', desc: 'Sobreviveu ao inverno orbital.', rarity: 'legendary', price: 8000, body: '#7dd3fc', visor: '#f0f9ff', accent: '#075985', filter: 'hue-rotate(170deg) saturate(1.25) brightness(1.2)', aura: '#bae6fd' }
+  ]
+};
+
+const CHARACTER_SKIN_CATALOG = [];
+Object.keys(CHAR_SKIN_VARIANTS).forEach(charId => {
+  const chr = CHARACTER_MAP[charId];
+  CHAR_SKIN_VARIANTS[charId].forEach(v => {
+    CHARACTER_SKIN_CATALOG.push({
+      id: charId + '_' + v.id,
+      characterId: charId,
+      variant: v.id,
+      name: chr.name + ' — ' + v.name,
+      shortName: v.name,
+      body: v.body, visor: v.visor, accent: v.accent,
+      filter: v.filter || '', aura: v.aura || '',
+      rarity: v.rarity, price: v.price, emoji: chr.emoji, style: charId,
+      desc: { pt: v.desc, en: v.desc }
+    });
+  });
+});
+
+/* Renderer com cache: gera a variação tingida uma única vez por skin. */
+const CharacterSkinRenderer = (() => {
+  const cache = new Map();
+  function defFor(charId, skinId) {
+    const list = CHAR_SKIN_VARIANTS[charId] || [];
+    const variant = String(skinId || '').replace(charId + '_', '') || 'default';
+    return list.find(v => v.id === variant) || list[0] || null;
+  }
+  function build(charId, skinId) {
+    const base = CHAR_SPRITES[charId];
+    if (!base || !base.loaded) return null;
+    const def = defFor(charId, skinId);
+    if (!def) return null;
+    const key = charId + '_' + def.id;
+    if (cache.has(key)) return cache.get(key);
+    // Sem filtro: usa o sprite original (zero cópia).
+    if (!def.filter) { cache.set(key, base); return base; }
+    const w = base.naturalWidth || base.width || 256;
+    const h = base.naturalHeight || base.height || 256;
+    const off = document.createElement('canvas');
+    off.width = w; off.height = h;
+    const g = off.getContext('2d');
+    g.filter = def.filter;
+    g.drawImage(base, 0, 0, w, h);
+    g.filter = 'none';
+    cache.set(key, off);
+    return off;
+  }
+  return {
+    def: defFor,
+    get: build,
+    invalidate() { cache.clear(); }
+  };
+})();
+
 // Retorna dados do personagem de um fighter baseado no nome/nick salvo
 function fighterCharacter(f) {
   if (!f) return CHARACTERS[0];
@@ -201,8 +298,11 @@ function fighterCharacter(f) {
 let _spriteSizesInited = false;
 function drawCharSprite(f, charId) {
   if (!_spriteSizesInited) { _spriteSizesInited = true; initSpriteSizes(); }
-  const img = CHAR_SPRITES[charId];
-  if (!img || !img.loaded) return false;
+  const baseImg = CHAR_SPRITES[charId];
+  if (!baseImg || !baseImg.loaded) return false;
+  const skinId = f.cosmeticSkin || (charId + '_default');
+  const skinDef = (typeof CharacterSkinRenderer !== 'undefined') ? CharacterSkinRenderer.def(charId, skinId) : null;
+  const img = (typeof CharacterSkinRenderer !== 'undefined' ? CharacterSkinRenderer.get(charId, skinId) : baseImg) || baseImg;
 
   // Personagem ocupa ~0.95 do tile (antes 1.5). A hitbox física continua
   // independente (raio ~0.34 * tile) em script2/script.
@@ -223,8 +323,8 @@ function drawCharSprite(f, charId) {
   const sy = feetY - H + bob;
   const flip = Math.cos(f.facingAngle) < 0;
 
-  const iw = img.naturalWidth || 256;
-  const ih = img.naturalHeight || 256;
+  const iw = img.naturalWidth || img.width || 256;
+  const ih = img.naturalHeight || img.height || 256;
   const hipSrc = Math.round(ih * 0.60);
   const legSh = ih - hipSrc;
   const topH = H * (hipSrc / ih);
@@ -242,6 +342,14 @@ function drawCharSprite(f, charId) {
     ctx.globalAlpha = 0.5 + Math.sin(nowT * 18) * 0.18;
   }
   if (f.invulnTimer > 0 && Math.floor(nowT * 16) % 2 === 0) ctx.globalAlpha *= 0.5;
+  // Aura das skins épicas/douradas (atrás do sprite, sem custo por frame).
+  if (skinDef && skinDef.aura) {
+    ctx.save();
+    ctx.globalAlpha = 0.22 + Math.sin(nowT * 3.2 + seed) * 0.08;
+    ctx.fillStyle = skinDef.aura;
+    ctx.beginPath(); ctx.ellipse(f.x, f.y - H * 0.32, W * 0.62, H * 0.72, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
   if (flip) { ctx.translate(f.x * 2, 0); ctx.scale(-1, 1); }
   // Tronco/cabeça (parte superior)
   ctx.drawImage(img, 0, 0, iw, hipSrc, sx, sy, W, topH + 1);

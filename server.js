@@ -1639,8 +1639,10 @@ if (WebSocketServer) {
       const x = Number(frame.x) || 0, y = Number(frame.y) || 0;
       const kind = String(frame.kind || 'alert').slice(0, 16);
       const mRole = role;
+      const myTeam = teamForIndex(indexByRole(mRole), room.capacity || 2);
       for (const r in room.peers) {
         if (r === mRole || !room.peers[r]) continue;
+        if (teamForIndex(indexByRole(r), room.capacity || 2) !== myTeam) continue;
         sendToSockets(room, r, { tacping: { x, y, kind, from: mRole } });
       }
       return;

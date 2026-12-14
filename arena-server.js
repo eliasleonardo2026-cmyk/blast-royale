@@ -14,8 +14,10 @@ const TILE = 48;
 const PLAYER_RADIUS = 14.5;
 const CELL = { FLOOR: 0, CRUSHED: 1, PILLAR: 2, CRATE: 3, BUSH: 4, AIRDROP_CRATE: 5 };
 const DIRS = [[0, -1], [0, 1], [-1, 0], [1, 0]];
-const TACTICAL_ORDER = ['SHOCK', 'CRYO', 'C4'];
-const POWERUP_KEYS = ['BOMB', 'RANGE', 'SPEED', 'KICK', 'SHIELD', 'SHOCK', 'CRYO', 'C4', 'GOLD'];
+const TACTICAL_ORDER = ['SHOCK', 'CRYO', 'C4', 'SMOKE'];
+const POWERUP_KEYS = ['BOMB', 'RANGE', 'SPEED', 'KICK', 'SHIELD', 'SHOCK', 'CRYO', 'C4', 'SMOKE', 'DOUBLE', 'GOLD'];
+const SMOKE_RADIUS = 1.85 * TILE;
+const SMOKE_DURATION = 5;
 
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 
@@ -63,6 +65,7 @@ function createArena(init) {
     bombs: [],
     explosions: [],
     powerups: [],
+    smokeZones: [],
     cryoTiles: new Map(),
     safeRing: clamp(Number(init.sr) || 0, 0, maxRing),
     stormInterval: Number(init.si) || 21,
@@ -115,9 +118,11 @@ function createArena(init) {
       tacticalAmmo: {
         SHOCK: clamp(Number(ammo[0]) || 0, 0, 9),
         CRYO: clamp(Number(ammo[1]) || 0, 0, 9),
-        C4: clamp(Number(ammo[2]) || 0, 0, 9)
+        C4: clamp(Number(ammo[2]) || 0, 0, 9),
+        SMOKE: clamp(Number(ammo[3]) || 0, 0, 3)
       },
       invulnTimer: 0,
+      invulnerableUntil: 0,
       facingAngle: 0,
       slideX: 0, slideY: 0,
       kbX: 0, kbY: 0,
@@ -136,12 +141,18 @@ function createArena(init) {
       characterId: String(d.cid || (d.i ? d.i.slice(0,2).replace(/[^a-z]/g,'') : 'kuro')).slice(0, 12),
       // Poderes específicos
       phantomTimer: 0,          // Kuro — Passo Fantasma (ativa atravessar bombas)
-      voltShieldUp: true,       // Volt — Blindagem (absorve 1 dano)
+      voltShieldUp: String(d.cid || '') === 'volt', // Volt — Blindagem (só o Volt)
       rexBombCounter: 0,        // Rex — Bomba Pesada (a cada 3)
       flashyDashTimer: 0,       // Flashy — Arrancada (dash ativo)
       brutusKick: 0,            // Brutus — Chute Canhão (multiplicador)
+      powerCooldown: 0,         // recarga do poder ativo (Kuro 15 s / Flashy 12 s)
+      powerCooldownMax: 0,
+      doubleBombs: 0,           // cargas de Bomba Dupla
+      shieldPoof: 0,
       reviveFrom: null          // Clara — revive de quem
     };
+    if (f.characterId === 'brutus') f.canKick = true;
+    if (f.characterId === 'volt') f.voltShieldUp = true;
     st.fighters.push(f);
   });
 
@@ -264,9 +275,19 @@ function createArena(init) {
 
   function damageFighter(f, amount, killer, cause) {
     if (!f.alive || f.invulnTimer > 0 || amount <= 0) return;
+    if (f.invulnerableUntil && st.elapsed < f.invulnerableUntil) return;
     if (killer && killer !== f && f.team !== 0 && killer.team === f.team) return;
-    // Volt — Blindagem: absorve 1 dano completo
-    if (f.voltShieldUp && amount > 0 && killer && killer !== f) { f.voltShieldUp = false; f.voltShieldPoof = 0.5; return; }
+    // Escudo (item) e Blindagem do Volt: absorvem 100% do dano, quebram com
+    // efeito e concedem 1,5 s de invulnerabilidade para os frames seguintes da
+    // MESMA explosão não atravessarem o escudo já quebrado.
+    if ((f.shield || f.voltShieldUp) && amount > 0 && killer !== f && cause !== 'storm' && cause !== 'lava' && cause !== 'airdrop') {
+      if (f.voltShieldUp) { f.voltShieldUp = false; f.voltShieldPoof = 0.5; }
+      if (f.shield) f.shield = false;
+      f.shieldPoof = 0.5;
+      f.invulnTimer = Math.max(f.invulnTimer, 1.5);
+      f.invulnerableUntil = st.elapsed + 1.5;
+      return;
+    }
     f.hp -= amount;
     if (f.hp > 0) { f.invulnTimer = 2; return; }
     f.hp = 0;
@@ -294,7 +315,7 @@ function createArena(init) {
     st.gridRev++;
     const wx = (c + 0.5) * TILE, wy = (r + 0.5) * TILE;
     if (isAirdrop) {
-      const pool = ['SHIELD', 'RANGE', 'BOMB', 'KICK', 'SHOCK', 'CRYO', 'C4'];
+      const pool = ['SHIELD', 'RANGE', 'BOMB', 'KICK', 'SHOCK', 'CRYO', 'C4', 'SMOKE', 'DOUBLE'];
       for (let i = 0; i < 3; i++) {
         const type = pool[(i + Math.floor(Math.random() * pool.length)) % pool.length];
         const ang = (i / 3) * Math.PI * 2;
@@ -310,8 +331,10 @@ function createArena(init) {
       else if (roll < 0.58) type = 'SPEED';
       else if (roll < 0.68) type = 'KICK';
       else if (roll < 0.78) type = 'SHIELD';
-      else if (roll < 0.86) type = 'SHOCK';
-      else if (roll < 0.93) type = 'CRYO';
+      else if (roll < 0.84) type = 'SHOCK';
+      else if (roll < 0.89) type = 'CRYO';
+      else if (roll < 0.94) type = 'SMOKE';
+      else if (roll < 0.97) type = 'DOUBLE';
       else type = 'C4';
       st.powerups.push({ type, x: wx, y: wy, bobPhase: Math.random() * 6 });
     }
@@ -354,6 +377,7 @@ function createArena(init) {
       });
       for (const f of st.fighters) {
         if (!f.alive) continue;
+        if (owner && f !== owner && f.team !== 0 && f.team === owner.team) continue;
         const dx = f.x - bomb.x, dy = f.y - bomb.y;
         const d = Math.hypot(dx, dy);
         if (d > radiusPx || d < 0.001) continue;
@@ -372,6 +396,21 @@ function createArena(init) {
         b.vy += (dy / d) * push;
         b.pass.clear();
       }
+      return;
+    }
+
+    if (bomb.type === 'SMOKE') {
+      st.smokeZones.push({
+        id: ++st.explosionSeq, x: bomb.x, y: bomb.y,
+        radius: SMOKE_RADIUS, until: st.elapsed + SMOKE_DURATION,
+        ownerId: bomb.ownerId || '', teamId: bomb.teamId || 0
+      });
+      if (st.smokeZones.length > 24) st.smokeZones.shift();
+      st.explosions.push({
+        id: ++st.explosionSeq, type: 'smoke', x: bomb.x, y: bomb.y,
+        radius: SMOKE_RADIUS, cells: [], color: '#cbd5e1', center: '#f8fafc',
+        timer: 0.5, maxTimer: 0.5
+      });
       return;
     }
 
@@ -403,6 +442,11 @@ function createArena(init) {
       center: '#fef3c7', timer: 0.45, maxTimer: 0.45
     });
     damageInCells(cells, owner, bomb.type === 'C4' ? 2 : 1);
+    // Explosões queimam moitas.
+    for (const cell of cells) {
+      if (!inBounds(cell.c, cell.r)) continue;
+      if (st.grid[cell.r][cell.c] === CELL.BUSH) { st.grid[cell.r][cell.c] = CELL.FLOOR; st.gridRev++; }
+    }
     for (const o of st.bombs) {
       if (o === bomb || o.exploded) continue;
       if (cells.some(cell => cell.c === o.c && cell.r === o.r)) {
@@ -412,14 +456,14 @@ function createArena(init) {
     }
   }
 
-  function placeBomb(f, type) {
+  function placeBomb(f, type, at, freeSlot) {
     if (!f.alive || st.bombs.length > 70) return null;
-    const g = worldToGrid(f.x, f.y);
+    const g = at || worldToGrid(f.x, f.y);
     if (!inBounds(g.c, g.r)) return null;
     const tile = st.grid[g.r][g.c];
     if (tile !== CELL.FLOOR && tile !== CELL.BUSH) return null;
     if (st.bombs.some(b => !b.exploded && b.c === g.c && b.r === g.r)) return null;
-    if (type === 'NORMAL' && f.activeBombs >= f.maxBombs) return null;
+    if (type === 'NORMAL' && !freeSlot && f.activeBombs >= f.maxBombs) return null;
     // Rex — Bomba Pesada: a cada 3 plantações a bomba fica reforçada
     let heavy = false;
     if (type === 'NORMAL' && f.characterId === 'rex') {
@@ -430,8 +474,8 @@ function createArena(init) {
     const bomb = {
       id: 'B_' + (++st.bombSeq), type,
       x: (g.c + 0.5) * TILE, y: (g.r + 0.5) * TILE,
-      c: g.c, r: g.r, ownerId: f.id, range: f.bombRange,
-      fuse: type === 'SHOCK' ? 1.35 : type === 'CRYO' ? 1.15 : type === 'C4' ? 30 : 2.35,
+      c: g.c, r: g.r, ownerId: f.id, teamId: f.team, range: f.bombRange,
+      fuse: type === 'SHOCK' ? 1.35 : type === 'SMOKE' ? 0.85 : type === 'CRYO' ? 1.15 : type === 'C4' ? 30 : 2.35,
       vx: 0, vy: 0, exploded: false, seed: Math.random() * 10,
       pass: new Set(), blastId: f.explosionSkin || 'classic',
       skinId: f.bombSkinId || 'classic',
@@ -441,6 +485,20 @@ function createArena(init) {
     updateBombPass(bomb);
     if (type === 'NORMAL') f.activeBombs++;
     return bomb;
+  }
+
+  function placeBombPair(f) {
+    const first = placeBomb(f, 'NORMAL');
+    if (!first) return;
+    if ((f.doubleBombs || 0) <= 0) return;
+    const ang = f.facingAngle || 0;
+    const cosA = Math.cos(ang), sinA = Math.sin(ang);
+    const dc = Math.abs(cosA) >= Math.abs(sinA) ? Math.sign(cosA) : 0;
+    const dr = dc === 0 ? Math.sign(sinA) : 0;
+    const g = worldToGrid(f.x, f.y);
+    const at = { c: g.c + dc, r: g.r + dr };
+    const second = placeBomb(f, 'NORMAL', at, true);
+    if (second) f.doubleBombs--;
   }
 
   function useTactical(f) {
@@ -487,6 +545,12 @@ function createArena(init) {
     else if (type === 'SHIELD') f.shield = true;
     else if (type === 'SHOCK' || type === 'CRYO' || type === 'C4') {
       f.tacticalAmmo[type] = Math.min(9, (f.tacticalAmmo[type] || 0) + 2);
+    }
+    else if (type === 'SMOKE') {
+      f.tacticalAmmo.SMOKE = Math.min(3, (f.tacticalAmmo.SMOKE || 0) + 1);
+    }
+    else if (type === 'DOUBLE') {
+      f.doubleBombs = Math.min(3, (f.doubleBombs || 0) + 1);
     }
   }
 
@@ -650,13 +714,32 @@ function createArena(init) {
     }
   }
 
+  function useCharacterPower(f) {
+    if (!f.alive || f.powerCooldown > 0) return;
+    if (f.characterId === 'kuro') {
+      if (f.phantomTimer > 0) return;
+      f.phantomTimer = 2.5;
+      f.powerCooldownMax = 15;
+      f.powerCooldown = 15;
+    } else if (f.characterId === 'flashy') {
+      if (f.flashyDashTimer > 0) return;
+      f.flashyDashTimer = 0.35;
+      const spd = 380;
+      f.kbX += Math.cos(f.facingAngle) * spd;
+      f.kbY += Math.sin(f.facingAngle) * spd;
+      f.powerCooldownMax = 12;
+      f.powerCooldown = 12;
+    }
+  }
+
   function processActions(f) {
     while (f.actions.length) {
       const action = f.actions.shift();
-      if (action === 'bomb') placeBomb(f, 'NORMAL');
+      if (action === 'bomb') placeBombPair(f);
       else if (action === 'tactical') useTactical(f);
       else if (action === 'cycle') cycleTactical(f);
       else if (action === 'dash') tryDash(f);
+      else if (action === 'power') useCharacterPower(f);
       else if (action === 'phantom') { if (f.characterId === 'kuro' && f.phantomTimer <= 0) f.phantomTimer = 2.5; }
       else if (action === 'flashyDash') { if (f.characterId === 'flashy' && f.flashyDashTimer <= 0) { f.flashyDashTimer = 0.35; const spd = 380; f.kbX += Math.cos(f.facingAngle) * spd; f.kbY += Math.sin(f.facingAngle) * spd; } }
     }
@@ -734,7 +817,7 @@ function createArena(init) {
     }
     if (st.safeRing > 0) {
       st.stormTick += dt;
-      if (st.stormTick >= 1.25) {
+      if (st.stormTick >= 0.8) {
         st.stormTick = 0;
         const lo = st.safeRing, hi = st.size - 1 - st.safeRing;
         for (const f of st.fighters) {
@@ -758,6 +841,13 @@ function createArena(init) {
         const ad = st.activeAirdrop;
         ad.landed = true;
         ad.landedTimer = 1.5;  // o cliente vê "pousou" por 1,5 s
+        // Airdrop esmagador: quem estiver embaixo no instante do pouso morre.
+        const cx = (ad.c + 0.5) * TILE, cy = (ad.r + 0.5) * TILE;
+        for (const f of st.fighters) {
+          if (!f.alive) continue;
+          if (Math.hypot(f.x - cx, f.y - cy) > 0.85 * TILE) continue;
+          eliminate(f, null, 'airdrop');
+        }
         if (inBounds(ad.c, ad.r) && (st.grid[ad.r][ad.c] === CELL.FLOOR || st.grid[ad.r][ad.c] === CELL.BUSH)) {
           st.grid[ad.r][ad.c] = CELL.AIRDROP_CRATE;
           st.gridRev++;
@@ -833,11 +923,13 @@ function createArena(init) {
         hp: f.hp, mhp: f.maxHp, sh: f.shield ? 1 : 0, ck: f.canKick ? 1 : 0,
         ib: f.inBush ? 1 : 0, al: f.alive ? 1 : 0, dn: f.downed ? 1 : 0, rv: round1(f.reviveBar), k: f.kills,
         tt: f.tacticalType,
-        ta: [f.tacticalAmmo.SHOCK, f.tacticalAmmo.CRYO, f.tacticalAmmo.C4],
+        ta: [f.tacticalAmmo.SHOCK, f.tacticalAmmo.CRYO, f.tacticalAmmo.C4, f.tacticalAmmo.SMOKE],
         mb: f.maxBombs, br: f.bombRange, sl: f.speedLevel,
         dc: round2(f.dashCooldown), dm: f.dashCooldownMax, it: round2(f.invulnTimer),
         cs: f.cosmeticSkin || '', tr: f.trailId || 'none', xs: f.explosionSkin || 'classic',
         cid: f.characterId || 'kuro', sv: f.voltShieldUp ? 1 : 0, rt: f.phantomTimer > 0 ? 1 : 0,
+        pc: round2(f.powerCooldown), pm: f.powerCooldownMax, rc: f.rexBombCounter || 0,
+        db: f.doubleBombs || 0,
         av: f.avatar || '', rk: 0
       })),
       b: st.bombs.filter(b => !b.exploded).map(b => ({
@@ -851,6 +943,10 @@ function createArena(init) {
         rt: 0, tm: round2(ex.timer), mt: ex.maxTimer
       })),
       p: st.powerups.map(pu => ({ t: pu.type, x: round1(pu.x), y: round1(pu.y), b: round2(pu.bobPhase) })),
+      sm: st.smokeZones.map(z => ({
+        i: z.id, x: round1(z.x), y: round1(z.y), r: z.radius,
+        l: round2(Math.max(0, z.until - st.elapsed)), o: z.ownerId, tm: z.teamId
+      })),
       cy: Array.from(st.cryoTiles.entries()).map(([k, v]) => [k, round1(v)])
     };
     if (st.gridRev !== st.lastGridSent) {
@@ -890,6 +986,7 @@ function createArena(init) {
     if (pkt.d) f.actions.push('dash');
     if (pkt.q) f.actions.push('tactical');
     if (pkt.c) f.actions.push('cycle');
+    if (pkt.p) f.actions.push('power');
     if (f.actions.length > 12) f.actions.splice(0, f.actions.length - 12);
   }
 
@@ -914,6 +1011,8 @@ function createArena(init) {
       if (f.phantomTimer > 0) f.phantomTimer = Math.max(0, f.phantomTimer - dt);
       if (f.flashyDashTimer > 0) f.flashyDashTimer = Math.max(0, f.flashyDashTimer - dt);
       if (f.voltShieldPoof > 0) f.voltShieldPoof = Math.max(0, f.voltShieldPoof - dt);
+      if (f.shieldPoof > 0) f.shieldPoof = Math.max(0, f.shieldPoof - dt);
+      if (f.invulnerableUntil > 0 && st.elapsed >= f.invulnerableUntil) f.invulnerableUntil = 0;
     }
 
     for (const [key, val] of st.cryoTiles.entries()) {
@@ -928,6 +1027,7 @@ function createArena(init) {
 
     for (const f of st.fighters) {
       f.invulnTimer = Math.max(0, f.invulnTimer - dt);
+      f.powerCooldown = Math.max(0, f.powerCooldown - dt);
       f.dashCooldown = Math.max(0, f.dashCooldown - dt);
       f.dashTimer = Math.max(0, f.dashTimer - dt);
       f.portalCooldown = Math.max(0, f.portalCooldown - dt);
@@ -935,9 +1035,20 @@ function createArena(init) {
       if (f.downed) {
         f.reviveTimer -= dt;
         if (f.reviveTimer <= 0) { eliminate(f, null, 'timeout'); f.downed = false; continue; }
-        // Revive por aliado: 1,5 s encostado
+        // Revive por aliado: 1,5 s encostado (0,75 s com a Clara), 40% da vida
+        // (60% se quem revive é a Clara).
         const reviver = st.fighters.find(o => o !== f && o.team === f.team && o.alive && !o.downed && Math.hypot(o.x - f.x, o.y - f.y) < TILE * 0.9);
-        if (reviver) { f.reviveBar += dt; if (f.reviveBar >= 1.5) { f.downed = false; f.alive = true; f.hp = Math.round(f.maxHp * 0.4); f.invulnTimer = 1.2; reviver.kills = (reviver.kills || 0); feedEvent(reviver, f, 'revive'); } }
+        if (reviver) {
+          const clara = reviver.characterId === 'clara';
+          f.reviveBar += dt;
+          if (f.reviveBar >= (clara ? 0.75 : 1.5)) {
+            f.downed = false; f.alive = true;
+            f.hp = Math.max(1, Math.round(f.maxHp * (clara ? 0.6 : 0.4)));
+            f.reviveBar = 0;
+            f.invulnTimer = 1.2;
+            feedEvent(reviver, f, 'revive');
+          }
+        }
         else f.reviveBar = Math.max(0, f.reviveBar - dt * 1.6);
         continue;
       }
@@ -972,6 +1083,10 @@ function createArena(init) {
       }
       b.fuse -= dt;
       if (b.fuse <= 0) { explodeBomb(b); st.bombs.splice(i, 1); }
+    }
+
+    for (let i = st.smokeZones.length - 1; i >= 0; i--) {
+      if (st.smokeZones[i].until <= st.elapsed) st.smokeZones.splice(i, 1);
     }
 
     for (let i = st.explosions.length - 1; i >= 0; i--) {

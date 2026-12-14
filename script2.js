@@ -391,7 +391,7 @@ function netWireChannel(dc) {
       netSetStatus('netWaitingHost', 'ok');
       const fallback = (I18N[currentLang] || {}).nickFallback || 'JOGADOR';
       const name = (GameState.state.profile.nick || UI.nameInput.value || fallback).trim().slice(0, 15) || fallback;
-      try { dc.send(JSON.stringify({ t: 'hi', n: name, cs: GameState.state.skins.equipped, tr: GameState.state.cosmetics.trails.equipped, xs: GameState.state.cosmetics.explosions.equipped, bs: GameState.state.bombs.equipped, cid: getMyCharacterId(), av: GameState.state.profile.avatar })); } catch (e) {}
+      try { dc.send(JSON.stringify({ t: 'hi', n: name, cs: GameState.skinForCharacter(getMyCharacterId()), tr: GameState.state.cosmetics.trails.equipped, xs: GameState.state.cosmetics.explosions.equipped, bs: GameState.state.bombs.equipped, cid: getMyCharacterId(), av: GameState.state.profile.avatar })); } catch (e) {}
     }
   });
   dc.addEventListener('close', () => {
@@ -899,18 +899,18 @@ function hideCountdownOverlay() {
   if (ov) ov.classList.add('hidden');
 }
 
-/* O host só arma o countdown quando a sala está cheia; depois de 3 s inicia. */
+/* O host arma o countdown quando a sala está cheia; 2 s depois inicia. */
 function netStartCountdown() {
   if (net.preparing || net.started) return;
   net.preparing = true;
-  const at = Date.now() + 3000;
+  const at = Date.now() + 2000;
   // Avissa os convidados (timestamp) para o countdown dos dois lados bater.
   try { netSend({ t: 'start', at }); } catch (e) {}
   showCountdownOverlay(at);
   setTimeout(() => {
     net.preparing = false;
     if (net.closing || net.dropped) return;
-    // Revalida nos 3 s: alguém pode ter DESMARCADO pronto ou saído da sala.
+    // Revalida nos 2 s: alguém pode ter DESMARCADO pronto ou saído da sala.
     // (Nas partidas por busca/autoStart não há PRONTO — inicia direto.)
     if (!netServer.autoStart && netServer.role === 'host' && !netServerCanStart()) {
       hideCountdownOverlay();
@@ -918,7 +918,7 @@ function netStartCountdown() {
       return;
     }
     netStartHostMatch();
-  }, 3000);
+  }, 2000);
 }
 
 const NET_CHECK_OK_MS = 60000;
@@ -1128,9 +1128,17 @@ function netSendTacPing(x, y, kind) {
 }
 function netOnTacPing(msg) {
   if (!msg || !msg.x) return;
+  const cfg = MODE_CONFIG[match.mode];
+  if (!cfg || !cfg.teamMode) return;
+  // Só aliados veem o ping.
+  const members = (netServer.peers && netServer.peers.members) || [];
+  const me = members.find(m => m && m.role === netServer.role);
+  const them = members.find(m => m && m.role === msg.from);
+  if (me && them && me.team && them.team && me.team !== them.team) return;
   netTacPings.push({ x: msg.x, y: msg.y, kind: msg.kind || 'alert', at: performance.now(), me: false });
   if (netTacPings.length > 30) netTacPings.shift();
   spawnParticles(msg.x, msg.y, '#22d3ee', 4, 90, 0.5);
+  if (typeof SFX !== 'undefined' && SFX.playBeep) SFX.playBeep();
 }
 // Render dos pings no HUD (chamado de dentro de draw no render mais tarde)
 
@@ -1276,7 +1284,7 @@ function netEnterRelay(opts = {}) {
     netSetStatus('netWaitingHost', 'ok');
     const fallback = (I18N[currentLang] || {}).nickFallback || 'JOGADOR';
     const name = (GameState.state.profile.nick || UI.nameInput.value || fallback).trim().slice(0, 15) || fallback;
-    netSend({ t: 'hi', si: netServer.playerIndex || Math.max(0, (netServer.capacity || 2) > 2 ? 1 : 1), n: name, cs: GameState.state.skins.equipped, tr: GameState.state.cosmetics.trails.equipped, xs: GameState.state.cosmetics.explosions.equipped, bs: GameState.state.bombs.equipped, cid: getMyCharacterId(), av: GameState.state.profile.avatar });
+    netSend({ t: 'hi', si: netServer.playerIndex || Math.max(0, (netServer.capacity || 2) > 2 ? 1 : 1), n: name, cs: GameState.skinForCharacter(getMyCharacterId()), tr: GameState.state.cosmetics.trails.equipped, xs: GameState.state.cosmetics.explosions.equipped, bs: GameState.state.bombs.equipped, cid: getMyCharacterId(), av: GameState.state.profile.avatar });
   }
   return true;
 }
@@ -2483,11 +2491,12 @@ function netGuestRematch() {
   match.humanRank = 12; match.lastDeath = null; match.hitFlash = 0;
   match.humanSurvived = null; match.elapsedTime = 0;
   bombs = []; explosions = []; powerups = []; particles = []; floatingLabels = [];
-  cryoTiles = new Map(); activeAirdrop = null;
+  cryoTiles = new Map(); activeAirdrop = null; smokeZones = [];
   if (UI.killFeed) UI.killFeed.innerHTML = '';
   if (UI.stormBanner) UI.stormBanner.classList.add('hidden');
   if (UI.airdropBanner) UI.airdropBanner.classList.add('hidden');
   netUpdateBadge();
+  net.reviveCounts = {};
 }
 
 function netOnRematchRequest() {
@@ -2623,12 +2632,12 @@ function netBuildArenaInit() {
         x: Math.round(f.x * 10) / 10, y: Math.round(f.y * 10) / 10,
         hp: f.hp, mhp: f.maxHp, mb: f.maxBombs, br: f.bombRange, sl: f.speedLevel,
         tt: f.tacticalType,
-        ta: [f.tacticalAmmo.SHOCK, f.tacticalAmmo.CRYO, f.tacticalAmmo.C4],
+        ta: [f.tacticalAmmo.SHOCK, f.tacticalAmmo.CRYO, f.tacticalAmmo.C4, f.tacticalAmmo.SMOKE],
         ck: f.canKick ? 1 : 0, sh: f.shield ? 1 : 0,
         cs: f.cosmeticSkin || '', tr: f.trailId || 'none',
         xs: f.explosionSkin || 'classic',
         bs: f.bombSkinId || 'classic',
-        cid: f.characterId || getMyCharacterId(),
+        cid: f.characterId || (typeof fighterCharacter === 'function' ? fighterCharacter(f).id : getMyCharacterId()),
         av: (mem && mem.av) ? String(mem.av).slice(0, 8) : (f.avatar || '')
       };
     })
@@ -2660,12 +2669,13 @@ function netBuildSnapshot() {
     sr: match.safeRing, st: Math.round(match.stormTimer * 10) / 10,
     sw: match.stormWarning ? 1 : 0,
     ad: activeAirdrop ? { c: activeAirdrop.c, r: activeAirdrop.r, timer: Math.round(activeAirdrop.timer * 10) / 10, landed: !!activeAirdrop.landed } : null,
-    f: fighters.map(f => ({ i: f.id, d: f.device, n: f.name, c: f.color, v: f.visor, tm: f.team, x: Math.round(f.x * 10) / 10, y: Math.round(f.y * 10) / 10, a: Math.round(f.facingAngle * 100) / 100, hp: f.hp, mhp: f.maxHp, sh: f.shield ? 1 : 0, ck: f.canKick ? 1 : 0, ib: f.inBush ? 1 : 0, al: f.alive ? 1 : 0, dn: f.downed ? 1 : 0, rv: Math.round((f.reviveBar || 0) * 10) / 10, k: f.kills, tt: f.tacticalType, ta: [f.tacticalAmmo.SHOCK, f.tacticalAmmo.CRYO, f.tacticalAmmo.C4], mb: f.maxBombs, br: f.bombRange, sl: f.speedLevel, dc: Math.round(f.dashCooldown * 100) / 100, dm: f.dashCooldownMax, it: Math.round(f.invulnTimer * 100) / 100, cs: f.cosmeticSkin || '', tr: f.trailId || 'none', xs: f.explosionSkin || 'classic', av: f.avatar || '', rk: f.cosmeticSkin ? rarityTier(cosmeticRarity('skins', f.cosmeticSkin)) : 0 })),
+    f: fighters.map(f => ({ i: f.id, d: f.device, n: f.name, c: f.color, v: f.visor, tm: f.team, x: Math.round(f.x * 10) / 10, y: Math.round(f.y * 10) / 10, a: Math.round(f.facingAngle * 100) / 100, hp: f.hp, mhp: f.maxHp, sh: f.shield ? 1 : 0, ck: f.canKick ? 1 : 0, ib: f.inBush ? 1 : 0, al: f.alive ? 1 : 0, dn: f.downed ? 1 : 0, rv: Math.round((f.reviveBar || 0) * 10) / 10, k: f.kills, tt: f.tacticalType, ta: [f.tacticalAmmo.SHOCK, f.tacticalAmmo.CRYO, f.tacticalAmmo.C4, f.tacticalAmmo.SMOKE], mb: f.maxBombs, br: f.bombRange, sl: f.speedLevel, dc: Math.round(f.dashCooldown * 100) / 100, dm: f.dashCooldownMax, it: Math.round(f.invulnTimer * 100) / 100, cs: f.cosmeticSkin || '', tr: f.trailId || 'none', xs: f.explosionSkin || 'classic', cid: f.characterId || 'kuro', sv: f.voltShield ? 1 : 0, rt: f.phantomTimer > 0 ? 1 : 0, pc: Math.round((f.powerCooldown || 0) * 100) / 100, pm: f.powerCooldownMax || 0, rc: f.rexBombCounter || 0, db: f.doubleBombs || 0, av: f.avatar || '', rk: f.cosmeticSkin ? rarityTier(cosmeticRarity('skins', f.cosmeticSkin)) : 0 })),
     b: bombs.filter(b => !b.exploded).map(b => ({ i: b.id, t: b.type, x: Math.round(b.x * 10) / 10, y: Math.round(b.y * 10) / 10, c: b.c, r: b.r, s: Math.round(b.seed * 100) / 100, f: Math.round(b.fuse * 100) / 100, sk: b.skinId || 'classic', hvy: b.isHeavy ? 1 : 0 })),
     x: explosions.map(ex => ({ i: ex.id, t: ex.type, x: Math.round(ex.x * 10) / 10, y: Math.round(ex.y * 10) / 10, cells: ex.cells, rad: ex.radius || 0, col: ex.color, ct: ex.center, rt: ex.tier || 0, tm: Math.round(ex.timer * 100) / 100, mt: ex.maxTimer })),
     p: powerups.map(pu => ({ t: pu.type, x: Math.round(pu.x * 10) / 10, y: Math.round(pu.y * 10) / 10, b: Math.round(pu.bobPhase * 100) / 100 })),
     // Efeito visual do gelo também precisa chegar ao convidado.
-    cy: Array.from(cryoTiles.entries()).map(([k, v]) => [k, Math.round(v * 10) / 10])
+    cy: Array.from(cryoTiles.entries()).map(([k, v]) => [k, Math.round(v * 10) / 10]),
+    sm: smokeZones.map(z => ({ i: z.id, x: Math.round(z.x * 10) / 10, y: Math.round(z.y * 10) / 10, r: z.radius, l: Math.round(Math.max(0, z.until - match.elapsedTime) * 10) / 10, o: z.ownerId || '', tm: z.teamId || 0 }))
   };
   if (gridRev !== net.gridSentRev) { snap.g = grid; snap.gv = gridRev; net.gridSentRev = gridRev; }
   if (net.feed && net.feed.length) {
@@ -2751,6 +2761,7 @@ function netApplySnapshot(s) {
   if (activeAirdrop && !activeAirdrop.landed) UI.airdropBanner.classList.remove('hidden'); else UI.airdropBanner.classList.add('hidden');
   if (s.g && s.gv !== net.lastGridRev) { grid = s.g; net.lastGridRev = s.gv; }
   if (Array.isArray(s.cy)) cryoTiles = new Map(s.cy.map(([k, v]) => [k, v]));
+  if (Array.isArray(s.sm)) smokeZones = s.sm.map(z => ({ id: z.i, x: z.x, y: z.y, radius: z.r, until: match.elapsedTime + (Number(z.l) || 0), ownerId: z.o || '', teamId: z.tm || 0 }));
   const humanRef = getHuman();
   const prevHp = humanRef ? humanRef.hp : null;
   const localId = humanRef ? humanRef.id : null;
@@ -2788,9 +2799,13 @@ function netApplySnapshot(s) {
     }
     f.hp = d.hp; f.maxHp = d.mhp; f.shield = !!d.sh; f.inBush = !!d.ib; f.alive = !!d.al; f.downed = !!d.dn; f.reviveBar = Number(d.rv) || 0;
     if (d.cid) f.characterId = d.cid; f.voltShield = !!d.sv; f.phantomActive = !!d.rt;
+    f.powerCooldown = Number(d.pc) || 0;
+    f.powerCooldownMax = Number(d.pm) || 0;
+    f.rexBombCounter = Number(d.rc) || 0;
+    f.doubleBombs = Number(d.db) || 0;
     f.kills = d.k; f.tacticalType = d.tt;
     const ta = Array.isArray(d.ta) ? d.ta : [];
-    f.tacticalAmmo = { SHOCK: Number(ta[0]) || 0, CRYO: Number(ta[1]) || 0, C4: Number(ta[2]) || 0 };
+    f.tacticalAmmo = { SHOCK: Number(ta[0]) || 0, CRYO: Number(ta[1]) || 0, C4: Number(ta[2]) || 0, SMOKE: Number(ta[3]) || 0 };
     f.maxBombs = d.mb; f.bombRange = d.br; f.speedLevel = d.sl;
     const remaining = Number(d.dc) || 0;
     // Em hosts antigos, estima a duração pelo maior valor observado nesta recarga.
@@ -2848,7 +2863,13 @@ function netApplySnapshot(s) {
   });
   if (net.seenExplosions.size > 300) net.seenExplosions.clear();
   powerups = (s.p || []).map(d => ({ type: d.t, x: d.x, y: d.y, bobPhase: d.b }));
-  if (s.kf && s.kf.length) s.kf.forEach(ev => renderKillFeedRow(ev.k, ev.kc, ev.v, ev.vc, ev.m));
+  if (s.kf && s.kf.length) s.kf.forEach(ev => {
+    renderKillFeedRow(ev.k, ev.kc, ev.v, ev.vc, ev.m);
+    if (ev.m === 'revive' && ev.k) {
+      if (!net.reviveCounts) net.reviveCounts = {};
+      net.reviveCounts[ev.k] = (net.reviveCounts[ev.k] || 0) + 1;
+    }
+  });
   // Feedback de coleta de power-up vindo do host: som, partículas e
   // etiqueta flutuante para o convidado ver o que acabou de pegar.
   if (Array.isArray(s.pk)) {
@@ -3153,6 +3174,7 @@ function netSendInput(dt) {
   if (pending.dash) pkt.d = 1;
   if (pending.tactical) pkt.q = 1;
   if (pending.cycle) pkt.c = 1;
+  if (pending.power) pkt.p = 1;
   netSend(pkt);
   net.inputTimes.push(performance.now());
   if (net.inputTimes.length > 240) net.inputTimes.shift();
@@ -3393,11 +3415,14 @@ function render() {
   drawStormRingWarning();
   drawPortals();
   drawAirdropBeacon();
+  drawTacticalPings();
   drawPowerups();
   drawBlastTelegraphs();
   drawTrails();
   drawBombs();
   drawFighters();
+  drawBushOccluders(minC, maxC, minR, maxR);
+  drawSmokeZones();
   drawExplosions();
   drawParticles();
   drawLabels();
@@ -4444,6 +4469,75 @@ function drawCryoTile(x, y) {
   ctx.strokeStyle = 'rgba(165,243,252,0.65)'; ctx.lineWidth = 1.5; ctx.stroke();
 }
 
+/* ---- Fumaça tática (bomba SMOKE) ----
+   Nuvem opaca para inimigos (oculta quem está dentro) e semitransparente para
+   o dono/aliados. O sprite radial é gerado UMA vez e reutilizado, então o
+   custo por frame é só drawImage — sem gradiente novo por partícula. */
+let smokeSpriteCache = null;
+function smokePuffSprite() {
+  if (smokeSpriteCache) return smokeSpriteCache;
+  const off = document.createElement('canvas');
+  off.width = 128; off.height = 128;
+  const g = off.getContext('2d');
+  const rg = g.createRadialGradient(64, 64, 4, 64, 64, 62);
+  rg.addColorStop(0, 'rgba(241,245,249,0.97)');
+  rg.addColorStop(0.55, 'rgba(203,213,225,0.8)');
+  rg.addColorStop(1, 'rgba(148,163,184,0)');
+  g.fillStyle = rg;
+  g.fillRect(0, 0, 128, 128);
+  smokeSpriteCache = off;
+  return off;
+}
+
+function drawSmokeZones() {
+  if (!smokeZones.length) return;
+  const h = getHuman();
+  const sprite = smokePuffSprite();
+  for (const z of smokeZones) {
+    const ally = !!(h && (z.ownerId === h.id || (z.teamId && h.team === z.teamId && h.team !== 0)));
+    const inside = !!(h && Math.hypot(h.x - z.x, h.y - z.y) < z.radius * 0.9);
+    const alpha = (ally || inside) ? 0.42 : 0.96;
+    const R = z.radius;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    for (let i = 0; i < 7; i++) {
+      const a = z.id * 1.7 + i * 2.399;
+      const dist = R * (0.16 + (i % 3) * 0.24);
+      const px = z.x + Math.cos(a) * dist + Math.sin(nowT * 0.9 + i) * 3.5;
+      const py = z.y + Math.sin(a) * dist * 0.9 + Math.cos(nowT * 0.7 + i) * 3.5;
+      const size = R * (1.0 - (i % 3) * 0.1);
+      ctx.drawImage(sprite, px - size, py - size, size * 2, size * 2);
+    }
+    ctx.drawImage(sprite, z.x - R * 0.95, z.y - R * 0.95, R * 1.9, R * 1.9);
+    ctx.restore();
+  }
+}
+
+/* Moitas: o dono/aliado dentro vê o arbusto a 45% (consegue se enxergar);
+   inimigo dentro fica coberto pela copa opaca. */
+function drawBushOccluders(minC, maxC, minR, maxR) {
+  const human = getHuman();
+  if (!human) return;
+  // Agrupa só as células com lutador dentro (evita varrer o mapa inteiro).
+  const occupied = new Map();
+  for (const f of fighters) {
+    if (!f.alive) continue;
+    const c = Math.floor(f.x / TILE_SIZE), r = Math.floor(f.y / TILE_SIZE);
+    if (c < minC || c > maxC || r < minR || r > maxR) continue;
+    const key = c + ',' + r;
+    const entry = occupied.get(key) || { c, r, ally: false };
+    if (f === human || (f.team !== 0 && f.team === human.team)) entry.ally = true;
+    occupied.set(key, entry);
+  }
+  for (const { c, r, ally } of occupied.values()) {
+    if (grid[r][c] !== CELL.BUSH) continue;
+    ctx.save();
+    ctx.globalAlpha = ally ? 0.45 : 1;
+    drawBush(c * TILE_SIZE, r * TILE_SIZE, c, r, match.theme || MAPS[0]);
+    ctx.restore();
+  }
+}
+
 /* Cache de gradientes radiais por chave (cor + geometria). Gradientes do canvas
    são transformados só no momento do desenho (confirmado), então criar na
    origem e desenhar sob translate(x,y) dá o mesmo resultado — sem alocar um
@@ -4670,7 +4764,7 @@ function drawBombs() {
     const isNormal = b.type === 'NORMAL';
     const meta = isNormal
       ? { color: getBombSkin(b.skinId).color }
-      : b.type === 'C4' ? { color: '#f43f5e', icon: '📡' } : b.type === 'SHOCK' ? { color: '#fbbf24', icon: '🌀' } : { color: '#67e8f9', icon: '❄️' };
+      : b.type === 'C4' ? { color: '#f43f5e', icon: '📡' } : b.type === 'SHOCK' ? { color: '#fbbf24', icon: '🌀' } : b.type === 'SMOKE' ? { color: '#cbd5e1', icon: '💨' } : { color: '#67e8f9', icon: '❄️' };
     const blink = b.fuse < 0.9 ? 0.55 + Math.abs(Math.sin(nowT * 16)) * 0.45 : 1;
     const pulse = 1 + Math.sin(nowT * 10 + b.seed) * 0.07;
     ctx.save(); ctx.globalAlpha = blink;
@@ -4694,6 +4788,17 @@ function drawBombs() {
         ctx.strokeStyle = ally ? 'rgba(56,189,248,0.95)' : 'rgba(248,113,113,0.95)';
         ctx.lineWidth = 2.2; ctx.stroke();
       }
+    }
+    if (b.isHeavy) {
+      ctx.save();
+      ctx.translate(b.x, b.y);
+      ctx.rotate(nowT * 1.6 + b.seed);
+      ctx.setLineDash([6, 6]);
+      ctx.strokeStyle = 'rgba(251,146,60,0.95)';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath(); ctx.arc(0, 0, 23 * pulse, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
     }
     if (isNormal) {
       const bombCosmetic = getBombSkin(b.skinId);
@@ -4730,6 +4835,38 @@ function drawBombs() {
     }
     ctx.restore();
   });
+}
+
+function drawTacticalPings() {
+  if (!netTacPings.length) return;
+  const nowMs = performance.now();
+  for (let i = netTacPings.length - 1; i >= 0; i--) {
+    if (nowMs - netTacPings[i].at > 3500) netTacPings.splice(i, 1);
+  }
+  for (const p of netTacPings) {
+    const age = clamp((nowMs - p.at) / 3500, 0, 1);
+    const a = 1 - age;
+    const icon = p.kind === 'cuidado' ? '⚠️' : p.kind === 'vamos' ? '📣' : p.kind === 'plantando' ? '💣' : '📍';
+    const label = p.kind === 'cuidado' ? 'CUIDADO AQUI!' : p.kind === 'vamos' ? 'VEM COMIGO!' : p.kind === 'plantando' ? 'PLANTANDO!' : 'AQUI!';
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.strokeStyle = 'rgba(34,211,238,0.9)';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(p.x, p.y, 14 + age * 46, 0, Math.PI * 2); ctx.stroke();
+    ctx.globalAlpha = a * 0.55;
+    ctx.beginPath(); ctx.arc(p.x, p.y, 8 + age * 24, 0, Math.PI * 2); ctx.stroke();
+    ctx.globalAlpha = a;
+    ctx.font = '18px "Segoe UI Emoji", sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(icon, p.x, p.y - 8 - age * 10);
+    ctx.font = 'bold 10px Inter, sans-serif';
+    ctx.fillStyle = '#a5f3fc';
+    ctx.strokeStyle = 'rgba(2,6,23,0.85)';
+    ctx.lineWidth = 3;
+    ctx.strokeText(label, p.x, p.y + 18);
+    ctx.fillText(label, p.x, p.y + 18);
+    ctx.restore();
+  }
 }
 
 function drawAirdropBeacon() {
@@ -5350,10 +5487,12 @@ function loop(ts) {
       fpsAccum = 0; fpsFrames = 0;
     }
     
-    // Jogo principal (loop)
+    // Mini-arena de aquecimento: a arena-demo roda viva atrás do lobby e o
+    // jogador controla seu personagem enquanto espera (dano zero).
     const lobbyOpen = !UI.startScreen.classList.contains('hidden');
     if (lobbyOpen && match.demoMode) {
-      drawLobbyBackdrop();
+      if (settings.reduceMotion) drawLobbyBackdrop();
+      else { update(dt); render(); }
     } else {
       if (match.running && !match.paused && !net.hold) update(dt);
       render();

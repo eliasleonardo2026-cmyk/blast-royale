@@ -291,6 +291,33 @@ body.spectating #floatingJoystickContainer { display: none !important; }
 .shop-note { font-size: 0.54rem; color: #64748b; line-height: 1.4; }
 .shop-section-label { font-size: 0.52rem; font-weight: 800; color: #64748b; letter-spacing: 0.12em; padding-top: 0.15rem; }
 .shop-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.4rem; }
+.char-picker { display: flex; gap: 0.3rem; overflow-x: auto; padding: 0.15rem 0 0.3rem; scrollbar-width: none; }.char-picker::-webkit-scrollbar { display: none; }
+.char-pick {
+  flex: 0 0 auto; display: inline-flex; align-items: center; gap: 0.25rem;
+  padding: 0.28rem 0.5rem; border-radius: 999px; font-size: 0.55rem; font-weight: 800;
+  color: #cbd5e1; background: rgba(15, 23, 42, 0.85); border: 1px solid #334155; cursor: pointer;
+}
+.char-pick.active { color: #0f172a; background: #fbbf24; border-color: #fde68a; }
+.char-pick-dot { width: 0.45rem; height: 0.45rem; border-radius: 999px; box-shadow: 0 0 6px currentColor; }
+.end-podium { display: flex; align-items: flex-end; justify-content: center; gap: 0.35rem; width: 100%; }
+.end-podium.hidden { display: none; }
+.podium-slot { display: flex; flex-direction: column; align-items: center; gap: 0.15rem; min-width: 0; flex: 1; }
+.podium-slot .podium-ava { font-size: 1.15rem; line-height: 1; }
+.podium-slot .podium-name { font-size: 0.52rem; font-weight: 800; color: #e2e8f0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.podium-slot .podium-medal { font-size: 0.42rem; font-weight: 900; letter-spacing: 0.04em; color: #fbbf24; text-transform: uppercase; text-align: center; line-height: 1.2; }
+.podium-slot .podium-block {
+  width: 100%; border-radius: 0.45rem 0.45rem 0 0; border: 1px solid #334155; border-bottom: 0;
+  display: flex; align-items: center; justify-content: center; font-size: 0.7rem; font-weight: 900; color: #0f172a;
+  background: linear-gradient(180deg, #94a3b8, #475569);
+}
+.podium-slot.p1 .podium-block { height: 2.1rem; background: linear-gradient(180deg, #fde047, #b45309); }
+.podium-slot.p2 .podium-block { height: 1.55rem; background: linear-gradient(180deg, #e2e8f0, #64748b); }
+.podium-slot.p3 .podium-block { height: 1.15rem; background: linear-gradient(180deg, #fdba74, #9a3412); }
+.shop-char-head {
+  display: flex; align-items: baseline; gap: 0.35rem; padding: 0.35rem 0.1rem 0.05rem;
+  font-size: 0.6rem; font-weight: 900; letter-spacing: 0.1em; color: #e2e8f0;
+}
+.shop-char-head span { font-size: 0.48rem; font-weight: 700; letter-spacing: 0.06em; color: #64748b; text-transform: uppercase; }
 .shop-item {
   display: flex; flex-direction: column; gap: 0.3rem; padding: 0.5rem; border-radius: 0.75rem;
   background: rgba(15, 23, 42, 0.85); border: 2px solid #1e293b;
@@ -1068,3 +1095,40 @@ html[data-reduce-motion="1"] *, html[data-reduce-motion="1"] *::before, html[dat
 @keyframes lobbySpeak { 0%,100% { transform: scale(1); } 50% { transform: scale(1.12); } }
 .lobby-mic { margin-top: 0.35rem; }
 #voiceSpeakingTag { position: fixed; right: 0.6rem; top: 30%; z-index: 40; padding: 0.15rem 0.55rem; border-radius: 999px; background: rgba(52,211,153,0.2); border: 1px solid rgba(52,211,153,0.6); color: #6ee7b7; font-size: 0.6rem; font-weight: 800; animation: lobbySpeak 0.9s ease-in-out infinite; }
+
+/* ===== Editor de HUD (drag & drop) ===== */
+.hud-editor { position: fixed; inset: 0; z-index: 60; pointer-events: none; }
+.hud-editor.hidden { display: none; }
+.hud-editor::before { content: ''; position: absolute; inset: 0; background: rgba(3, 7, 18, 0.55); backdrop-filter: blur(1px); }
+.hud-editor-hint {
+  position: absolute; top: 0.6rem; left: 50%; transform: translateX(-50%);
+  padding: 0.3rem 0.75rem; border-radius: 999px; background: rgba(15, 23, 42, 0.92);
+  border: 1px solid #334155; font-size: 0.58rem; font-weight: 800; color: #cbd5e1; white-space: nowrap;
+}
+.hud-editor-panel {
+  position: absolute; bottom: 0.5rem; left: 50%; transform: translateX(-50%);
+  width: min(94vw, 24rem); display: flex; flex-direction: column; gap: 0.3rem;
+  padding: 0.55rem; border-radius: 1rem; background: rgba(2, 6, 23, 0.95);
+  border: 1px solid #334155; pointer-events: auto; box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5);
+}
+.hud-editor-title { font-size: 0.62rem; font-weight: 900; letter-spacing: 0.08em; color: #fbbf24; text-transform: uppercase; }
+.hud-editor-targets { display: flex; gap: 0.25rem; flex-wrap: wrap; }
+.hud-editor-targets button {
+  flex: 1 0 auto; padding: 0.28rem 0.4rem; border-radius: 0.5rem; font-size: 0.52rem; font-weight: 800;
+  background: rgba(30, 41, 59, 0.9); color: #cbd5e1; border: 1px solid #475569; cursor: pointer;
+}
+.hud-editor-targets button.active { background: #fbbf24; color: #0f172a; border-color: #fde68a; }
+.hud-editor-slider { display: flex; flex-direction: column; gap: 0.15rem; font-size: 0.52rem; font-weight: 700; color: #94a3b8; }
+.hud-editor-slider span { color: #e2e8f0; }
+.hud-editor-slider input { width: 100%; accent-color: #fbbf24; }
+.hud-editor-actions { display: flex; gap: 0.3rem; }
+.hud-editor-actions button {
+  flex: 1; padding: 0.4rem; border-radius: 0.55rem; font-size: 0.55rem; font-weight: 800;
+  border: 1px solid #475569; background: rgba(30, 41, 59, 0.95); color: #e2e8f0; cursor: pointer;
+}
+#hudEditorSave { background: #10b981; color: #052e16; border-color: #34d399; }
+.hud-edit-target { position: fixed !important; z-index: 55 !important; transform-origin: center center; touch-action: none; cursor: grab; }
+.settings-hud-btn {
+  width: 100%; margin-top: 0.35rem; padding: 0.55rem; border-radius: 0.7rem; font-size: 0.6rem; font-weight: 800;
+  background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.5); color: #7dd3fc; cursor: pointer;
+}

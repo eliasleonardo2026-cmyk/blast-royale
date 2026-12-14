@@ -4,9 +4,9 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>Blast Royale — Tactical Bomb Arena</title>
-<link rel="stylesheet" href="tailwind.css?v=113" />
-<link rel="stylesheet" href="style.css?v=113" />
-<link rel="stylesheet" href="ui-extra.css?v=113" />
+<link rel="stylesheet" href="tailwind.css?v=118" />
+<link rel="stylesheet" href="style.css?v=118" />
+<link rel="stylesheet" href="ui-extra.css?v=118" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,600;0,700;1,700&family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
@@ -95,6 +95,9 @@
         <button type="button" class="hud-chat-btn" data-chat="cuidado" title="Cuidado!">⚠️</button>
         <button type="button" class="hud-chat-btn" data-chat="vamos" title="Vamos!">💪</button>
         <button type="button" class="hud-chat-btn" data-chat="gg" title="GG">🤝</button>
+        <button type="button" class="hud-chat-btn hud-ping-btn" data-ping="cuidado" title="Cuidado aqui!">⚠️</button>
+        <button type="button" class="hud-chat-btn hud-ping-btn" data-ping="vamos" title="Vem comigo!">📣</button>
+        <button type="button" class="hud-chat-btn hud-ping-btn" data-ping="plantando" title="Plantando!">💣</button>
         <button type="button" class="hud-chat-btn" data-chat="ops" title="Ops!">🙈</button>
         <button type="button" class="hud-chat-btn" data-chat="espera" title="Espera!">⏸️</button>
       </div>
@@ -186,7 +189,7 @@
         <button id="btnPauseHud" type="button" class="w-9 h-9 rounded-xl bg-slate-950/85 border border-slate-700/80 flex items-center justify-center text-sm hover:bg-slate-800 active:scale-90 transition shadow-lg" title="Pausar (Esc)">⏸️</button>
         <button id="btnFullscreen" type="button" aria-label="Tela cheia" class="w-9 h-9 rounded-xl bg-slate-950/85 border border-slate-700/80 flex items-center justify-center text-sm hover:bg-slate-800 active:scale-90 transition shadow-lg" title="Tela cheia">⛶</button>
       </div>
-      <div class="relative rounded-full p-0.5 bg-slate-950/90 border-2 border-cyan-500/60 shadow-2xl">
+      <div id="hudRadarWrap" class="relative rounded-full p-0.5 bg-slate-950/90 border-2 border-cyan-500/60 shadow-2xl">
         <canvas id="radarCanvas" width="88" height="88" class="rounded-full block w-[88px] h-[88px]"></canvas>
       </div>
     </div>
@@ -214,15 +217,22 @@
         <span class="text-orange-400">🔥<span id="hudP2Range">2</span></span>
         <span id="hudP2Tactical">🌀3</span>
       </div>
-      <div id="hintText" class="text-[10px] font-bold text-slate-400/75 tracking-wider uppercase">WASD • ESPAÇO • E • Q • SHIFT</div>
+      <div id="hintText" class="text-[10px] font-bold text-slate-400/75 tracking-wider uppercase">WASD • ESPAÇO • E • Q • SHIFT • F PODER</div>
     </div>
-    <div class="pointer-events-auto flex items-end gap-2.5 sm:gap-3 pr-1 pb-1">
-      <button id="btnDash" type="button" class="relative overflow-hidden w-[58px] h-[58px] rounded-full bg-slate-900/90 border-2 border-cyan-400/80 flex flex-col items-center justify-center shadow-xl active:scale-90 transition">
-        <div id="dashCooldownFill" class="absolute bottom-0 left-0 right-0 bg-cyan-500/35 transition-all duration-75" style="height: 100%"></div>
-        <span class="text-lg leading-none relative z-10">⚡</span>
-        <span class="text-[8px] font-display font-extrabold text-cyan-300 relative z-10 tracking-wider mt-0.5">DASH</span>
-      </button>
-      <div class="relative">
+    <div id="hudActionBar" class="pointer-events-auto flex items-end gap-2.5 sm:gap-3 pr-1 pb-1">
+      <div class="flex flex-col items-center gap-1.5">
+        <button id="btnPower" type="button" class="relative overflow-hidden w-[46px] h-[46px] rounded-full bg-slate-900/90 border-2 border-fuchsia-400/80 flex items-center justify-center shadow-xl active:scale-90 transition">
+          <div id="powerCooldownFill" class="absolute bottom-0 left-0 right-0 bg-fuchsia-500/35 transition-all duration-75" style="height: 100%"></div>
+          <span id="powerIcon" class="text-base leading-none relative z-10">🧬</span>
+          <span id="powerBadge" class="absolute -top-1 -right-1 bg-fuchsia-400 text-slate-950 font-display font-extrabold text-[9px] min-w-[16px] h-[16px] px-0.5 rounded-full border border-slate-950 flex items-center justify-center shadow">F</span>
+        </button>
+        <button id="btnDash" type="button" class="relative overflow-hidden w-[58px] h-[58px] rounded-full bg-slate-900/90 border-2 border-cyan-400/80 flex flex-col items-center justify-center shadow-xl active:scale-90 transition">
+          <div id="dashCooldownFill" class="absolute bottom-0 left-0 right-0 bg-cyan-500/35 transition-all duration-75" style="height: 100%"></div>
+          <span class="text-lg leading-none relative z-10">⚡</span>
+          <span class="text-[8px] font-display font-extrabold text-cyan-300 relative z-10 tracking-wider mt-0.5">DASH</span>
+        </button>
+      </div>
+      <div id="hudTacticalWrap" class="relative">
         <button id="btnCycleTactical" type="button" class="absolute -top-2.5 -left-2 z-20 w-6 h-6 rounded-full bg-slate-800 border border-amber-400 text-[10px] flex items-center justify-center shadow active:scale-90" title="Trocar bomba tática (Q)">🔄</button>
         <button id="btnTactical" type="button" class="relative w-[58px] h-[58px] rounded-full bg-gradient-to-br from-amber-500/30 to-purple-600/40 backdrop-blur-md border-2 border-amber-400 flex flex-col items-center justify-center shadow-xl active:scale-90 transition">
           <span id="tacticalIcon" class="text-xl leading-none">🌀</span>
@@ -658,6 +668,7 @@
             </div>
           </div>
           <p class="shop-note" data-i18n="shopZeroP2W">Só visual: nenhum cosmético altera dano, vida ou alcance.</p>
+          <div id="charPicker" class="char-picker"></div>
           <div id="shopTabs" class="shop-tabs">
             <button type="button" data-shop-tab="skins" class="shop-tab active">👤 <span data-i18n="shopTabSkins">SKINS</span></button>
             <button type="button" data-shop-tab="bombs" class="shop-tab">💣 <span data-i18n="shopTabBombs">BOMBAS</span></button>
@@ -1011,6 +1022,7 @@
         <span id="setDeadzoneVal" class="settings-value">22%</span>
       </div>
       <input id="setDeadzone" type="range" min="5" max="45" step="1" value="22" class="settings-range" aria-label="Zona morta do analógico" />
+      <button id="btnHudEditor" type="button" class="settings-hud-btn">🎛️ Personalizar Controles (HUD)</button>
     </div>
 
     <div class="settings-group">
@@ -1147,6 +1159,7 @@
       <h2 id="endTitle" class="font-display text-2xl sm:text-3xl font-extrabold text-white uppercase tracking-wide">VITÓRIA ROYALE!</h2>
       <p id="endSubtitle" class="text-xs sm:text-sm text-slate-400 mt-1">Você dominou a arena e eliminou todos os rivais!</p>
     </div>
+    <div id="endPodium" class="end-podium hidden"></div>
     <div class="grid grid-cols-2 gap-3 w-full bg-slate-950/80 p-3.5 rounded-2xl border border-slate-800">
       <div class="flex flex-col items-center">
         <span data-i18n="statKillsLabel" class="text-[10px] leading-tight text-slate-400 uppercase font-bold text-center">Eliminações</span>
@@ -1342,11 +1355,31 @@
   </div>
 </div>
 
-<script src="characters.js?v=113"></script>
-    <script src="script.js?v=113"></script>
-<script src="script2.js?v=113"></script>
-<script src="firebase-sync.js?v=113"></script>
-<script src="social.js?v=113"></script>
+<!-- ================= EDITOR DE HUD ================= -->
+<div id="hudEditor" class="hud-editor hidden" aria-hidden="true">
+  <div class="hud-editor-hint">Arraste os controles · toque para selecionar</div>
+  <div class="hud-editor-panel">
+    <div id="hudEditorLabel" class="hud-editor-title">Joystick</div>
+    <div id="hudEditorTargets" class="hud-editor-targets"></div>
+    <label class="hud-editor-slider">Tamanho <span id="hudSizeVal">100%</span>
+      <input id="hudSize" type="range" min="70" max="140" step="5" value="100" />
+    </label>
+    <label class="hud-editor-slider">Opacidade <span id="hudAlphaVal">100%</span>
+      <input id="hudAlpha" type="range" min="30" max="100" step="5" value="100" />
+    </label>
+    <div class="hud-editor-actions">
+      <button id="hudEditorReset" type="button">Restaurar padrão</button>
+      <button id="hudEditorCancel" type="button">Cancelar</button>
+      <button id="hudEditorSave" type="button">Salvar</button>
+    </div>
+  </div>
+</div>
+
+<script src="characters.js?v=118"></script>
+    <script src="script.js?v=118"></script>
+<script src="script2.js?v=118"></script>
+<script src="firebase-sync.js?v=118"></script>
+<script src="social.js?v=118"></script>
 <!-- Filtros SVG para simulação de daltonismo (acessibilidade) -->
 <svg width="0" height="0" style="position:absolute">
   <defs>

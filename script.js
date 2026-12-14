@@ -990,16 +990,21 @@ const POWERUP_TYPES = {
   SHOCK: { icon: '🌀', color: '#fbbf24', label: '+2 SHOCK' },
   CRYO: { icon: '❄️', color: '#67e8f9', label: '+2 CRYO' },
   C4: { icon: '📡', color: '#f43f5e', label: '+2 C4' },
+  SMOKE: { icon: '💨', color: '#cbd5e1', label: '+1 FUMAÇA' },
+  DOUBLE: { icon: '💣', color: '#f472b6', label: 'BOMBA DUPLA' },
   GOLD: { icon: '🪙', color: '#facc15', label: '+2 MOEDAS' }
 };
 
 const TACTICAL_META = {
   SHOCK: { icon: '🌀', label: 'SHOCK', color: '#fbbf24' },
   CRYO: { icon: '❄️', label: 'CRYO', color: '#67e8f9' },
-  C4: { icon: '📡', label: 'C4', color: '#f43f5e' }
+  C4: { icon: '📡', label: 'C4', color: '#f43f5e' },
+  SMOKE: { icon: '💨', label: 'FUMAÇA', color: '#cbd5e1' }
 };
 
-const TACTICAL_ORDER = ['SHOCK', 'CRYO', 'C4'];
+const TACTICAL_ORDER = ['SHOCK', 'CRYO', 'C4', 'SMOKE'];
+const SMOKE_RADIUS = 1.85 * TILE_SIZE;
+const SMOKE_DURATION = 5;
 
 /* 🆕 MODOS DE TIME */
 const MODE_CONFIG = {
@@ -1138,16 +1143,8 @@ const RARITY_PRICE = { common: 500, rare: 1500, epic: 3500, legendary: 8000, myt
 function rarityMeta(rarity) { return RARITY_META[rarity] || RARITY_META.common; }
 function rarityTier(rarity) { return rarityMeta(rarity).tier; }
 
-const CHARACTER_SKINS = [
-  { id: 'viper', name: 'Viper', body: '#34d399', visor: '#ecfdf5', accent: '#10b981', style: 'viper', rarity: 'starter', price: 0, emoji: '🐍', desc: { pt: 'Verde tático. O clássico da arena.', en: 'Tactical green. The arena classic.' } },
-  { id: 'pyro', name: 'Pyro', body: '#f97316', visor: '#fed7aa', accent: '#dc2626', style: 'pyro', rarity: 'common', price: 500, emoji: '🔥', desc: { pt: 'Vermelho vulcânico com brasas.', en: 'Volcanic red with embers.' } },
-  { id: 'cyber', name: 'Cyber', body: '#22d3ee', visor: '#cffafe', accent: '#0ea5e9', style: 'cyber', rarity: 'common', price: 500, emoji: '⚡', desc: { pt: 'Ciano neon com circuitos vivos.', en: 'Neon cyan with live circuits.' } },
-  { id: 'guardian', name: 'Guardian', body: '#fbbf24', visor: '#fffbeb', accent: '#f59e0b', style: 'guardian', rarity: 'rare', price: 1500, emoji: '👑', desc: { pt: 'Dourado e branco com auréola.', en: 'Gold and white with a halo.' } },
-  { id: 'arctic', name: 'Tempestade Ártica', body: '#7dd3fc', visor: '#f0f9ff', accent: '#0284c7', style: 'arctic', rarity: 'rare', price: 1500, emoji: '❄️', desc: { pt: 'Gelo eterno com névoa congelante.', en: 'Eternal ice with freezing mist.' } },
-  { id: 'fusion', name: 'Reator de Fusão', body: '#a3e635', visor: '#ecfccb', accent: '#65a30d', style: 'fusion', rarity: 'epic', price: 3500, emoji: '☢️', desc: { pt: 'Núcleo radioativo pulsando energia.', en: 'Radioactive core pulsing with energy.' } },
-  { id: 'dragonlord', name: 'Dragão Supremo', body: '#f59e0b', visor: '#fef3c7', accent: '#b45309', style: 'dragon', rarity: 'legendary', price: 8000, emoji: '🐉', desc: { pt: 'Escamas de ouro e aura de dragão.', en: 'Golden scales and a dragon aura.' } },
-  { id: 'phoenix', name: 'Fênix Solar', body: '#fb7185', visor: '#fff1f2', accent: '#e11d48', style: 'phoenix', rarity: 'legendary', price: 8000, emoji: '🔥', desc: { pt: 'Renasce das cinzas em chamas solares.', en: 'Reborn from ashes in solar flames.' } },
-  { id: 'cosmic', name: 'Imperador Cósmico', body: '#8b5cf6', visor: '#f5f3ff', accent: '#4c1d95', style: 'cosmic', rarity: 'mythic', price: 15000, emoji: '🌌', desc: { pt: 'Governa a arena com o poder das estrelas.', en: 'Rules the arena with the power of stars.' } }
+const CHARACTER_SKINS = (typeof CHARACTER_SKIN_CATALOG !== 'undefined') ? CHARACTER_SKIN_CATALOG : [
+  { id: 'viper', name: 'Viper', body: '#34d399', visor: '#ecfdf5', accent: '#10b981', style: 'viper', rarity: 'starter', price: 0, emoji: '🐍', desc: { pt: 'Verde tático. O clássico da arena.', en: 'Tactical green. The arena classic.' } }
 ];
 const BOMB_SKINS = [
   { id: 'classic', name: 'Clássica', color: '#f97316', flame: '#fb923c', core: '#fef3c7', rarity: 'starter', price: 0, emoji: '💣', desc: { pt: 'Esfera metálica com pavio.', en: 'Metallic sphere with a fuse.' } },
@@ -1204,8 +1201,10 @@ function cosmeticRarity(kind, id) { return getCosmetic(kind, id).rarity; }
 function getCharacterSkin(id) { return CHARACTER_SKINS.find(s => s.id === id) || CHARACTER_SKINS[0]; }
 function getBombSkin(id) { return BOMB_SKINS.find(s => s.id === id) || BOMB_SKINS[0]; }
 function resolvePlayerLook() {
-  const equipped = GameState.state.skins.equipped;
-  if (equipped && equipped !== 'viper') {
+  const equipped = (typeof GameState.skinForCharacter === 'function')
+    ? GameState.skinForCharacter((typeof getMyCharacterId === 'function' ? getMyCharacterId() : 'kuro'))
+    : GameState.state.skins.equipped;
+  if (equipped) {
     const s = getCharacterSkin(equipped);
     return { body: s.body, visor: s.visor, accent: s.accent, skinId: s.id };
   }
@@ -1237,7 +1236,7 @@ const GameState = (() => {
       competitive: { leaguePoints: 0, rankedWins: 0, rankedLosses: 0, trophies: 0 }
     },
     coins: 300,
-    skins: { owned: ['viper'], equipped: 'viper' },
+    skins: { owned: [], equipped: 'kuro_default', byChar: {} },
     bombs: { owned: ['classic'], equipped: 'classic' },
     cosmetics: {
       explosions: { owned: ['classic'], equipped: 'classic' },
@@ -1297,6 +1296,7 @@ const GameState = (() => {
     state.profile.nick = String(state.profile.nick == null ? '' : state.profile.nick).trim().slice(0, 15);
     if (state.profile.nick.toLowerCase() === 'viper-01') state.profile.nick = '';
     if (!state.profile.avatar) state.profile.avatar = '🐍';
+    if (typeof CHARACTER_MAP !== 'undefined' && !CHARACTER_MAP[state.profile.character]) state.profile.character = 'kuro';
     if (!state.profile.competitive || typeof state.profile.competitive !== 'object') {
       // V/D e pontos antigos misturavam treinos contra bots: só os troféus
       // (que já eram competitivos) sobrevivem à migração.
@@ -1326,11 +1326,33 @@ const GameState = (() => {
       .map(b => normalizeLeagueRow(b))
       .filter(Boolean)
       .slice(0, 50);
-    if (!state.skins || !Array.isArray(state.skins.owned)) state.skins = { owned: ['viper'], equipped: 'viper' };
+    if (!state.skins || !Array.isArray(state.skins.owned)) state.skins = { owned: [], equipped: '' };
     if (!state.bombs || !Array.isArray(state.bombs.owned)) state.bombs = { owned: ['classic'], equipped: 'classic' };
-    if (!state.skins.owned.includes('viper')) state.skins.owned.unshift('viper');
+    // Migração v2: skins antigas (globais) viram reembolso e o inventário passa
+    // a ser por personagem (24 visuais, 4 por herói).
+    if (!state.meta) state.meta = { lastDaily: '' };
+    if (!state.meta.skinsV2) {
+      let refund = 0;
+      state.skins.owned.forEach(id => {
+        if (!CHARACTER_SKINS.some(s => s.id === id)) refund += 250;
+      });
+      state.skins.owned = state.skins.owned.filter(id => CHARACTER_SKINS.some(s => s.id === id));
+      state.coins = Math.max(0, (Number(state.coins) || 0) + refund);
+      state.skins.byChar = {};
+      state.meta.skinsV2 = 1;
+    }
+    if (!state.skins.byChar || typeof state.skins.byChar !== 'object') state.skins.byChar = {};
+    const charDefaults = CHARACTERS.map(c => c.id + '_default');
+    charDefaults.forEach(id => { if (!state.skins.owned.includes(id)) state.skins.owned.push(id); });
+    CHARACTERS.forEach(c => {
+      const id = state.skins.byChar[c.id];
+      const valid = id && CHARACTER_SKINS.some(s => s.id === id && s.characterId === c.id);
+      if (!valid) state.skins.byChar[c.id] = c.id + '_default';
+    });
+    // Compatibilidade: "equipped" continua guardando a última skin escolhida.
+    const anyEquipped = CHARACTER_SKINS.some(s => s.id === state.skins.equipped);
+    if (!anyEquipped) state.skins.equipped = state.skins.byChar[state.profile.character || 'kuro'] || 'kuro_default';
     if (!state.bombs.owned.includes('classic')) state.bombs.owned.unshift('classic');
-    if (!CHARACTER_SKINS.some(s => s.id === state.skins.equipped)) state.skins.equipped = 'viper';
     if (!BOMB_SKINS.some(s => s.id === state.bombs.equipped)) state.bombs.equipped = 'classic';
     if (!state.cosmetics || typeof state.cosmetics !== 'object') state.cosmetics = {};
     ['explosions', 'trails', 'avatars'].forEach(kind => {
@@ -1394,6 +1416,7 @@ const GameState = (() => {
   function addCoins(n) { state.coins = Math.max(0, state.coins + Math.round(n)); save(); return state.coins; }
   function setProfile(patch) {
     Object.assign(state.profile, patch || {});
+    if (typeof CHARACTER_MAP !== 'undefined' && state.profile.character && !CHARACTER_MAP[state.profile.character]) state.profile.character = 'kuro';
     state.profile.nick = String(state.profile.nick == null ? '' : state.profile.nick).trim().slice(0, 15);
     if (state.profile.nick.toLowerCase() === 'viper-01') state.profile.nick = '';
     save();
@@ -1454,6 +1477,16 @@ const GameState = (() => {
       }
     };
     mergeBucket('skins', remote.skins);
+    if (remote.skins && remote.skins.byChar && typeof remote.skins.byChar === 'object') {
+      if (!state.skins.byChar) state.skins.byChar = {};
+      Object.keys(remote.skins.byChar).forEach(cid => {
+        const id = remote.skins.byChar[cid];
+        if (!CHARACTER_SKINS.some(s => s.id === id && s.characterId === cid)) return;
+        if (!isOwned('skins', id)) return;
+        const local = state.skins.byChar[cid];
+        if (!local || local === cid + '_default') state.skins.byChar[cid] = id;
+      });
+    }
     mergeBucket('bombs', remote.bombs);
     if (remote.cosmetics && typeof remote.cosmetics === 'object') {
       ['explosions', 'trails', 'avatars'].forEach(kind => mergeBucket(kind, remote.cosmetics[kind]));
@@ -1511,7 +1544,13 @@ const GameState = (() => {
     return (state.cosmetics && state.cosmetics[kind]) || null;
   }
   function defaultIdFor(kind) {
-    return { skins: 'viper', bombs: 'classic', explosions: 'classic', trails: 'none', avatars: 'default' }[kind] || '';
+    if (kind === 'skins') return (getMyCharacterId() || 'kuro') + '_default';
+    return { bombs: 'classic', explosions: 'classic', trails: 'none', avatars: 'default' }[kind] || '';
+  }
+  function skinForCharacter(charId) {
+    const id = state.skins.byChar && state.skins.byChar[charId];
+    if (id && CHARACTER_SKINS.some(s => s.id === id && s.characterId === charId)) return id;
+    return charId + '_default';
   }
 
   function addResult(result) {
@@ -1616,6 +1655,12 @@ const GameState = (() => {
     const bucket = bucketFor(kind);
     if (!bucket || !isOwned(kind, id)) return false;
     bucket.equipped = id;
+    if (kind === 'skins') {
+      const item = CHARACTER_SKINS.find(s => s.id === id);
+      if (!item) return false;
+      if (!state.skins.byChar) state.skins.byChar = {};
+      state.skins.byChar[item.characterId] = id;
+    }
     if (kind === 'avatars') state.profile.avatar = getCosmetic('avatars', id).emoji || '🐍';
     save();
     return true;
@@ -1641,7 +1686,7 @@ const GameState = (() => {
       xp: prefs.xp || 0,
       level: levelInfo().level,
       tutorialDone: !!prefs.tutorialDone,
-      skins: { owned: state.skins.owned.slice(), equipped: state.skins.equipped },
+      skins: { owned: state.skins.owned.slice(), equipped: state.skins.equipped, byChar: { ...(state.skins.byChar || {}) } },
       bombs: { owned: state.bombs.owned.slice(), equipped: state.bombs.equipped },
       cosmetics: {
         explosions: { owned: state.cosmetics.explosions.owned.slice(), equipped: state.cosmetics.explosions.equipped },
@@ -1828,7 +1873,7 @@ const GameState = (() => {
     load, save, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     // Gancho para Firestore/Realtime DB: substitui o snapshot inteiro.
     hydrate(data) { if (!data || typeof data !== 'object') return state; Object.assign(state, data); sanitize(); save(); return state; },
-    addCoins, setProfile, addResult, leagueTable, isOwned, buy, equip, grant, equipped, defaultIdFor,
+    addCoins, setProfile, addResult, leagueTable, isOwned, buy, equip, grant, equipped, defaultIdFor, skinForCharacter,
     validateNick, setLeague, mergeRemoteProfile, cloudPayload,
     trophyRank, ensureCopa, claimCopaReward, weekKey, monthKey,
     claimDaily, getSchedule, proposeSchedule, acceptSchedule, nextOccurrence,
@@ -2904,6 +2949,11 @@ const UI = {
   tacticalLabel: document.getElementById('tacticalLabel'),
   tacticalAmmo: document.getElementById('tacticalAmmoBadge'),
   btnTactical: document.getElementById('btnTactical'),
+  btnPower: document.getElementById('btnPower'),
+  powerFill: document.getElementById('powerCooldownFill'),
+  powerIcon: document.getElementById('powerIcon'),
+  powerLabel: document.getElementById('powerLabel'),
+  powerBadge: document.getElementById('powerBadge'),
   btnPlayAgain: document.getElementById('btnPlayAgain'),
   hudP2: document.getElementById('hudP2'),
   hudP2Hearts: document.getElementById('hudP2Hearts'),
@@ -2940,6 +2990,7 @@ let portals = [];
 let safeSpawnSet = new Set();
 let activeAirdrop = null;
 let cryoTiles = new Map();
+let smokeZones = [];
 let bombSeq = 0;
 let explosionSeq = 0;
 let gridRev = 0;
@@ -3163,10 +3214,10 @@ function buildArenaLayout(mapDef, portalSet) {
           if (c + 1 < GRID_SIZE - 1) grid[r][c + 1] = CELL.PILLAR;
           if (r + 1 < GRID_SIZE - 1) { grid[r + 1][c] = CELL.PILLAR; grid[r + 1][c + 1] = CELL.PILLAR; }
         }
-      } else if (mapDef.layout === 'maze') { if (r % 2 === 0 && c % 2 === 0) grid[r][c] = CELL.BUSH; }
+      } else if (mapDef.layout === 'maze') { if (r % 2 === 0 && c % 2 === 0 && Math.random() < 0.4) grid[r][c] = CELL.BUSH; }
       else if (mapDef.layout === 'islands') {
         if (r % 5 === 0 && c % 5 === 0) grid[r][c] = CELL.PILLAR;
-        else if ((r % 5 <= 1 && c % 5 <= 1) && !(r % 5 === 0 && c % 5 === 0)) grid[r][c] = CELL.BUSH;
+        else if ((r % 5 <= 1 && c % 5 <= 1) && !(r % 5 === 0 && c % 5 === 0) && Math.random() < 0.4) grid[r][c] = CELL.BUSH;
       } else if (mapDef.layout === 'cross') {
         const onRow = (r === GRID_MID - 3 || r === GRID_MID + 3);
         const onCol = (c === GRID_MID - 3 || c === GRID_MID + 3);
@@ -3207,7 +3258,7 @@ function buildArenaLayout(mapDef, portalSet) {
       if (distCenter < 2.5) continue;
       const bandScale = GRID_SIZE / 27;
       const inBand = distCenter >= 3.5 * bandScale && distCenter <= 7.0 * bandScale;
-      const bushChance = mapDef.bushBand ? (inBand ? mapDef.bush : mapDef.bush * 0.18) : (inBand ? mapDef.bush * 0.5 : mapDef.bush * 0.12);
+      const bushChance = (mapDef.bushBand ? (inBand ? mapDef.bush : mapDef.bush * 0.18) : (inBand ? mapDef.bush * 0.5 : mapDef.bush * 0.12)) * 0.4;
       if (Math.random() < bushChance) grid[r][c] = CELL.BUSH;
       else if (Math.random() < mapDef.crate) grid[r][c] = CELL.CRATE;
     }
@@ -3242,10 +3293,10 @@ function buildDuelLayout(mapDef, portalSet) {
       if (mapDef.layout === 'pillars') { if (r % 2 === 0 && c % 2 === 0) t = CELL.PILLAR; }
       else if (mapDef.layout === 'open') { if (r % 4 === 0 && c % 4 === 0) t = CELL.PILLAR; }
       else if (mapDef.layout === 'blocks') { if (r % 3 === 0 && c % 3 === 0) t = CELL.PILLAR; }
-      else if (mapDef.layout === 'maze') { if (r % 2 === 0 && c % 2 === 0) t = CELL.BUSH; }
+      else if (mapDef.layout === 'maze') { if (r % 2 === 0 && c % 2 === 0 && Math.random() < 0.4) t = CELL.BUSH; }
       else if (mapDef.layout === 'islands') {
         if (r % 5 === 0 && c % 5 === 0) t = CELL.PILLAR;
-        else if (r % 5 <= 1 && c % 5 <= 1) t = CELL.BUSH;
+        else if (r % 5 <= 1 && c % 5 <= 1 && Math.random() < 0.4) t = CELL.BUSH;
       } else if (mapDef.layout === 'cross') {
         if ((r === mid - 3 || c === mid - 3) && (c + r) % 4 !== 0) t = CELL.PILLAR;
         if (r % 4 === 0 && c % 4 === 2) t = CELL.PILLAR;
@@ -3257,7 +3308,7 @@ function buildDuelLayout(mapDef, portalSet) {
         } else if (r % 3 === 0 && c % 3 === 0) t = CELL.PILLAR;
       }
       if (t === CELL.FLOOR && d > 2.2) {
-        if (Math.random() < mapDef.bush * 0.7) t = CELL.BUSH;
+        if (Math.random() < mapDef.bush * 0.7 * 0.4) t = CELL.BUSH;
         else if (Math.random() < mapDef.crate) t = CELL.CRATE;
       }
       grid[r][c] = t;
@@ -3333,7 +3384,7 @@ function initArena(isDemo = false, modeId = null, mapId = null) {
   
   bombs = []; explosions = []; powerups = []; particles = []; floatingLabels = [];
   trails = [];
-  cryoTiles = new Map(); activeAirdrop = null;
+  cryoTiles = new Map(); activeAirdrop = null; smokeZones = [];
   bombSeq = 0; explosionSeq = 0;
   UI.killFeed.innerHTML = '';
   UI.stormBanner.classList.add('hidden');
@@ -3403,10 +3454,15 @@ function initArena(isDemo = false, modeId = null, mapId = null) {
       }
     }
   }
+  if (isDemo) {
+    const look = resolvePlayerLook();
+    const nick = (GameState.state.profile.nick || (I18N[currentLang] || {}).nickFallback || 'JOGADOR').trim().slice(0, 15);
+    humans.push({ sp: SPAWN_P1, name: nick, color: look.body, visor: look.visor, device: 'p1', team: 0 });
+  }
   humans.forEach(h => fighters.push(makeFighter(fighters.length, h.sp, h.name, h.color, h.visor, h.device, h.team)));
   
   const used = new Set(humans.map(h => `${h.sp.c},${h.sp.r}`));
-  const botSpawns = shuffle(SPAWN_COORDS.filter(sp => isDemo || !used.has(`${sp.c},${sp.r}`)));
+  const botSpawns = shuffle(SPAWN_COORDS.filter(sp => !used.has(`${sp.c},${sp.r}`)));
   const botCount = cfg.duel ? (isDemo ? 2 : 1) : (isDemo ? 12 : cfg.bots);
   
   for (let i = 0; i < botCount; i++) {
@@ -3503,7 +3559,7 @@ function makeFighter(idx, sp, name, color, visor, device = 'bot', team = 0, prof
   } else {
     bombSkinId = BOMB_SKINS[idx % BOMB_SKINS.length].id;
   }
-  const tactical = isHuman ? selectedStarterTactical : TACTICAL_ORDER[idx % 3];
+  const tactical = isHuman ? selectedStarterTactical : TACTICAL_ORDER[idx % TACTICAL_ORDER.length];
   const evm = match.eventMods || null;
   const f = {
     id: `F_${idx}`, name, isHuman, device, team,
@@ -3521,9 +3577,11 @@ function makeFighter(idx, sp, name, color, visor, device = 'bot', team = 0, prof
     maxBombs: evm && evm.bombs ? evm.bombs : ((device === 'p1' && dailyEvent().mods.bombs) ? 2 : 3), activeBombs: 0,
     bombRange: evm && evm.range ? evm.range : 2, speedLevel: evm && evm.speed ? 3 : 1,
     canKick: false, shield: false,
-    tacticalType: tactical, tacticalAmmo: { SHOCK: 0, CRYO: 0, C4: 0 },
-    invulnTimer: 0, dashTimer: 0, dashCooldown: 0, dashCooldownMax: 0, dashDirX: 0, dashDirY: 1,
+    tacticalType: tactical, tacticalAmmo: { SHOCK: 0, CRYO: 0, C4: 0, SMOKE: 0 },
+    invulnTimer: 0, invulnerableUntil: 0, dashTimer: 0, dashCooldown: 0, dashCooldownMax: 0, dashDirX: 0, dashDirY: 1,
     dashCount: 0, dashChargeLevel: 0,
+    phantomTimer: 0, flashyDashTimer: 0, rexBombCounter: 0, doubleBombs: 0,
+    powerCooldown: 0, powerCooldownMax: 0, shieldPoof: 0,
     portalCooldown: 0.8, inBush: false,
     ai: {
       timer: 0, targetX: null, targetY: null, stuckTimer: 0, lastX: 0, lastY: 0, pathTimer: 0, stepX: 0, stepY: 0,
@@ -3535,6 +3593,13 @@ function makeFighter(idx, sp, name, color, visor, device = 'bot', team = 0, prof
     }
   };
   f.tacticalAmmo[tactical] = 3;
+  // Personagem efetivo (humano escolhe na loja; bots/heróis derivam do nome).
+  if (!f.characterId && typeof fighterCharacter === 'function') f.characterId = fighterCharacter(f).id;
+  if (device === 'p1' && typeof GameState.skinForCharacter === 'function') {
+    f.cosmeticSkin = GameState.skinForCharacter(f.characterId);
+  }
+  f.voltShield = f.characterId === 'volt';
+  if (f.characterId === 'brutus') f.canKick = true;
   f.netX = f.x; f.netY = f.y;
   f.ai.lastX = f.x; f.ai.lastY = f.y;
   f.ai.stepX = f.x; f.ai.stepY = f.y;
@@ -3691,6 +3756,8 @@ function isTileWalkable(c, r, fighter) {
   if (t !== CELL.FLOOR && t !== CELL.BUSH) return false;
   for (const b of bombs) {
     if (b.exploded) continue;
+    // Kuro — Passo Fantasma atravessa bombas plantadas.
+    if (fighter && fighter.phantomTimer > 0) continue;
     if (b.c === c && b.r === r) {
       if (fighter && b.passThroughPlayers.has(fighter.id)) continue;
       return false;
@@ -3753,6 +3820,7 @@ function renderKillFeedRow(kN, kC, vN, vC, mode) {
   const vTag = `<span style="color:${vC}">${escapeHtml(vN)}</span>`;
   if (mode === 'storm') row.innerHTML = `☢️ ${vTag} ${dict.stormEliminated}`;
   else if (mode === 'lava') row.innerHTML = `🌋 ${vTag} ${dict.lavaEliminated}`;
+  else if (mode === 'airdrop') row.innerHTML = `📦 ${vTag} ${dict.airdropEliminated || (currentLang === 'en' ? 'was crushed by the airdrop' : 'foi esmagado pelo Airdrop')}`;
   else if (mode === 'self') row.innerHTML = `💥 ${vTag} ${dict.selfEliminated}`;
   else {
     const kTag = `<span style="color:${kC}">${escapeHtml(kN)}</span>`;
@@ -3782,6 +3850,12 @@ function applyPowerup(fighter, type) {
   else if (type === 'SHOCK' || type === 'CRYO' || type === 'C4') {
     fighter.tacticalAmmo[type] = Math.min(9, fighter.tacticalAmmo[type] + 2);
   }
+  else if (type === 'SMOKE') {
+    fighter.tacticalAmmo.SMOKE = Math.min(3, (fighter.tacticalAmmo.SMOKE || 0) + 1);
+  }
+  else if (type === 'DOUBLE') {
+    fighter.doubleBombs = Math.min(3, (fighter.doubleBombs || 0) + 1);
+  }
   // O host simula a partida; ele avisa o convidado para que o efeito
   // (som, partículas e etiqueta) também apareça do outro lado.
   if (net.role === 'host') netQueuePickup(fighter, type);
@@ -3801,6 +3875,12 @@ function applyPowerup(fighter, type) {
 
 function damageFighter(f, amount, killer, isStorm = false, cause = null) {
   if (!f.alive || f.invulnTimer > 0) return;
+  if (f.invulnerableUntil && match.elapsedTime < f.invulnerableUntil) return;
+  // Mini-arena do lobby: bombas de treino não machucam ninguém.
+  if (match.demoMode) {
+    if (amount > 0) spawnParticles(f.x, f.y, '#fbbf24', 6, 90, 0.35);
+    return;
+  }
   if (killer === f && !f.isHuman) return;
 
   // 🆕 Friendly fire desligado em modos de time
@@ -3817,6 +3897,19 @@ function damageFighter(f, amount, killer, isStorm = false, cause = null) {
       match.hitFlash = 0.4; SFX.playHit(); triggerShake(4); updateHUD();
       return;
     }
+  }
+
+  // Escudo (item) / Blindagem do Volt: absorve 100%, quebra com efeito e
+  // concede 1,5 s de invulnerabilidade para os frames seguintes da explosão.
+  if ((f.shield || f.voltShield) && killer !== f && !isStorm && cause !== 'airdrop' && cause !== 'lava') {
+    if (f.shield) f.shield = false;
+    if (f.voltShield) f.voltShield = false;
+    f.invulnerableUntil = match.elapsedTime + 1.5;
+    f.invulnTimer = Math.max(f.invulnTimer, 1.5);
+    spawnParticles(f.x, f.y, '#22d3ee', 18, 160, 0.45);
+    addFloatingLabel('ESCUDO!', f.x, f.y - 24, '#22d3ee');
+    if (f.isHuman) { SFX.playPickup(); updateHUD(); }
+    return;
   }
 
   const hpBefore = Math.max(0, f.hp);
@@ -3975,22 +4068,29 @@ function audibilityAt(x, y) {
   return clamp(1 - Math.hypot(x - h.x, y - h.y) / 900, 0, 1);
 }
 
-function placeBomb(f, type = 'NORMAL') {
+function placeBomb(f, type = 'NORMAL', at = null, freeSlot = false) {
   if (!f.alive || bombs.length > 70) return null;
-  const { c, r } = worldToGrid(f.x, f.y);
+  const { c, r } = at || worldToGrid(f.x, f.y);
   if (!inBounds(c, r)) return null;
   const tile = grid[r][c];
   if (tile !== CELL.FLOOR && tile !== CELL.BUSH) return null;
   if (bombs.some(b => !b.exploded && b.c === c && b.r === r)) return null;
-  if (type === 'NORMAL' && f.activeBombs >= f.maxBombs) return null;
+  if (type === 'NORMAL' && !freeSlot && f.activeBombs >= f.maxBombs) return null;
+  let heavy = false;
+  if (type === 'NORMAL' && f.characterId === 'rex') {
+    f.rexBombCounter = (f.rexBombCounter || 0) + 1;
+    heavy = f.rexBombCounter >= 3;
+    if (heavy) f.rexBombCounter = 0;
+  }
   const bomb = {
     id: `B_${++bombSeq}`, type,
     x: (c + 0.5) * TILE_SIZE, y: (r + 0.5) * TILE_SIZE, c, r,
-    ownerId: f.id, range: f.bombRange, skinId: f.bombSkinId || 'classic',
+    ownerId: f.id, teamId: f.team, range: f.bombRange, skinId: f.bombSkinId || 'classic',
     blastId: f.explosionSkin || 'classic',
-    fuse: type === 'SHOCK' ? 1.35 : type === 'CRYO' ? 1.15 : type === 'C4' ? 30 : 2.35,
+    fuse: type === 'SHOCK' ? 1.35 : type === 'SMOKE' ? 0.85 : type === 'CRYO' ? 1.15 : type === 'C4' ? 30 : 2.35,
     bornAt: match.elapsedTime,
-    vx: 0, vy: 0, passThroughPlayers: new Set(), exploded: false, seed: Math.random() * 10
+    vx: 0, vy: 0, passThroughPlayers: new Set(), exploded: false, seed: Math.random() * 10,
+    isHeavy: heavy
   };
   bombs.push(bomb);
   updateBombPassThrough(bomb);
@@ -4000,6 +4100,22 @@ function placeBomb(f, type = 'NORMAL') {
   // 📊 Telemetria: bomba colocada
   if (isMyFighter(f)) telemetryBombPlaced(f.bombRange);
   return bomb;
+}
+
+function placeBombPair(f) {
+  const first = placeBomb(f, 'NORMAL');
+  if (!first) return;
+  if ((f.doubleBombs || 0) <= 0) return;
+  const ang = f.facingAngle || 0;
+  const cosA = Math.cos(ang), sinA = Math.sin(ang);
+  const dc = Math.abs(cosA) >= Math.abs(sinA) ? Math.sign(cosA) : 0;
+  const dr = dc === 0 ? Math.sign(sinA) : 0;
+  const g = worldToGrid(f.x, f.y);
+  const second = placeBomb(f, 'NORMAL', { c: g.c + dc, r: g.r + dr }, true);
+  if (second) {
+    f.doubleBombs--;
+    if (isMyFighter(f)) addFloatingLabel('BOMBA DUPLA!', f.x, f.y - 30, '#f472b6');
+  }
 }
 
 function useTactical(f) {
@@ -4046,6 +4162,34 @@ function tryDash(f) {
   // O primeiro dash deixa mais um disponível após um intervalo curto.
   f.dashCount = f.dashCount > 0 ? 0 : 1;
   doDash(f);
+}
+
+function useCharacterPower(f) {
+  if (!f || !f.alive) return false;
+  const chr = (typeof fighterCharacter === 'function') ? fighterCharacter(f) : null;
+  const cid = f.characterId || (chr && chr.id) || '';
+  if (f.powerCooldown > 0) {
+    if (isMyFighter(f)) addFloatingLabel('RECARGA', f.x, f.y - 30, '#94a3b8');
+    return false;
+  }
+  if (cid === 'kuro') {
+    f.phantomTimer = 2.5;
+    f.powerCooldownMax = 15; f.powerCooldown = 15;
+    spawnParticles(f.x, f.y, '#a78bfa', 14, 130, 0.4);
+    if (isMyFighter(f)) { SFX.playDash(); addFloatingLabel('PASSO FANTASMA', f.x, f.y - 30, '#a78bfa'); }
+    return true;
+  }
+  if (cid === 'flashy') {
+    f.flashyDashTimer = 0.35;
+    const spd = 380;
+    f.kbX += Math.cos(f.facingAngle) * spd;
+    f.kbY += Math.sin(f.facingAngle) * spd;
+    f.powerCooldownMax = 12; f.powerCooldown = 12;
+    spawnParticles(f.x, f.y, '#4ade80', 14, 150, 0.35);
+    if (isMyFighter(f)) { SFX.playDash(); addFloatingLabel('ARRANCADA', f.x, f.y - 30, '#4ade80'); }
+    return true;
+  }
+  return false;
 }
 
 function doDash(f) {
@@ -4096,6 +4240,7 @@ function explodeBomb(bomb) {
   }
   const bc = Math.floor(bomb.x / TILE_SIZE), br = Math.floor(bomb.y / TILE_SIZE);
   if (bomb.type === 'SHOCK') { SFX.playShockwave(); triggerShake(4.5, bomb.x, bomb.y); shockBlast(bomb, credit); }
+  else if (bomb.type === 'SMOKE') { smokeBlast(bomb, credit); }
   else if (bomb.type === 'CRYO') { SFX.playCryo(); cryoBlast(bomb, credit); }
   else crossBlast(bomb, credit, bc, br);
 }
@@ -4109,7 +4254,11 @@ function crossBlast(bomb, owner, bc, br) {
       if (!inBounds(c, r)) break;
       const t = grid[r][c];
       if (t === CELL.CRUSHED || t === CELL.PILLAR) break;
-      if (t === CELL.CRATE) { destroyCrate(c, r, false); if (owner === getHuman() && !match.demoMode) missionProgress('crates', 1); if (tutorial.active && owner === getHuman()) tutorialEvent('crate'); cells.push({ c, r }); break; }
+      if (t === CELL.CRATE) {
+        // Rex — Bomba Pesada: a explosão atravessa a PRIMEIRA caixa sem parar.
+        if (bomb.isHeavy && i === 1) { destroyCrate(c, r, false); if (owner === getHuman() && !match.demoMode) missionProgress('crates', 1); cells.push({ c, r }); continue; }
+        destroyCrate(c, r, false); if (owner === getHuman() && !match.demoMode) missionProgress('crates', 1); if (tutorial.active && owner === getHuman()) tutorialEvent('crate'); cells.push({ c, r }); break;
+      }
       if (t === CELL.AIRDROP_CRATE) { destroyCrate(c, r, true); if (owner === getHuman() && !match.demoMode) missionProgress('crates', 1); if (tutorial.active && owner === getHuman()) tutorialEvent('crate'); cells.push({ c, r }); break; }
       cells.push({ c, r });
     }
@@ -4125,7 +4274,26 @@ function crossBlast(bomb, owner, bc, br) {
   SFX.playExplosion(audibilityAt(bomb.x, bomb.y));
   triggerShake(bomb.type === 'C4' ? 7 : 5.5, bomb.x, bomb.y);
   damageInCells(cells, owner, bomb.type === 'C4' ? 2 : 1);
+  // Explosões queimam moitas (o grid volta a ficar limpo no local).
+  let burned = false;
+  for (const cell of cells) {
+    if (!inBounds(cell.c, cell.r)) continue;
+    if (grid[cell.r][cell.c] === CELL.BUSH) { grid[cell.r][cell.c] = CELL.FLOOR; burned = true; }
+  }
+  if (burned) markGridDirty();
   bombs.forEach(o => { if (o === bomb || o.exploded) return; if (cells.some(cell => cell.c === o.c && cell.r === o.r)) { o.fuse = 0.02; o.chainedFrom = owner; } });
+}
+
+function smokeBlast(bomb, owner) {
+  smokeZones.push({
+    id: ++explosionSeq, x: bomb.x, y: bomb.y,
+    radius: SMOKE_RADIUS, until: match.elapsedTime + SMOKE_DURATION,
+    ownerId: owner ? owner.id : (bomb.ownerId || ''),
+    teamId: owner ? owner.team : (bomb.teamId || 0)
+  });
+  if (smokeZones.length > 24) smokeZones.shift();
+  explosions.push({ id: ++explosionSeq, type: 'smoke', x: bomb.x, y: bomb.y, radius: SMOKE_RADIUS, cells: [], color: '#cbd5e1', timer: 0.5, maxTimer: 0.5 });
+  SFX.playBeep();
 }
 
 function damageInCells(cells, owner, amount) {
@@ -4142,6 +4310,8 @@ function shockBlast(bomb, owner) {
   explosions.push({ id: ++explosionSeq, type: 'shock', x: bomb.x, y: bomb.y, radius: radiusPx, cells: [], color: '#fbbf24', timer: 0.55, maxTimer: 0.55 });
   fighters.forEach(f => {
     if (!f.alive) return;
+    // Sem empurrão em aliados (zero fogo amigo absoluto).
+    if (owner && f !== owner && f.team !== 0 && f.team === owner.team) return;
     const dx = f.x - bomb.x, dy = f.y - bomb.y, d = Math.hypot(dx, dy);
     if (d > radiusPx || d < 0.001) return;
     const push = (1 - d / radiusPx) * 620;
@@ -4245,6 +4415,10 @@ function updateFighter(f, dt) {
   f.invulnTimer = Math.max(0, f.invulnTimer - dt);
   f.dashCooldown = Math.max(0, f.dashCooldown - dt);
   f.dashTimer = Math.max(0, f.dashTimer - dt);
+  f.powerCooldown = Math.max(0, f.powerCooldown - dt);
+  f.phantomTimer = Math.max(0, (f.phantomTimer || 0) - dt);
+  f.flashyDashTimer = Math.max(0, (f.flashyDashTimer || 0) - dt);
+  f.shieldPoof = Math.max(0, (f.shieldPoof || 0) - dt);
   f.portalCooldown = Math.max(0, f.portalCooldown - dt);
   if (!f.alive) return;
   const startCell = worldToGrid(f.x, f.y);
@@ -4474,10 +4648,26 @@ function botTryBomb(f, chance = 1) {
   return true;
 }
 
+function inSmokeAt(x, y) {
+  for (const z of smokeZones) {
+    if (match.elapsedTime > z.until) continue;
+    if (Math.hypot(x - z.x, y - z.y) <= z.radius) return z;
+  }
+  return null;
+}
+
 function botCanSee(f, o) {
   const d = Math.hypot(o.x - f.x, o.y - f.y);
   if (d > f.ai.vision) return false;
   if (o.inBush && !f.inBush && d > TILE_SIZE * 2.2) return false;
+  // Fumaça: quem está dentro some do alvo dos bots (a não ser que o bot
+  // esteja na mesma nuvem ou seja aliado do dono).
+  const zone = inSmokeAt(o.x, o.y);
+  if (zone) {
+    const sameZone = Math.hypot(f.x - zone.x, f.y - zone.y) <= zone.radius;
+    const ally = f.team !== 0 && f.team === zone.teamId;
+    if (!sameZone && !ally) return false;
+  }
   return true;
 }
 
@@ -4865,7 +5055,34 @@ function setBotFleeTarget(f) {
 
 function decideBotAction(f) {
   const danger = findDanger(f);
+  const chr = (typeof fighterCharacter === 'function') ? fighterCharacter(f) : null;
+  // Poderes ativos: Kuro usa para escapar atravessando bombas; Flashy usa
+  // para fechar distância/correr quando há ameaça.
+  if (chr && chr.power && chr.power.type === 'active' && f.powerCooldown <= 0) {
+    const foe = nearestEnemy(f, TILE_SIZE * 9);
+    if (chr.id === 'kuro' && danger) { useCharacterPower(f); f.ai.pathTimer = 0; return; }
+    if (chr.id === 'flashy' && (danger || foe)) {
+      if (foe) f.facingAngle = Math.atan2(foe.y - f.y, foe.x - f.x);
+      useCharacterPower(f);
+      if (danger) { f.ai.pathTimer = 0; return; }
+    }
+  }
   if (danger) { f.ai.pathTimer = 0; return; }
+
+  // Bots agressivos: usam o dash para fechar distância quando o alvo está
+  // algumas casas à frente (e têm recarga).
+  if (f.dashCooldown <= 0) {
+    const foe = nearestEnemy(f, TILE_SIZE * 9);
+    if (foe) {
+      const dd = Math.hypot(foe.x - f.x, foe.y - f.y);
+      if (dd > TILE_SIZE * 2.4 && dd < TILE_SIZE * 8 && Math.random() < 0.55) {
+        f.facingAngle = Math.atan2(foe.y - f.y, foe.x - f.x);
+        f.vx = Math.cos(f.facingAngle);
+        f.vy = Math.sin(f.facingAngle);
+        tryDash(f);
+      }
+    }
+  }
 
   // Se o bot está em cima de sua própria bomba, foge imediatamente
   const ownBomb = bombs.find(b => !b.exploded && b.ownerId === f.id &&
@@ -5082,7 +5299,7 @@ function updateStormAndAirdrops(dt) {
   // vermelho entre fechamentos sem perder vida.
   if (!match.demoMode && match.safeRing > 0) {
     match.stormTick += dt;
-    if (match.stormTick >= 1.25) {
+    if (match.stormTick >= 0.8) {
       match.stormTick = 0;
       const lo = match.safeRing, hi = GRID_SIZE - 1 - match.safeRing;
       for (const f of fighters) {
@@ -5105,6 +5322,14 @@ function updateStormAndAirdrops(dt) {
       activeAirdrop.landed = true;
       UI.airdropBanner.classList.add('hidden');
       const { c, r } = activeAirdrop;
+      // Airdrop esmagador: elimina quem estiver embaixo no instante do pouso.
+      const cx = (c + 0.5) * TILE_SIZE, cy = (r + 0.5) * TILE_SIZE;
+      for (const f of fighters) {
+        if (!f.alive) continue;
+        if (Math.hypot(f.x - cx, f.y - cy) > 0.85 * TILE_SIZE) continue;
+        eliminateFighter(f, null, true, 'airdrop');
+        spawnParticles(f.x, f.y, '#fbbf24', 18, 170, 0.6);
+      }
       if (inBounds(c, r) && (grid[r][c] === CELL.FLOOR || grid[r][c] === CELL.BUSH)) {
         grid[r][c] = CELL.AIRDROP_CRATE; markGridDirty();
         const wx = (c + 0.5) * TILE_SIZE, wy = (r + 0.5) * TILE_SIZE;
@@ -5216,9 +5441,11 @@ function checkMatchEnd(dt) {
   }
 
   if (match.demoMode) {
-    if (alive.length <= 1) {
+    // Mini-arena de aquecimento: reinicia de tempos em tempos e quando sobra
+    // só um vivo (o dano é zero no demo, então o relógio é a rede de segurança).
+    if (alive.length <= 1 || match.elapsedTime > 24) {
       match.demoRestart += dt;
-      if (match.demoRestart > 2.5) initArena(true, match.mode, match.mapId);
+      if (match.demoRestart > 1.2) initArena(true, match.mode, match.mapId);
     } else match.demoRestart = 0;
     return;
   }
@@ -5277,6 +5504,40 @@ function updateTeamsHUD(team1Alive, team2Alive) {
   } else {
     hudTeams.classList.add('hidden');
   }
+}
+
+function renderPodium(win) {
+  const box = document.getElementById('endPodium');
+  if (!box) return;
+  const alive = fighters.filter(f => f.alive);
+  const list = fighters.slice().sort((a, b) => {
+    const aWin = alive.includes(a) ? 1 : 0, bWin = alive.includes(b) ? 1 : 0;
+    if (aWin !== bWin) return bWin - aWin;
+    return (b.kills || 0) - (a.kills || 0);
+  }).slice(0, 3);
+  if (!list.length) { box.classList.add('hidden'); return; }
+  // Medalhas automáticas.
+  const topKills = fighters.reduce((m, f) => Math.max(m, f.kills || 0), 0);
+  const reviveName = (net && net.reviveCounts) ? Object.keys(net.reviveCounts).sort((a, b) => net.reviveCounts[b] - net.reviveCounts[a])[0] : null;
+  const survivor = alive.find(f => f.isHuman) || alive[0] || null;
+  const medalsFor = (f) => {
+    const out = [];
+    if (f === survivor && alive.length) out.push('🛡️ Sobrevivente');
+    if (topKills > 0 && (f.kills || 0) === topKills) out.push('👑 Rei das Explosões');
+    if (reviveName && f.name === reviveName) out.push('⚕️ Médico do Time');
+    if (f.isHuman) out.push(win ? '🏆 Campeão' : '💀 Guerreiro');
+    return out.slice(0, 2).join(' · ');
+  };
+  box.innerHTML = list.map((f, i) => {
+    const cls = i === 0 ? 'p1' : i === 1 ? 'p2' : 'p3';
+    return `<div class="podium-slot ${cls}">
+      <span class="podium-ava">${f.isHuman ? (GameState.state.profile.avatar || '🐍') : (f.avatar || '🤖')}</span>
+      <span class="podium-name">${escapeHtml(f.name || 'BOT')}</span>
+      <span class="podium-medal">${medalsFor(f)}</span>
+      <span class="podium-block">${i + 1}º</span>
+    </div>`;
+  }).join('');
+  box.classList.remove('hidden');
 }
 
 function endMatch(win, isTeamMode = false, opts = {}) {
@@ -5338,6 +5599,7 @@ function endMatch(win, isTeamMode = false, opts = {}) {
     UI.endSub.textContent = !winner ? dict.drawSub : (p2Won ? dict.p2Wins : dict.p1Wins);
     UI.endKills.textContent = winner ? winner.kills : 0;
     UI.endTime.textContent = formatTime(match.elapsedTime);
+    renderPodium(!!winner);
     UI.endModal.classList.remove('hidden');
     if (winner) SFX.playVictory(); else SFX.playHit();
     let localSummary = null;
@@ -5358,6 +5620,7 @@ function endMatch(win, isTeamMode = false, opts = {}) {
     UI.endSub.textContent = dict.drawSub;
     UI.endKills.textContent = human ? human.kills : 0;
     UI.endTime.textContent = formatTime(match.elapsedTime);
+    renderPodium(false);
     UI.endModal.classList.remove('hidden');
     SFX.playHit();
     if (opts.record !== false) recordCareer({ win: false, draw: true, kills: human ? human.kills : 0, mode: match.mode, time: match.elapsedTime, competitive: false, league: false });
@@ -5406,6 +5669,7 @@ function endMatch(win, isTeamMode = false, opts = {}) {
   // nunca as do bot aliado que porventura tenha sobrevivido.
   UI.endKills.textContent = human ? human.kills : 0;
   UI.endTime.textContent = formatTime(match.elapsedTime);
+  renderPodium(win);
   UI.endModal.classList.remove('hidden');
   
   if (win) SFX.playVictory(); else SFX.playHit();
@@ -5967,6 +6231,37 @@ function updateHUD() {
   const ammo = human.tacticalAmmo[human.tacticalType];
   UI.tacticalAmmo.textContent = ammo;
   UI.btnTactical.style.opacity = ammo > 0 ? '1' : '0.55';
+  if (UI.btnPower) {
+    const chr = (typeof fighterCharacter === 'function') ? fighterCharacter(human) : null;
+    const pw = chr && chr.power;
+    if (pw) {
+      UI.powerIcon.textContent = pw.icon;
+      if (UI.powerLabel) UI.powerLabel.textContent = pw.type === 'active' ? 'PODER' : 'PASSIVO';
+      if (pw.type === 'active') {
+        const pct = (human.powerCooldown > 0 && human.powerCooldownMax > 0)
+          ? clamp(1 - human.powerCooldown / human.powerCooldownMax, 0, 1) : 1;
+        UI.powerFill.style.height = `${Math.round(pct * 100)}%`;
+        UI.powerBadge.textContent = human.powerCooldown > 0 ? Math.ceil(human.powerCooldown) + 's' : 'F';
+        UI.btnPower.style.opacity = human.powerCooldown > 0 ? '0.6' : '1';
+      } else if (chr.id === 'rex') {
+        UI.powerFill.style.height = '100%';
+        UI.powerBadge.textContent = `${human.rexBombCounter || 0}/3`;
+        UI.btnPower.style.opacity = '1';
+      } else if (chr.id === 'volt') {
+        UI.powerFill.style.height = human.voltShield ? '100%' : '0%';
+        UI.powerBadge.textContent = human.voltShield ? '🛡️' : '0';
+        UI.btnPower.style.opacity = human.voltShield ? '1' : '0.55';
+      } else if (chr.id === 'clara') {
+        UI.powerFill.style.height = '100%';
+        UI.powerBadge.textContent = '60%';
+        UI.btnPower.style.opacity = '0.85';
+      } else if (chr.id === 'brutus') {
+        UI.powerFill.style.height = '100%';
+        UI.powerBadge.textContent = '2x';
+        UI.btnPower.style.opacity = '0.85';
+      }
+    }
+  }
   const dashPct = human.dashCooldown > 0
     ? Math.round(clamp(1 - human.dashCooldown / human.dashCooldownMax, 0, 1) * 100) : 100;
   UI.dashFill.style.height = `${dashPct}%`;
@@ -6003,8 +6298,8 @@ let selectedMap = 'NEON';
 let pendingEventMatch = false;
 
 const KEYMAP = {
-  p1: { up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'], bomb: ['Space'], dash: ['ShiftLeft'], tactical: ['KeyE'], cycle: ['KeyQ'] },
-  p2: { up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'], bomb: ['Enter', 'NumpadEnter'], dash: ['ShiftRight'], tactical: ['Period', 'NumpadDecimal'], cycle: ['Comma'] }
+  p1: { up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'], bomb: ['Space'], dash: ['ShiftLeft'], tactical: ['KeyE'], cycle: ['KeyQ'], power: ['KeyF'] },
+  p2: { up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'], bomb: ['Enter', 'NumpadEnter'], dash: ['ShiftRight'], tactical: ['Period', 'NumpadDecimal'], cycle: ['Comma'], power: ['Slash'] }
 };
 
 const PAD_BUTTONS = [
@@ -6063,10 +6358,11 @@ function humanAlive() { const h = getHuman(); return !!(h && h.alive && match.ru
 
 function performAction(f, action) {
   if (!f || !f.alive || !match.running) return;
-  if (action === 'bomb') { placeBomb(f, 'NORMAL'); updateHUD(); }
+  if (action === 'bomb') { placeBombPair(f); updateHUD(); }
   else if (action === 'tactical') useTactical(f);
   else if (action === 'cycle') cycleTactical(f);
   else if (action === 'dash') { tryDash(f); updateHUD(); }
+  else if (action === 'power') { if (!useCharacterPower(f)) tryDash(f); updateHUD(); }
 }
 
 function handleActionInput(slot, f, action) {
@@ -7165,7 +7461,7 @@ function setShopTab(tab) {
     btn.classList.toggle('active', btn.dataset.shopTab === shopTab);
   });
   const reset = document.getElementById('btnShopDefault');
-  const defaults = { skins: 'viper', bombs: 'classic', explosions: 'classic', trails: 'none', avatars: 'default' };
+  const defaults = { skins: GameState.skinForCharacter(getMyCharacterId()), bombs: 'classic', explosions: 'classic', trails: 'none', avatars: 'default' };
   if (reset) {
     const bucket = shopTab === 'bombs' ? GameState.state.bombs
       : shopTab === 'skins' ? GameState.state.skins
@@ -7244,15 +7540,37 @@ function renderShop() {
   const dict = I18N[currentLang] || {};
   const coins = document.getElementById('shopCoins');
   if (coins) coins.textContent = GameState.state.coins;
+  // Seletor de herói: cada personagem tem suas 4 skins.
+  const picker = document.getElementById('charPicker');
+  if (picker) {
+    const mine = getMyCharacterId();
+    picker.innerHTML = CHARACTERS.map(c => {
+      const skinId = GameState.skinForCharacter(c.id);
+      const def = (typeof CharacterSkinRenderer !== 'undefined') ? CharacterSkinRenderer.def(c.id, skinId) : null;
+      const swatch = (def && def.body) || c.color;
+      return `<button type="button" class="char-pick${c.id === mine ? ' active' : ''}" data-char-pick="${c.id}">
+        <span class="char-pick-dot" style="background:${swatch}"></span>${c.emoji} ${c.name}
+      </button>`;
+    }).join('');
+  }
   SHOP_TABS.forEach(kind => {
     const grid = document.getElementById(SHOP_GRID_IDS[kind]);
     if (!grid) return;
     // Os 8 itens compráveis da aba (o padrão continua disponível no botão
     // "usar padrão" para quem já trocou de cosmético).
-    grid.innerHTML = cosmeticCatalog(kind)
-      .filter(item => item.rarity !== 'starter')
-      .map(item => shopItemHtml(kind, item, dict))
-      .join('');
+    if (kind === 'skins') {
+      // Abas por personagem dentro da aba SKINS: cada herói mostra seus 4 visuais.
+      grid.innerHTML = CHARACTERS.map(chr => {
+        const items = CHARACTER_SKINS.filter(s => s.characterId === chr.id);
+        const head = `<div class="shop-char-head" style="grid-column:1/-1">${chr.emoji} ${chr.name.toUpperCase()} <span>${chr.title || ''}</span></div>`;
+        return head + items.map(item => shopItemHtml(kind, item, dict)).join('');
+      }).join('');
+    } else {
+      grid.innerHTML = cosmeticCatalog(kind)
+        .filter(item => item.rarity !== 'starter')
+        .map(item => shopItemHtml(kind, item, dict))
+        .join('');
+    }
     grid.classList.toggle('hidden', kind !== shopTab);
   });
   document.querySelectorAll('[data-shop-tab]').forEach(btn => {
@@ -7281,7 +7599,7 @@ const previewState = { kind: null, id: null, item: null, raf: 0 };
 
 function equippedIdFor(kind) {
   if (kind === 'bombs') return GameState.state.bombs.equipped;
-  if (kind === 'skins') return GameState.state.skins.equipped;
+  if (kind === 'skins') return GameState.skinForCharacter(getMyCharacterId());
   return GameState.state.cosmetics[kind].equipped;
 }
 
@@ -7395,6 +7713,21 @@ function drawPreviewItem(p, w, h, kind, item, t) {
   };
 
   if (kind === 'skins') {
+    const spriteImg = (typeof CharacterSkinRenderer !== 'undefined' && item.characterId)
+      ? CharacterSkinRenderer.get(item.characterId, item.id) : null;
+    if (spriteImg) {
+      aura(item.accent || swatch, 82);
+      const bob = Math.sin(t * 2.6) * 3;
+      const ah = h * 0.64;
+      const aw = ah;
+      const sy = h * 0.16 + bob;
+      p.save();
+      p.fillStyle = 'rgba(0,0,0,0.4)';
+      p.beginPath(); p.ellipse(cx, h * 0.82, 30, 8, 0, 0, Math.PI * 2); p.fill();
+      p.drawImage(spriteImg, cx - aw / 2, sy, aw, ah);
+      p.restore();
+      return;
+    }
     aura(item.accent || swatch, 82);
     const bob = Math.sin(t * 3) * 3;
     const cy = h * 0.54 + bob;
@@ -7768,6 +8101,7 @@ function refreshDemo() {
 }
 
 function bindUI() {
+  bindHudEditor();
   document.getElementById('langPT').addEventListener('click', () => { applyLanguage('pt'); savePrefs({ lang: 'pt' }); setSelectedMode(selectedMode); updatePadStatus(); updateCareerUI(); refreshLobbyScreens(); });
   document.getElementById('langEN').addEventListener('click', () => { applyLanguage('en'); savePrefs({ lang: 'en' }); setSelectedMode(selectedMode); updatePadStatus(); updateCareerUI(); refreshLobbyScreens(); });
   document.querySelectorAll('.lobby-section-head').forEach(btn => btn.addEventListener('click', () => switchLobbyTab(btn.dataset.lobbyTab)));
@@ -7863,6 +8197,14 @@ function bindUI() {
   const chatBtns = document.querySelectorAll('#hudChatQuick .hud-chat-btn');
   chatBtns.forEach(btn => {
     btn.addEventListener('click', () => {
+      if (btn.dataset.ping) {
+        const h = getHuman();
+        if (h && typeof netSendTacPing === 'function') {
+          netSendTacPing(h.x, h.y, btn.dataset.ping);
+          addFloatingLabel(btn.dataset.ping.toUpperCase(), h.x, h.y - 30, '#22d3ee');
+        }
+        return;
+      }
       const kind = btn.getAttribute('data-chat');
       const dict = I18N[currentLang] || {};
       const text = dict[`chat${kind.charAt(0).toUpperCase() + kind.slice(1)}`] || kind;
@@ -8164,6 +8506,16 @@ function bindUI() {
       if (UI.startScreen && !UI.startScreen.classList.contains('hidden')) refreshDemo();
     });
   });
+  document.addEventListener('click', e => {
+    const pick = e.target && e.target.closest ? e.target.closest('[data-char-pick]') : null;
+    if (!pick) return;
+    const id = pick.dataset.charPick;
+    if (typeof CHARACTER_MAP === 'undefined' || !CHARACTER_MAP[id]) return;
+    GameState.setProfile({ character: id });
+    if (typeof setMyCharacterId === 'function') setMyCharacterId(id);
+    renderShop();
+    refreshDemo();
+  });
   onEl('btnShopDefault', 'click', () => {
     const kind = shopTab;
     const def = GameState.defaultIdFor(kind);
@@ -8414,6 +8766,7 @@ function bindUI() {
   bindPress('btnTactical', mainAction('tactical'));
   bindPress('btnCycleTactical', mainAction('cycle'));
   bindPress('btnDash', mainAction('dash'));
+  bindPress('btnPower', mainAction('power'));
   document.getElementById('btnMuteHud').addEventListener('click', () => {
     SFX.init();
     const m = SFX.toggleMute();
@@ -8523,14 +8876,22 @@ function bindUI() {
     const code = e.code;
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter'].includes(code)) e.preventDefault();
     keys.add(code);
-    if (e.repeat || !match.running || match.demoMode) return;
+    if (match.demoMode) {
+      // Aquecimento no lobby: Espaço planta uma bomba de treino (sem dano).
+      if (!e.repeat && match.running && code === 'Space') {
+        const h = getHuman();
+        if (h && h.alive) { SFX.init(); placeBomb(h, 'NORMAL'); SFX.playPlaceBomb(); }
+      }
+      return;
+    }
+    if (e.repeat || !match.running) return;
     if (!UI.startScreen.classList.contains('hidden')) return;
     for (const slot of match.localControls) {
       const map = KEYMAP[slot];
       if (!map) continue;
       const f = fighterForControl(slot);
       if (!f) continue;
-      for (const action of ['bomb', 'dash', 'tactical', 'cycle']) {
+      for (const action of ['bomb', 'dash', 'tactical', 'cycle', 'power']) {
         if (map[action].includes(code)) { handleActionInput(slot, f, action); return; }
       }
     }
@@ -8613,6 +8974,206 @@ function resetJoystick() {
 }
 
 /* ========================================================================
+   15.1 EDITOR DE HUD (drag & drop, tamanho e opacidade)
+   ======================================================================== */
+const HUD_LAYOUT_KEY = 'blastRoyaleHudLayoutV1';
+const HUD_EDIT_TARGETS = [
+  { id: 'joy', label: 'Joystick', sel: '#joystickBase' },
+  { id: 'bomb', label: 'Bomba', sel: '#btnBomb' },
+  { id: 'power', label: 'Poder', sel: '#btnPower' },
+  { id: 'tactical', label: 'Tático', sel: '#hudTacticalWrap' },
+  { id: 'chat', label: 'Chat/Ping', sel: '#hudChatQuick' },
+  { id: 'radar', label: 'Minimapa', sel: '#hudRadarWrap' }
+];
+const hudEdit = { active: false, selected: 'joy', state: {}, drag: null, wasHidden: false, layerZ: '' };
+
+function loadHudLayout() {
+  try { return JSON.parse(localStorage.getItem(HUD_LAYOUT_KEY) || 'null') || {}; }
+  catch (e) { return {}; }
+}
+function persistHudLayout(map) {
+  try { localStorage.setItem(HUD_LAYOUT_KEY, JSON.stringify(map)); } catch (e) {}
+}
+function hudTargetEl(def) { return document.querySelector(def.sel); }
+function clearHudInline(el) {
+  if (!el) return;
+  el.style.position = '';
+  el.style.left = '';
+  el.style.top = '';
+  el.style.transform = '';
+  el.style.opacity = '';
+  el.style.zIndex = '';
+  el.classList.remove('hud-edit-target');
+}
+function applyHudLayout() {
+  const cfg = loadHudLayout();
+  HUD_EDIT_TARGETS.forEach(def => {
+    const el = hudTargetEl(def);
+    if (!el) return;
+    const c = cfg[def.id];
+    if (!c) { clearHudInline(el); return; }
+    el.style.position = 'fixed';
+    el.style.left = `${clamp(Number(c.x) || 0, 0, 100)}%`;
+    el.style.top = `${clamp(Number(c.y) || 0, 0, 100)}%`;
+    el.style.transform = `translate(-50%,-50%) scale(${clamp(Number(c.s) || 100, 70, 140) / 100})`;
+    el.style.opacity = clamp(Number(c.a) || 100, 30, 100) / 100;
+    el.style.zIndex = '21';
+  });
+}
+function hudEditorSelect(id) {
+  hudEdit.selected = id;
+  const def = HUD_EDIT_TARGETS.find(t => t.id === id) || HUD_EDIT_TARGETS[0];
+  const st = hudEdit.state[def.id] || { s: 100, a: 100 };
+  const label = document.getElementById('hudEditorLabel');
+  if (label) label.textContent = def.label;
+  const size = document.getElementById('hudSize');
+  const alpha = document.getElementById('hudAlpha');
+  if (size) size.value = st.s;
+  if (alpha) alpha.value = st.a;
+  const sv = document.getElementById('hudSizeVal'); if (sv) sv.textContent = st.s + '%';
+  const av = document.getElementById('hudAlphaVal'); if (av) av.textContent = st.a + '%';
+  document.querySelectorAll('#hudEditorTargets button').forEach(b => b.classList.toggle('active', b.dataset.hudTarget === id));
+}
+function hudEditorApplySelected() {
+  const def = HUD_EDIT_TARGETS.find(t => t.id === hudEdit.selected);
+  if (!def) return;
+  const el = hudTargetEl(def);
+  const st = hudEdit.state[def.id] || { s: 100, a: 100 };
+  if (el) {
+    el.style.transform = `translate(-50%,-50%) scale(${st.s / 100})`;
+    el.style.opacity = st.a / 100;
+  }
+}
+function openHudEditor() {
+  if (hudEdit.active) return;
+  hudEdit.active = true;
+  hudEdit.wasHidden = document.getElementById('hudLayer') ? document.getElementById('hudLayer').classList.contains('hidden') : true;
+  if (document.getElementById('hudLayer')) {
+    hudEdit.layerZ = document.getElementById('hudLayer').style.zIndex;
+    document.getElementById('hudLayer').classList.remove('hidden');
+    document.getElementById('hudLayer').style.zIndex = '65';
+  }
+  const editor = document.getElementById('hudEditor');
+  if (editor) { editor.classList.remove('hidden'); editor.setAttribute('aria-hidden', 'false'); }
+  // Elementos opcionais (joystick/chat) precisam estar visíveis para arrastar.
+  const joyWrap = document.getElementById('floatingJoystickContainer');
+  hudEdit.joyHidden = !!(joyWrap && joyWrap.classList.contains('hidden'));
+  if (joyWrap) joyWrap.classList.remove('hidden');
+  const chatQuick = document.getElementById('hudChatQuick');
+  hudEdit.chatHidden = !!(chatQuick && chatQuick.classList.contains('hidden'));
+  if (chatQuick) chatQuick.classList.remove('hidden');
+  const saved = loadHudLayout();
+  hudEdit.state = {};
+  HUD_EDIT_TARGETS.forEach(def => {
+    const el = hudTargetEl(def);
+    if (!el) return;
+    const c = saved[def.id] || null;
+    hudEdit.state[def.id] = { s: c ? clamp(Number(c.s) || 100, 70, 140) : 100, a: c ? clamp(Number(c.a) || 100, 30, 100) : 100 };
+    if (c) {
+      el.style.position = 'fixed';
+      el.style.left = `${clamp(Number(c.x) || 0, 0, 100)}%`;
+      el.style.top = `${clamp(Number(c.y) || 0, 0, 100)}%`;
+      el.style.transform = `translate(-50%,-50%) scale(${c.s / 100})`;
+      el.style.opacity = c.a / 100;
+      el.style.zIndex = '66';
+    } else {
+      const r = el.getBoundingClientRect();
+      el.style.position = 'fixed';
+      el.style.left = `${r.left + r.width / 2}px`;
+      el.style.top = `${r.top + r.height / 2}px`;
+      el.style.transform = 'translate(-50%,-50%) scale(1)';
+      el.style.opacity = '1';
+      el.style.zIndex = '66';
+    }
+    el.classList.add('hud-edit-target');
+    el.onpointerdown = e => {
+      e.preventDefault(); e.stopPropagation();
+      hudEditorSelect(def.id);
+      const r = el.getBoundingClientRect();
+      hudEdit.drag = { el, ox: e.clientX - (r.left + r.width / 2), oy: e.clientY - (r.top + r.height / 2) };
+    };
+  });
+  const targets = document.getElementById('hudEditorTargets');
+  if (targets) {
+    targets.innerHTML = HUD_EDIT_TARGETS.map(d => `<button type="button" data-hud-target="${d.id}">${d.label}</button>`).join('');
+    targets.querySelectorAll('button').forEach(b => b.addEventListener('click', () => hudEditorSelect(b.dataset.hudTarget)));
+  }
+  hudEditorSelect('joy');
+}
+function closeHudEditor(apply) {
+  hudEdit.active = false;
+  hudEdit.drag = null;
+  const editor = document.getElementById('hudEditor');
+  if (editor) { editor.classList.add('hidden'); editor.setAttribute('aria-hidden', 'true'); }
+  HUD_EDIT_TARGETS.forEach(def => {
+    const el = hudTargetEl(def);
+    if (!el) return;
+    el.onpointerdown = null;
+    clearHudInline(el);
+  });
+  if (document.getElementById('hudLayer')) {
+    document.getElementById('hudLayer').style.zIndex = hudEdit.layerZ || '';
+    if (hudEdit.wasHidden) document.getElementById('hudLayer').classList.add('hidden');
+  }
+  const joyWrap = document.getElementById('floatingJoystickContainer');
+  if (joyWrap && hudEdit.joyHidden) joyWrap.classList.add('hidden');
+  const chatQuick = document.getElementById('hudChatQuick');
+  if (chatQuick && hudEdit.chatHidden) chatQuick.classList.add('hidden');
+  if (apply) applyHudLayout();
+}
+function bindHudEditor() {
+  const btn = document.getElementById('btnHudEditor');
+  if (btn) btn.addEventListener('click', () => openHudEditor());
+  const size = document.getElementById('hudSize');
+  if (size) size.addEventListener('input', () => {
+    const st = hudEdit.state[hudEdit.selected] || (hudEdit.state[hudEdit.selected] = { s: 100, a: 100 });
+    st.s = clamp(parseInt(size.value, 10) || 100, 70, 140);
+    const sv = document.getElementById('hudSizeVal'); if (sv) sv.textContent = st.s + '%';
+    hudEditorApplySelected();
+  });
+  const alpha = document.getElementById('hudAlpha');
+  if (alpha) alpha.addEventListener('input', () => {
+    const st = hudEdit.state[hudEdit.selected] || (hudEdit.state[hudEdit.selected] = { s: 100, a: 100 });
+    st.a = clamp(parseInt(alpha.value, 10) || 100, 30, 100);
+    const av = document.getElementById('hudAlphaVal'); if (av) av.textContent = st.a + '%';
+    hudEditorApplySelected();
+  });
+  const save = document.getElementById('hudEditorSave');
+  if (save) save.addEventListener('click', () => {
+    const cfg = {};
+    HUD_EDIT_TARGETS.forEach(def => {
+      const el = hudTargetEl(def);
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      const st = hudEdit.state[def.id] || { s: 100, a: 100 };
+      cfg[def.id] = {
+        x: Math.round(clamp((r.left + r.width / 2) / Math.max(1, viewW), 0, 1) * 1000) / 10,
+        y: Math.round(clamp((r.top + r.height / 2) / Math.max(1, viewH), 0, 1) * 1000) / 10,
+        s: st.s, a: st.a
+      };
+    });
+    persistHudLayout(cfg);
+    closeHudEditor(true);
+  });
+  const cancel = document.getElementById('hudEditorCancel');
+  if (cancel) cancel.addEventListener('click', () => closeHudEditor(true));
+  const reset = document.getElementById('hudEditorReset');
+  if (reset) reset.addEventListener('click', () => {
+    try { localStorage.removeItem(HUD_LAYOUT_KEY); } catch (e) {}
+    closeHudEditor(true);
+  });
+  window.addEventListener('pointermove', e => {
+    if (!hudEdit.active || !hudEdit.drag) return;
+    const el = hudEdit.drag.el;
+    el.style.left = `${clamp(e.clientX - hudEdit.drag.ox, 0, viewW)}px`;
+    el.style.top = `${clamp(e.clientY - hudEdit.drag.oy, 0, viewH)}px`;
+  });
+  window.addEventListener('pointerup', () => { hudEdit.drag = null; });
+  window.addEventListener('pointercancel', () => { hudEdit.drag = null; });
+  applyHudLayout();
+}
+
+/* ========================================================================
    16. MAIN UPDATE LOOP
    ======================================================================== */
 let hudAccum = 0;
@@ -8649,6 +9210,7 @@ function update(dt) {
   match.elapsedTime += dt;
   if (match.shake > 0.05) { match.shake *= Math.exp(-18 * dt); if (match.shake < 0.05) match.shake = 0; }
   for (const [key, val] of cryoTiles.entries()) { const left = val - dt; if (left <= 0) cryoTiles.delete(key); else cryoTiles.set(key, left); }
+  for (let i = smokeZones.length - 1; i >= 0; i--) if (smokeZones[i].until <= match.elapsedTime) smokeZones.splice(i, 1);
   if (match.mode !== 'TUTORIAL') updateStormAndAirdrops(dt);
   updateHumanInput();
   for (const f of fighters) {
