@@ -4,9 +4,9 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>Blast Royale — Tactical Bomb Arena</title>
-<link rel="stylesheet" href="tailwind.css?v=131" />
-<link rel="stylesheet" href="style.css?v=131" />
-<link rel="stylesheet" href="ui-extra.css?v=131" />
+<link rel="stylesheet" href="tailwind.css?v=133" />
+<link rel="stylesheet" href="style.css?v=133" />
+<link rel="stylesheet" href="ui-extra.css?v=133" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,600;0,700;1,700&family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
@@ -857,6 +857,9 @@
           <div class="lobby-hostcfg" id="lobbyHostCfg">
             <span class="net-server-label">Mapa da arena (líder)</span>
             <div class="net-mode-row" id="lobbyMapRow"></div>
+            <div class="net-mode-row">
+              <button id="btnFillBots" type="button" class="net-mode-btn" aria-pressed="true">🤖 Completar com Bots</button>
+            </div>
           </div>
         </div>
       </div>
@@ -1070,6 +1073,7 @@
       </div>
       <input id="setDeadzone" type="range" min="5" max="45" step="1" value="22" class="settings-range" aria-label="Zona morta do analógico" />
       <button id="btnHudEditor" type="button" class="settings-hud-btn">🎛️ Personalizar Controles (HUD)</button>
+      <button id="btnKeybinds" type="button" class="settings-hud-btn">⌨️ Personalizar Teclas</button>
     </div>
 
     <div class="settings-group">
@@ -1428,11 +1432,27 @@
   </div>
 </div>
 
-<script src="characters.js?v=131"></script>
-    <script src="script.js?v=131"></script>
-<script src="script2.js?v=131"></script>
-<script src="firebase-sync.js?v=131"></script>
-<script src="social.js?v=131"></script>
+<!-- ================= PERSONALIZAR TECLAS ================= -->
+<div id="keybindModal" class="keybind-modal hidden" role="dialog" aria-label="Personalizar teclas">
+  <div class="keybind-card">
+    <div class="keybind-head">
+      <span>⌨️ PERSONALIZAR TECLAS</span>
+      <button id="btnKeybindClose" type="button" aria-label="Fechar">✕</button>
+    </div>
+    <div id="keybindList" class="keybind-list"></div>
+    <div class="keybind-actions">
+      <button id="btnKeybindReset" type="button">↩ RESTAURAR PADRÃO</button>
+      <button id="btnKeybindDone" type="button" class="primary">SALVAR E FECHAR</button>
+    </div>
+    <p class="keybind-hint">Clique em uma tecla e pressione a nova tecla. ESC cancela.</p>
+  </div>
+</div>
+
+<script src="characters.js?v=133"></script>
+    <script src="script.js?v=133"></script>
+<script src="script2.js?v=133"></script>
+<script src="firebase-sync.js?v=133"></script>
+<script src="social.js?v=133"></script>
 <!-- Filtros SVG para simulação de daltonismo (acessibilidade) -->
 <svg width="0" height="0" style="position:absolute">
   <defs>

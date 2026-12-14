@@ -94,7 +94,7 @@ function createArena(init) {
   };
 
   (Array.isArray(init.fighters) ? init.fighters : []).forEach((d, idx) => {
-    const dev = String(d.dev || ('p' + (idx + 1)));
+    const dev = String(d.dev || d.d || ('p' + (idx + 1)));
     const ammo = Array.isArray(d.ta) ? d.ta : [];
     const f = {
       id: String(d.i || ('F_' + idx)),
@@ -153,6 +153,8 @@ function createArena(init) {
       powerCooldownMax: 0,
       doubleBombs: 0,           // cargas de Bomba Dupla
       shieldPoof: 0,
+      isBot: /^bot/.test(String(dev || '')),
+      botThink: Math.random() * 0.15, botBombCd: 0.8 + Math.random() * 1.5, botGoal: null, botFleeing: false, botFleeUntil: 0,
       reviveFrom: null          // Clara — revive de quem
     };
     if (f.characterId === 'brutus') f.canKick = true;
@@ -603,6 +605,217 @@ function createArena(init) {
     }
   }
 
+  /* ========================= IA DOS BOTS (SERVIDOR) =========================
+     Bots preenchem assentos vazios de salas online. Pensam a cada ~0,2 s:
+     fogem de explosões, caçam o inimigo mais próximo, quebram caixas e plantam
+     bomba quando têm rota de fuga. Movimento usa o mesmo input autoritativo. */
+  function botBlastCells(c, r, range, isHeavy) {
+    const cells = [{ c, r }];
+    for (const [dx, dy] of DIRS) {
+      for (let i = 1; i <= range; i++) {
+        const nc = c + dx * i, nr = r + dy * i;
+        if (!inBounds(nc, nr)) break;
+        const t = st.grid[nr][nc];
+        if (t === CELL.CRUSHED || t === CELL.PILLAR) break;
+        cells.push({ c: nc, r: nr });
+        if (t === CELL.CRATE || t === CELL.AIRDROP_CRATE) break;
+      }
+    }
+    return cells;
+  }
+
+  function botThreatCells() {
+    const set = new Set();
+    for (const b of st.bombs) {
+      if (b.exploded) continue;
+      for (const cell of botBlastCells(b.c, b.r, b.range, b.isHeavy)) set.add(cell.c + ',' + cell.r);
+    }
+    return set;
+  }
+
+  function botBfsStep(f, sc, sr, threats, goalCheck) {
+    const startKey = sc + ',' + sr;
+    const queue = [{ c: sc, r: sr, first: null, d: 0 }];
+    const seen = new Set([startKey]);
+    let nodes = 0;
+    while (queue.length && nodes++ < 700) {
+      const cur = queue.shift();
+      if (goalCheck(cur.c, cur.r, cur.d)) {
+        return cur.first || { c: cur.c, r: cur.r };
+      }
+      if (cur.d >= 15) continue;
+      for (const [dx, dy] of DIRS) {
+        const nc = cur.c + dx, nr = cur.r + dy;
+        const key = nc + ',' + nr;
+        if (seen.has(key)) continue;
+        if (!walkable(nc, nr, f)) continue;
+        if (threats.has(key) && !(nc === sc && nr === sr)) continue;
+        seen.add(key);
+        queue.push({ c: nc, r: nr, first: cur.first || { c: nc, r: nr }, d: cur.d + 1 });
+      }
+    }
+    return null;
+  }
+
+  function botEscapeStep(f, sc, sr, threats) {
+    const safe = botBfsStep(f, sc, sr, threats, (c, r, d) => d >= 2 && !threats.has(c + ',' + r));
+    if (safe) return safe;
+    // Rota segura pode exigir atravessar a área da explosão antes do pavio.
+    const rush = botBfsStep(f, sc, sr, new Set(), (c, r, d) => d >= 2 && !threats.has(c + ',' + r));
+    if (rush) return rush;
+    // Sem rota 100% segura: pelo menos se afasta da célula ameaçada.
+    let best = null, bestScore = -Infinity;
+    for (const [dx, dy] of DIRS) {
+      const nc = sc + dx, nr = sr + dy;
+      if (!walkable(nc, nr, f)) continue;
+      let score = 0;
+      for (const b of st.bombs) {
+        if (b.exploded) continue;
+        score += Math.hypot((nc + 0.5) * TILE - b.x, (nr + 0.5) * TILE - b.y);
+      }
+      if (score > bestScore) { bestScore = score; best = { c: nc, r: nr }; }
+    }
+    return best;
+  }
+
+  function botNearestEnemy(f) {
+    let best = null, bestD = Infinity;
+    for (const o of st.fighters) {
+      if (!o.alive || o === f) continue;
+      if (st.teamMode && f.team !== 0 && o.team === f.team) continue;
+      const d = Math.hypot(o.x - f.x, o.y - f.y);
+      if (d < bestD) { bestD = d; best = o; }
+    }
+    return best;
+  }
+
+  function botTryPlant(f, target, g, threats) {
+    if (st.elapsed < f.botBombCd) return false;
+    if (f.activeBombs >= f.maxBombs) return false;
+    if (st.bombs.some(b => !b.exploded && b.c === g.c && b.r === g.r)) return false;
+    const cells = botBlastCells(g.c, g.r, f.bombRange, f.characterId === 'rex' && f.rexBombCounter >= 2);
+    const cellSet = new Set(cells.map(c => c.c + ',' + c.r));
+    let hitsEnemy = false, hitsCrate = false;
+    if (target) {
+      const tg = worldToGrid(target.x, target.y);
+      if (cellSet.has(tg.c + ',' + tg.r)) hitsEnemy = true;
+    }
+    for (const cell of cells) {
+      const t = st.grid[cell.r][cell.c];
+      if (t === CELL.CRATE || t === CELL.AIRDROP_CRATE) { hitsCrate = true; break; }
+    }
+    if (!hitsEnemy && !hitsCrate) return false;
+    // Nunca detonar um aliado de time.
+    if (st.teamMode && f.team !== 0 && st.fighters.some(o => o.alive && o !== f && o.team === f.team && cellSet.has(Math.floor(o.x / TILE) + ',' + Math.floor(o.y / TILE)))) return false;
+    // Escolhe uma rota que termine fora da explosão. Pode atravessar a área
+    // antes do pavio (2,35 s), como um jogador faria.
+    const newThreat = new Set(threats);
+    for (const cell of cells) newThreat.add(cell.c + ',' + cell.r);
+    const escapeStep = botBfsStep(f, g.c, g.r, new Set(), (c, r, d) => d >= 2 && !newThreat.has(c + ',' + r));
+    if (!escapeStep) return false;
+    if (!placeBomb(f, 'NORMAL')) return false;
+    f.botBombCd = st.elapsed + 1.2 + Math.random() * 1.4;
+    f.botFleeing = true;
+    f.botGoal = escapeStep;
+    f.botFleeUntil = st.elapsed + 1.8;
+    return true;
+  }
+
+  function updateBot(f, dt) {
+    if (!f.alive) return;
+    f.botThink -= dt;
+    if (f.botThink > 0) {
+      if (f.botGoal) {
+        const ct = center(f.botGoal.c, f.botGoal.r);
+        const dx = ct.x - f.x, dy = ct.y - f.y;
+        const d = Math.hypot(dx, dy);
+        if (d > 5) { f.inputX = dx / d; f.inputY = dy / d; }
+        else { f.botGoal = null; f.botFleeing = false; f.inputX = 0; f.inputY = 0; }
+      }
+      return;
+    }
+    f.botThink = 0.18 + Math.random() * 0.14;
+    const g = worldToGrid(f.x, f.y);
+    const threats = botThreatCells();
+    const key = g.c + ',' + g.r;
+    const inDanger = threats.has(key);
+    // Fuga pós-plantio: continua correndo até sair do raio da própria bomba.
+    if (f.botFleeing && st.elapsed < (f.botFleeUntil || 0)) {
+      const step = botBfsStep(f, g.c, g.r, new Set(), (c, r, d) => d >= 2 && !threats.has(c + ',' + r))
+        || botEscapeStep(f, g.c, g.r, threats);
+      if (step) {
+        const ct = center(step.c, step.r);
+        const dx = ct.x - f.x, dy = ct.y - f.y, dd = Math.hypot(dx, dy) || 1;
+        f.botGoal = step;
+        f.inputX = dx / dd; f.inputY = dy / dd;
+        return;
+      }
+    }
+    const target = botNearestEnemy(f);
+    f.botFleeing = false;
+    f.botGoal = null;
+
+    // Zona: fora do anel, corre para o centro.
+    let goalCell = null;
+    if (st.safeRing > 0) {
+      const lo = st.safeRing, hi = st.size - 1 - st.safeRing;
+      if (g.c < lo || g.c > hi || g.r < lo || g.r > hi) goalCell = { c: st.mid | 0, r: st.mid | 0 };
+    }
+    if (inDanger) {
+      const step = botEscapeStep(f, g.c, g.r, threats);
+      if (step) { f.botGoal = step; f.botFleeing = true; }
+    } else {
+      if (!goalCell && target) {
+        const tg = worldToGrid(target.x, target.y);
+        goalCell = { c: tg.c, r: tg.r };
+      }
+      if (!goalCell) {
+        // Sem alvo: procura power-up próximo ou vagueia pelo centro.
+        let pu = null, pd = Infinity;
+        for (const p of st.powerups) {
+          const d = Math.hypot(p.x - f.x, p.y - f.y);
+          if (d < pd && d < TILE * 8) { pd = d; pu = p; }
+        }
+        goalCell = pu ? worldToGrid(pu.x, pu.y) : { c: st.mid | 0, r: st.mid | 0 };
+      }
+      if (botTryPlant(f, target, g, threats)) {
+        f.botGoal = f.botGoal || botEscapeStep(f, g.c, g.r, threats);
+      } else {
+        const step = botBfsStep(f, g.c, g.r, threats, (c, r) => c === goalCell.c && r === goalCell.r)
+          || botBfsStep(f, g.c, g.r, new Set(), (c, r) => c === goalCell.c && r === goalCell.r);
+        if (step) f.botGoal = step;
+        else {
+          // Fallback: anda na direção do objetivo (paredes deslizam).
+          const ct = center(goalCell.c, goalCell.r);
+          const dx = ct.x - f.x, dy = ct.y - f.y, d = Math.hypot(dx, dy) || 1;
+          f.inputX = dx / d; f.inputY = dy / d;
+          return;
+        }
+      }
+    }
+    if (f.botGoal) {
+      const ct = center(f.botGoal.c, f.botGoal.r);
+      const dx = ct.x - f.x, dy = ct.y - f.y, d = Math.hypot(dx, dy) || 1;
+      f.inputX = dx / d; f.inputY = dy / d;
+    } else {
+      f.inputX = 0; f.inputY = 0;
+    }
+    // Dash ofensivo ocasional.
+    if (!inDanger && target && f.dashCooldown <= 0 && Math.random() < 0.2) {
+      const dd = Math.hypot(target.x - f.x, target.y - f.y);
+      if (dd > TILE * 2 && dd < TILE * 6) {
+        f.facingAngle = Math.atan2(target.y - f.y, target.x - f.x);
+        f.inputX = Math.cos(f.facingAngle);
+        f.inputY = Math.sin(f.facingAngle);
+        tryDash(f);
+      }
+    }
+  }
+
+  function updateBots(dt) {
+    for (const f of st.fighters) if (f.isBot) updateBot(f, dt);
+  }
+
   function fighterSpeed(f) {
     let spd = 118 + f.speedLevel * 18;
     const g = worldToGrid(f.x, f.y);
@@ -965,7 +1178,7 @@ function createArena(init) {
         mb: f.maxBombs, br: f.bombRange, sl: f.speedLevel,
         dc: round2(f.dashCooldown), dm: f.dashCooldownMax, it: round2(f.invulnTimer),
         cs: f.cosmeticSkin || '', tr: f.trailId || 'none', xs: f.explosionSkin || 'classic',
-        cid: f.characterId || 'kuro', sv: f.voltShieldUp ? 1 : 0, rt: f.phantomTimer > 0 ? 1 : 0,
+        cid: f.characterId || 'kuro', sv: f.voltShieldUp ? 1 : 0, rt: f.phantomTimer > 0 ? 1 : 0, bt: f.isBot ? 1 : 0,
         pc: round2(f.powerCooldown), pm: f.powerCooldownMax, rc: f.rexBombCounter || 0,
         db: f.doubleBombs || 0,
         av: f.avatar || '', rk: 0
@@ -1067,6 +1280,7 @@ function createArena(init) {
     }
 
     updateStorm(dt);
+    updateBots(dt);
 
     for (const b of st.bombs) if (!b.exploded) updateBombPass(b);
 
@@ -1108,7 +1322,7 @@ function createArena(init) {
       // fazia o servidor parar no meio do caminho e o cliente "puxar de
       // volta" (tremida). 0,5 s cobre picos de jitter sem escorregar, porque
       // a soltura real chega no pacote seguinte (≤ 33 ms).
-      if (st.elapsed - f.lastInput > 0.5) { f.inputX = 0; f.inputY = 0; }
+      if (!f.isBot && st.elapsed - f.lastInput > 0.5) { f.inputX = 0; f.inputY = 0; }
       unstick(f);
       processActions(f);
       applyMovement(f, dt);

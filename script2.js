@@ -65,6 +65,7 @@ const netServer = {
   // Modo da sala online escolhido ao criar (1v1 | 2v2 | 3v3). O servidor monta
   // a capacidade (2 | 4 | 6) e define papel, índice e time de cada membro.
   mode: '1v1', capacity: 2, playerIndex: 0, team: 1,
+  botFill: true,
   // Lobby pré-partida: cada jogador marca PRONTO; o host inicia quando todos
   // estão prontos e a sala está cheia.
   ready: false,
@@ -694,8 +695,10 @@ function netServerMembersUI() {
     const pres = netServerPresent();
     const full = netServerRoomFull();
     const allReady = netServerAllReady();
+    const bots = (netServer.botFill && cap > pres) ? cap - pres : 0;
     meta.textContent = netServer.code
       ? `Sala ${mode} • ${pres}/${cap} jogadores` + (netServer.team ? ` • Time ${netServer.team}` : '')
+        + (bots ? ` • 🤖 ${bots} bot${bots > 1 ? 's' : ''}` : '')
         + (full && allReady ? ' • ✅ Todos prontos' : '')
       : '';
   }
@@ -750,7 +753,7 @@ function netServerAllReady() {
   return members.every(m => m.ready);
 }
 function netServerCanStart() {
-  return netServer.role === 'host' && netServerRoomFull() && netServerAllReady();
+  return netServer.role === 'host' && (netServerRoomFull() || netServer.botFill) && netServerAllReady();
 }
 function netServerLobbyHint(full) {
   const cap = netServer.capacity || 2;
@@ -780,10 +783,15 @@ function netServerLobbyUI() {
     startBtn.classList.toggle('pointer-events-none', !can);
   }
   // Dica textual no rodapé da sala.
-  if (inRoom && !net.started) netServerHint(netServerLobbyHint(netServerRoomFull()));
+  if (inRoom && !net.started) netServerHint(netServerLobbyHint(netServerRoomFull() || netServer.botFill));
   // Configuração do LÍDER: mapa da arena (com prévia) — só antes de começar.
   const hostCfg = document.getElementById('lobbyHostCfg');
   if (hostCfg) hostCfg.classList.toggle('hidden', !inRoom || !isHost || net.started);
+  const fillBotsBtn = document.getElementById('btnFillBots');
+  if (fillBotsBtn) {
+    fillBotsBtn.classList.toggle('active', !!netServer.botFill);
+    fillBotsBtn.setAttribute('aria-pressed', netServer.botFill ? 'true' : 'false');
+  }
   const mapRow = document.getElementById('lobbyMapRow');
   if (mapRow && inRoom && isHost && !net.started) {
     const maps = (typeof MAPS !== 'undefined') ? MAPS.slice(0, 4) : [];
@@ -2625,6 +2633,21 @@ function netBuildArenaInit() {
     portals: portals.map(p => ({ id: p.id, pairId: p.pairId, c: p.c, r: p.r, color: p.color })),
     fighters: fighters.map((f, idx) => {
       const mem = members.find(m => m && m.index === idx && m.present) || null;
+      // Assento vazio + "Completar com Bots": vira um bot autoritativo.
+      if (!mem && netServer.botFill) {
+        const prof = (typeof BOT_PROFILES !== 'undefined') ? BOT_PROFILES[idx % BOT_PROFILES.length] : { name: 'Bot', color: '#94a3b8', visor: '#e2e8f0' };
+        const chr = (typeof CHARACTERS !== 'undefined') ? CHARACTERS[idx % CHARACTERS.length] : { id: 'kuro' };
+        return {
+          i: f.id, d: 'bot' + (idx + 1),
+          n: String(prof.name || 'Bot').slice(0, 15), c: prof.color, v: prof.visor, tm: f.team,
+          x: Math.round(f.x * 10) / 10, y: Math.round(f.y * 10) / 10,
+          hp: f.hp, mhp: f.maxHp, mb: f.maxBombs, br: f.bombRange, sl: f.speedLevel,
+          tt: 'SHOCK', ta: [1, 0, 0, 0],
+          ck: 0, sh: 0,
+          cs: chr.id + '_default', tr: 'none', xs: 'classic', bs: 'classic',
+          cid: chr.id, av: '🤖'
+        };
+      }
       return {
         i: f.id, d: f.device,
         n: (mem && mem.name) ? String(mem.name).slice(0, 15) : f.name,
@@ -2782,7 +2805,7 @@ function netApplySnapshot(s) {
   fighters = (s.f || []).map(d => {
     let f = prev.get(d.i);
     if (!f) { f = makeFighter(0, { c: 1, r: 1 }, d.n, d.c, d.v, d.d, d.tm); f.id = d.i; f.x = d.x; f.y = d.y; }
-    f.device = d.d; f.isHuman = isHumanDevice(d.d);
+    f.device = d.d; f.isHuman = isHumanDevice(d.d) && !d.bt; f.isBot = !!d.bt;
     f.name = d.n; f.color = d.c; f.visor = d.v; f.team = d.tm || 0;
     f.netX = d.x; f.netY = d.y; f.facingAngle = d.a;
     f.netAck = Number(d.q) || 0;

@@ -6661,6 +6661,111 @@ const KEYMAP = {
   p1: { up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'], bomb: ['Space'], dash: ['ShiftLeft'], tactical: ['KeyE'], cycle: ['KeyQ'], power: ['KeyF'] },
   p2: { up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'], bomb: ['Enter', 'NumpadEnter'], dash: ['ShiftRight'], tactical: ['Period', 'NumpadDecimal'], cycle: ['Comma'], power: ['Slash'] }
 };
+const DEFAULT_KEYMAP = JSON.parse(JSON.stringify(KEYMAP));
+const KEYBIND_ACTIONS = [
+  { id: 'up', label: 'Cima' }, { id: 'down', label: 'Baixo' },
+  { id: 'left', label: 'Esquerda' }, { id: 'right', label: 'Direita' },
+  { id: 'bomb', label: 'Bomba' }, { id: 'dash', label: 'Dash' },
+  { id: 'tactical', label: 'Tática' }, { id: 'cycle', label: 'Trocar tática' },
+  { id: 'power', label: 'Poder' }
+];
+let keybindCapture = null;
+
+function keyLabel(code) {
+  if (!code) return '—';
+  return String(code)
+    .replace(/^Key/, '')
+    .replace(/^Digit/, '')
+    .replace(/^Numpad/, 'Num ')
+    .replace('Arrow', '')
+    .replace('Left', 'E')
+    .replace('Right', 'D')
+    .replace('Shift', 'Shift ')
+    .replace('Space', 'Espaço')
+    .replace('Enter', 'Enter')
+    .replace('Period', '.')
+    .replace('Comma', ',')
+    .replace('Slash', '/');
+}
+function applySavedKeybinds() {
+  const saved = prefs.keybinds;
+  if (!saved || typeof saved !== 'object') return;
+  ['p1', 'p2'].forEach(slot => {
+    if (!saved[slot] || typeof saved[slot] !== 'object') return;
+    KEYBIND_ACTIONS.forEach(action => {
+      const codes = saved[slot][action.id];
+      if (Array.isArray(codes) && codes.length && codes.every(c => typeof c === 'string')) {
+        KEYMAP[slot][action.id] = codes.slice(0, 3);
+      }
+    });
+  });
+}
+function renderKeybindList() {
+  const list = document.getElementById('keybindList');
+  if (!list) return;
+  let html = '';
+  ['p1', 'p2'].forEach(slot => {
+    html += `<div class="keybind-label" style="padding-top:.25rem">${slot === 'p1' ? 'JOGADOR 1' : 'JOGADOR 2'}</div>`;
+    KEYBIND_ACTIONS.forEach(action => {
+      const codes = KEYMAP[slot][action.id] || [];
+      const keyText = codes.map(keyLabel).join(' / ') || '—';
+      html += `<div class="keybind-row"><span class="keybind-label">${action.label}</span><button type="button" class="keybind-key" data-kb-slot="${slot}" data-kb-action="${action.id}">${keyText}</button></div>`;
+    });
+  });
+  list.innerHTML = html;
+  list.querySelectorAll('[data-kb-slot]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (keybindCapture) {
+        const prev = keybindCapture.btn;
+        if (prev) { prev.classList.remove('waiting'); prev.textContent = (KEYMAP[keybindCapture.slot][keybindCapture.action] || []).map(keyLabel).join(' / ') || '—'; }
+      }
+      keybindCapture = { slot: btn.dataset.kbSlot, action: btn.dataset.kbAction, btn };
+      btn.classList.add('waiting');
+      btn.textContent = 'Pressione…';
+    });
+  });
+}
+function saveKeybindCapture() {
+  if (!keybindCapture) return;
+  prefs.keybinds = JSON.parse(JSON.stringify(KEYMAP));
+  savePrefs({ keybinds: prefs.keybinds });
+  keybindCapture = null;
+  renderKeybindList();
+}
+function bindKeybindEditor() {
+  applySavedKeybinds();
+  const open = document.getElementById('btnKeybinds');
+  const modal = document.getElementById('keybindModal');
+  const close = () => { if (modal) modal.classList.add('hidden'); keybindCapture = null; renderKeybindList(); };
+  if (open) open.addEventListener('click', () => { renderKeybindList(); if (modal) modal.classList.remove('hidden'); });
+  const closeBtn = document.getElementById('btnKeybindClose');
+  if (closeBtn) closeBtn.addEventListener('click', close);
+  const done = document.getElementById('btnKeybindDone');
+  if (done) done.addEventListener('click', close);
+  const reset = document.getElementById('btnKeybindReset');
+  if (reset) reset.addEventListener('click', () => {
+    ['p1', 'p2'].forEach(slot => { KEYMAP[slot] = JSON.parse(JSON.stringify(DEFAULT_KEYMAP[slot])); });
+    prefs.keybinds = JSON.parse(JSON.stringify(KEYMAP));
+    savePrefs({ keybinds: prefs.keybinds });
+    renderKeybindList();
+    showToast('⌨️ Teclas restauradas ao padrão.');
+  });
+  window.addEventListener('keydown', e => {
+    if (!keybindCapture) return;
+    e.preventDefault(); e.stopPropagation();
+    if (e.code === 'Escape') {
+      const { slot, action } = keybindCapture;
+      keybindCapture = null;
+      renderKeybindList();
+      void slot; void action;
+      return;
+    }
+    const slot = keybindCapture.slot;
+    const action = keybindCapture.action;
+    KEYMAP[slot][action] = [e.code];
+    saveKeybindCapture();
+  }, true);
+}
 
 const PAD_BUTTONS = [
   { action: 'bomb', btn: 0 }, { action: 'dash', btn: 1 },
@@ -8503,6 +8608,7 @@ function refreshDemo() {
 
 function bindUI() {
   bindHudEditor();
+  bindKeybindEditor();
   bindEliminationSpectate();
   document.getElementById('langPT').addEventListener('click', () => { applyLanguage('pt'); savePrefs({ lang: 'pt' }); setSelectedMode(selectedMode); updatePadStatus(); updateCareerUI(); refreshLobbyScreens(); });
   document.getElementById('langEN').addEventListener('click', () => { applyLanguage('en'); savePrefs({ lang: 'en' }); setSelectedMode(selectedMode); updatePadStatus(); updateCareerUI(); refreshLobbyScreens(); });
@@ -9267,6 +9373,11 @@ function bindUI() {
   on('btnServerCopy', 'click', netServerCopyLink);
   on('btnServerReady', 'click', () => netServerToggleReady());
   on('btnServerStart', 'click', () => netServerStartMatch());
+  on('btnFillBots', 'click', () => {
+    netServer.botFill = !netServer.botFill;
+    netServerLobbyUI();
+    showToast(netServer.botFill ? '🤖 Bots completarão os assentos vazios.' : '👥 Sala apenas com jogadores reais.');
+  });
   on('btnGoogleGateLogin', 'click', () => googleGateLogin());
   on('btnGoogleGateCancel', 'click', () => closeGoogleGate());
   on('netManualToggle', 'click', netServerToggleManual);
@@ -9330,7 +9441,7 @@ function bindUI() {
     if (UI.pauseModal && !UI.pauseModal.classList.contains('hidden')) return;
     const targetEl = e.target && e.target.closest ? e.target : null;
     if (targetEl && targetEl.closest('button, input, textarea, select, a')) return;
-    if (joystick.active || e.clientX > viewW * 0.62) return;
+    if (joystick.active) return;
     if (e.cancelable) e.preventDefault();
     joystick.active = true; joystick.id = e.pointerId;
     joystick.ox = e.clientX; joystick.oy = e.clientY;
@@ -9841,6 +9952,10 @@ function startEliminationSequence(data) {
   eliminationFlow.data = data;
   eliminationFlow.deathX = victim ? victim.x : cam.x;
   eliminationFlow.deathY = victim ? victim.y : cam.y;
+  // Recompensa parcial realmente creditada (o card mostra o mesmo valor).
+  if (data.coinsEarned > 0 && typeof GameState !== 'undefined' && GameState.addCoins) {
+    GameState.addCoins(data.coinsEarned);
+  }
   document.body.classList.add('elimination-flow');
   if (UI.hud) UI.hud.classList.remove('hidden');
   const card = document.getElementById('eliminationSummary');
