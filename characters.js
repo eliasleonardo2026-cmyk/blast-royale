@@ -139,7 +139,7 @@ function loadCharacterSprite(id) {
   if (typeof Image === 'undefined') return null;
   const img = new Image();
   img.loading = true;
-  img.src = `assets/characters/${id}.png?v=111`;
+  img.src = `assets/characters/${id}.png?v=113`;
   img.addEventListener('load', () => { img.loading = false; img.loaded = true; });
   img.addEventListener('error', () => { img.loading = false; img.error = true; console.warn('Falha ao carregar sprite:', id); });
   CHAR_SPRITES[id] = img;
@@ -155,7 +155,7 @@ function getCharacterSprite(id) {
 // disponível (script.js carrega depois). Até lá, valor palpite.
 let CHAR_SPRITE_W = 64, CHAR_SPRITE_H = 78;
 function initSpriteSizes() {
-  if (typeof TILE_SIZE !== 'undefined') { CHAR_SPRITE_W = TILE_SIZE * 1.25; CHAR_SPRITE_H = TILE_SIZE * 1.55; }
+  if (typeof TILE_SIZE !== 'undefined') { CHAR_SPRITE_W = TILE_SIZE * 0.95; CHAR_SPRITE_H = TILE_SIZE * 0.95; }
 }
 
 // Carrega todos os sprites na inicialização
@@ -204,7 +204,9 @@ function drawCharSprite(f, charId) {
   const img = CHAR_SPRITES[charId];
   if (!img || !img.loaded) return false;
 
-  const H = (typeof TILE_SIZE !== 'undefined' ? TILE_SIZE : 32) * 1.5;
+  // Personagem ocupa ~0.95 do tile (antes 1.5). A hitbox física continua
+  // independente (raio ~0.34 * tile) em script2/script.
+  const H = (typeof TILE_SIZE !== 'undefined' ? TILE_SIZE : 32) * 0.95;
   const W = H;
   // Movimento real (deslocamento entre frames) — vx/vy são direção (-1..1),
   // não pixels/s, então NÃO servem de base.
@@ -257,19 +259,13 @@ function drawCharSprite(f, charId) {
   ctx.restore();
   ctx.restore();
 
-  // Anel/elipse de time no chão
-  if (f.team === 1 || f.team === 2) {
-    ctx.save();
-    ctx.strokeStyle = f.team === 1 ? 'rgba(52,211,153,0.75)' : 'rgba(248,113,113,0.75)';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath(); ctx.ellipse(f.x, f.y + 13, W * 0.42, H * 0.13, 0, 0, Math.PI * 2); ctx.stroke();
-    ctx.restore();
-  }
-  // Escudo do Volt
+  // Topo do sprite (para a placa de nome acompanhar a nova altura da cabeça)
+  f._labelY = sy;
+  // Escudo do Volt (bolha em volta do corpo, não é o círculo antigo do chão)
   if (f.voltShield) {
     ctx.save(); ctx.globalAlpha = 0.28 + Math.sin(nowT * 8) * 0.15;
     ctx.strokeStyle = 'rgba(59,130,246,0.85)'; ctx.lineWidth = 2.5;
-    ctx.beginPath(); ctx.ellipse(f.x, f.y + 1, W * 0.5, H * 0.52, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(f.x, f.y - H * 0.28, W * 0.5, H * 0.52, 0, 0, Math.PI * 2); ctx.stroke();
     ctx.restore();
   }
   return true;
@@ -300,9 +296,7 @@ function drawCharacterBody(f, charData) {
 
   ctx.save(); ctx.globalAlpha = alpha;
 
-  // Sombra
-  ctx.beginPath(); ctx.ellipse(f.x, f.y + 13, PLAYER_RADIUS * 0.95, PLAYER_RADIUS * 0.38, 0, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(0,0,0,0.30)'; ctx.fill();
+  // (a sombra do chão é desenhada uma única vez por drawFighterGround)
 
   // Corpo (tronco) — desenhado como um retângulo arredondado na direção do personagem
   ctx.save();
@@ -397,24 +391,9 @@ function drawCharacterBody(f, charData) {
   ctx.fillStyle = '#f97316';
   ctx.beginPath(); ctx.arc(mx, my + 1, 2.4, 0, Math.PI * 2); ctx.fill();
 
-  // Anel de time
-  const teamAlpha = f.invulnTimer > 0 ? 0.3 + Math.sin(nowT * 20) * 0.2 : 0.5 + alpha * 0.3;
-  if (f.team === 1) ctx.strokeStyle = hexA('#34d399', teamAlpha);
-  else if (f.team === 2) ctx.strokeStyle = hexA('#f87171', teamAlpha);
-  else { ctx.strokeStyle = hexA(c.accent, teamAlpha * 0.6); }
-  ctx.lineWidth = 2.2;
-  ctx.beginPath(); ctx.arc(f.x, f.y, PLAYER_RADIUS + 3, 0, Math.PI * 2); ctx.stroke();
-
-  // Nome acima
-  if (QUALITY.showNames && f.name) {
-    ctx.save();
-    ctx.fillStyle = '#e2e8f0';
-    ctx.font = 'bold 9px Inter, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.translate(f.x, f.y + PLAYER_RADIUS + 14);
-    ctx.fillText(f.name, 0, 0);
-    ctx.restore();
-  }
+  // Indicador de chão do time é desenhado por drawFighters (antes do sprite);
+  // aqui não desenhamos mais o círculo antigo na cintura.
+  f._labelY = f.y - PLAYER_RADIUS - 4;
 
   ctx.restore();
 }

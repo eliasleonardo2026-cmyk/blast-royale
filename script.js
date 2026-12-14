@@ -4073,7 +4073,9 @@ function updateBombs(dt) {
       const nc = Math.floor(nx / TILE_SIZE), nr = Math.floor(ny / TILE_SIZE);
       const tile = inBounds(nc, nr) ? grid[nr][nc] : CELL.CRUSHED;
       const free = (tile === CELL.FLOOR || tile === CELL.BUSH) && !bombs.some(o => o !== b && !o.exploded && o.c === nc && o.r === nr);
-      if (free) { b.x = nx; b.y = ny; b.c = nc; b.r = nr; }
+      // Distância máxima de 3 quadrados desde o ponto do chute
+      const overKick = b.kickX != null && Math.hypot(nx - b.kickX, ny - b.kickY) > (b.kickMax || 3 * TILE_SIZE);
+      if (free && !overKick) { b.x = nx; b.y = ny; b.c = nc; b.r = nr; }
       else { const ct = tileCenter(b.c, b.r); b.x = ct.x; b.y = ct.y; b.vx = 0; b.vy = 0; }
       b.vx *= Math.exp(-2.4 * dt); b.vy *= Math.exp(-2.4 * dt);
     }
@@ -4136,7 +4138,7 @@ function damageInCells(cells, owner, amount) {
 }
 
 function shockBlast(bomb, owner) {
-  const radiusPx = (1.4 + bomb.range * 0.55) * TILE_SIZE;
+  const radiusPx = 1.6 * TILE_SIZE;
   explosions.push({ id: ++explosionSeq, type: 'shock', x: bomb.x, y: bomb.y, radius: radiusPx, cells: [], color: '#fbbf24', timer: 0.55, maxTimer: 0.55 });
   fighters.forEach(f => {
     if (!f.alive) return;
@@ -4291,8 +4293,10 @@ function updateFighter(f, dt) {
       if (!f.isHuman && b.ownerId === f.id) return;
       const bc = Math.floor(b.x / TILE_SIZE), br = Math.floor(b.y / TILE_SIZE);
       if (bc === pc && br === pr) {
-        if (Math.abs(moveX) >= Math.abs(moveY)) { b.vx = Math.sign(moveX) * 340; b.vy = 0; }
-        else { b.vx = 0; b.vy = Math.sign(moveY) * 340; }
+        const kickSpd = (f.characterId === 'brutus') ? 680 : 340;
+        if (Math.abs(moveX) >= Math.abs(moveY)) { b.vx = Math.sign(moveX) * kickSpd; b.vy = 0; }
+        else { b.vx = 0; b.vy = Math.sign(moveY) * kickSpd; }
+        b.kickX = b.x; b.kickY = b.y; b.kickMax = 3 * TILE_SIZE;
         b.passThroughPlayers.clear();
         if (isMyFighter(f)) SFX.playShockwave();
       }

@@ -2823,7 +2823,7 @@ function netApplySnapshot(s) {
   // Reconciliação padrão (estilo jogos de tiro): pega a posição confirmada do
   // servidor e reaplica só os inputs que ele ainda não processou.
   netReconcileLocal(getHuman());
-  bombs = (s.b || []).map(d => ({ id: d.i, type: d.t, x: d.x, y: d.y, c: d.c, r: d.r, ownerId: d.o || '', range: Number(d.rg) || 1, fuse: d.f, vx: 0, vy: 0, passThroughPlayers: new Set(), exploded: false, seed: d.s, skinId: d.sk || 'classic', isHeavy: !!d.hvy }));
+  bombs = (s.b || []).map(d => ({ id: d.i, type: d.t, x: d.x, y: d.y, c: d.c, r: d.r, ownerId: d.o || '', range: Number(d.rg) || 2, fuse: d.f, vx: 0, vy: 0, passThroughPlayers: new Set(), exploded: false, seed: d.s, skinId: d.sk || 'classic', isHeavy: !!d.hvy }));
   // Casamento das bombas previstas localmente: quando o servidor confirma uma
   // bomba nova do MEU lutador, descarta um fantasma pendente. Assim o jogador
   // vê a bomba no mesmo instante do toque, e ela não duplica ao chegar o
@@ -4506,7 +4506,7 @@ function drawBlastTelegraphs() {
     const p = 1 - clamp(b.fuse / 0.8, 0, 1);
     const alpha = clamp(0.16 + p * 0.24 + Math.sin(time * 20) * 0.06, 0.08, 0.5);
     if (b.type === 'SHOCK') {
-      const radius = (1.4 + b.range * 0.55) * TILE_SIZE;
+      const radius = 1.6 * TILE_SIZE;
       ctx.save();
       ctx.fillStyle = `rgba(244,63,94,${alpha * 0.55})`;
       ctx.beginPath(); ctx.arc(b.x, b.y, radius * (0.92 + Math.sin(time * 18) * 0.03), 0, Math.PI * 2); ctx.fill();
@@ -4770,18 +4770,20 @@ function humanAccentByDevice(device) {
 
 function drawFighterLabels(f) {
   ctx.save();
-  // Escudo comprado/coletado
+  const topY = (f._labelY != null) ? f._labelY : (f.y - PLAYER_RADIUS - 10);
+  const pillY = topY - 15;
+  // Escudo coletado: aro fino na base (nunca corta a cintura do sprite)
   if (f.shield) {
-    ctx.beginPath(); ctx.arc(f.x, f.y, PLAYER_RADIUS + 5, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(34,211,238,0.9)'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(f.x, f.y + 13, PLAYER_RADIUS * 0.95, PLAYER_RADIUS * 0.34, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(34,211,238,0.9)'; ctx.lineWidth = 1.8; ctx.stroke();
   }
-  // Marcador do jogador local
+  // Marcador do jogador local (logo acima do nome)
   if (f.isHuman) {
     const accent = deviceAccent(f);
     ctx.beginPath();
-    ctx.moveTo(f.x, f.y - PLAYER_RADIUS - 22);
-    ctx.lineTo(f.x - 5, f.y - PLAYER_RADIUS - 30);
-    ctx.lineTo(f.x + 5, f.y - PLAYER_RADIUS - 30);
+    ctx.moveTo(f.x, pillY - 4);
+    ctx.lineTo(f.x - 5, pillY - 12);
+    ctx.lineTo(f.x + 5, pillY - 12);
     ctx.closePath();
     ctx.fillStyle = accent ? accent.solid : '#34d399'; ctx.fill();
   }
@@ -4790,9 +4792,9 @@ function drawFighterLabels(f) {
     ctx.font = 'bold 14px sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillStyle = '#34d399';
-    ctx.fillText('★', f.x, f.y - PLAYER_RADIUS - 24);
+    ctx.fillText('★', f.x, pillY - 8);
   }
-  // Nome (pílula escura) — visível de perto
+  // Nome (pílula escura) — colada na cabeça do personagem
   const near = f.isHuman || f.team === 1 || Math.hypot(f.x - cam.x, f.y - cam.y) < 460;
   if (near && f.name) {
     ctx.font = 'bold 11px Inter, sans-serif';
@@ -4800,12 +4802,27 @@ function drawFighterLabels(f) {
     const label = f.name;
     const w = ctx.measureText(label).width + 12;
     ctx.fillStyle = 'rgba(2,6,23,0.72)';
-    rr(f.x - w / 2, f.y - PLAYER_RADIUS - 18, w, 14, 7); ctx.fill();
+    rr(f.x - w / 2, pillY, w, 14, 7); ctx.fill();
     if (f.team === 1) ctx.fillStyle = '#a7f3d0';
     else if (f.team === 2) ctx.fillStyle = '#fecaca';
     else ctx.fillStyle = '#e2e8f0';
-    ctx.fillText(label, f.x, f.y - PLAYER_RADIUS - 10);
+    ctx.fillText(label, f.x, pillY + 7);
   }
+  ctx.restore();
+}
+
+function drawFighterGround(f) {
+  const gy = f.y + 13;
+  // Sombra suave
+  ctx.save();
+  ctx.fillStyle = 'rgba(0,0,0,0.30)';
+  ctx.beginPath(); ctx.ellipse(f.x, gy, PLAYER_RADIUS * 0.98, PLAYER_RADIUS * 0.36, 0, 0, Math.PI * 2); ctx.fill();
+  // Aro oval fino do time/cor do jogador, exclusivamente na base dos pés
+  ctx.strokeStyle = f.team === 1 ? 'rgba(52,211,153,0.8)'
+    : f.team === 2 ? 'rgba(248,113,113,0.8)'
+    : (f.isHuman ? 'rgba(226,232,240,0.55)' : 'rgba(148,163,184,0.45)');
+  ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.ellipse(f.x, gy, PLAYER_RADIUS * 0.95, PLAYER_RADIUS * 0.32, 0, 0, Math.PI * 2); ctx.stroke();
   ctx.restore();
 }
 
@@ -4815,10 +4832,7 @@ function drawFighters() {
     // PERSONAGENS REAIS (sprite PNG) — caminho principal
     if (typeof drawCharacterBody === 'function' && typeof fighterCharacter === 'function') {
       const chr = fighterCharacter(f);
-      ctx.save();
-      ctx.fillStyle = 'rgba(0,0,0,0.28)';
-      ctx.beginPath(); ctx.ellipse(f.x, f.y + 13, PLAYER_RADIUS * 0.95, PLAYER_RADIUS * 0.34, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.restore();
+      drawFighterGround(f);   // piso único ANTES do sprite
       drawCharacterBody(f, chr);
       drawFighterLabels(f);
       continue;
@@ -5003,7 +5017,8 @@ function drawExplosions() {
       }
     } else if (ex.type === 'shock') {
       const t = 1 - p;
-      const radius = ex.radius * (0.35 + t * 0.85);
+      // O círculo expansivo termina exatamente no raio real do Shock (1.6 tile)
+      const radius = ex.radius * (0.35 + t * 0.65);
       ctx.save(); ctx.globalAlpha = p;
       ctx.strokeStyle = ex.color; ctx.lineWidth = 2 + p * 6;
       ctx.beginPath(); ctx.arc(ex.x, ex.y, radius, 0, Math.PI * 2); ctx.stroke();

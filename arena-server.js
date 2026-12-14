@@ -346,7 +346,7 @@ function createArena(init) {
     if (owner && bomb.type === 'NORMAL') owner.activeBombs = Math.max(0, owner.activeBombs - 1);
 
     if (bomb.type === 'SHOCK') {
-      const radiusPx = (1.4 + bomb.range * 0.55) * TILE;
+      const radiusPx = 1.6 * TILE;
       st.explosions.push({
         id: ++st.explosionSeq, type: 'shock', x: bomb.x, y: bomb.y,
         radius: radiusPx, cells: [], color: '#fbbf24', center: '#fef3c7',
@@ -604,6 +604,7 @@ function createArena(init) {
         const kickSpd = (f.characterId === 'brutus') ? 680 : 340;
         if (Math.abs(moveX) >= Math.abs(moveY)) { b.vx = Math.sign(moveX) * kickSpd; b.vy = 0; }
         else { b.vx = 0; b.vy = Math.sign(moveY) * kickSpd; }
+        b.kickX = b.x; b.kickY = b.y; b.kickMax = 3 * TILE;
         b.pass.clear();
         kicked = true;
       }
@@ -962,7 +963,9 @@ function createArena(init) {
         const tile = inBounds(nc, nr) ? st.grid[nr][nc] : CELL.CRUSHED;
         const free = (tile === CELL.FLOOR || tile === CELL.BUSH)
           && !st.bombs.some(o => o !== b && !o.exploded && o.c === nc && o.r === nr);
-        if (free) { b.x = nx; b.y = ny; b.c = nc; b.r = nr; }
+        // Distância máxima de 3 quadrados desde o ponto do chute
+        const overKick = b.kickX != null && Math.hypot(nx - b.kickX, ny - b.kickY) > (b.kickMax || 3 * TILE);
+        if (free && !overKick) { b.x = nx; b.y = ny; b.c = nc; b.r = nr; }
         else { const ct = center(b.c, b.r); b.x = ct.x; b.y = ct.y; b.vx = 0; b.vy = 0; }
         b.vx *= Math.exp(-2.4 * dt);
         b.vy *= Math.exp(-2.4 * dt);
