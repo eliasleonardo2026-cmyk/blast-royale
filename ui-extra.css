@@ -1036,7 +1036,7 @@ html[data-reduce-motion="1"] *, html[data-reduce-motion="1"] *::before, html[dat
 .preview-balance b { color: #fcd34d; }
 .preview-balance.hidden { display: none; }
 .coin-fly {
-  position: fixed; z-index: 60; width: 0.9rem; height: 0.9rem; border-radius: 999px; pointer-events: none;
+  position: fixed; z-index: 70; width: 0.9rem; height: 0.9rem; border-radius: 999px; pointer-events: none;
   background: radial-gradient(circle at 35% 30%, #fef9c3, #fbbf24 60%, #b45309);
   box-shadow: 0 0 10px rgba(251, 191, 36, 0.9);
 }
@@ -1097,7 +1097,7 @@ html[data-reduce-motion="1"] *, html[data-reduce-motion="1"] *::before, html[dat
 #voiceSpeakingTag { position: fixed; right: 0.6rem; top: 30%; z-index: 40; padding: 0.15rem 0.55rem; border-radius: 999px; background: rgba(52,211,153,0.2); border: 1px solid rgba(52,211,153,0.6); color: #6ee7b7; font-size: 0.6rem; font-weight: 800; animation: lobbySpeak 0.9s ease-in-out infinite; }
 
 /* ===== Editor de HUD (drag & drop) ===== */
-.hud-editor { position: fixed; inset: 0; z-index: 60; pointer-events: none; }
+.hud-editor { position: fixed; inset: 0; z-index: 70; pointer-events: none; }
 .hud-editor.hidden { display: none; }
 .hud-editor::before { content: ''; position: absolute; inset: 0; background: rgba(3, 7, 18, 0.55); backdrop-filter: blur(1px); }
 .hud-editor-hint {
