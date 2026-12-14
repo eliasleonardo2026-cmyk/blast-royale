@@ -906,6 +906,8 @@ function createArena(init) {
       tm: Math.round(st.elapsed * 1000) / 1000,
       run: st.ended ? 0 : 1,
       e: st.ended ? 1 : 0,
+      aliveCount: st.fighters.filter(f => f.alive).length,
+      totalPlayers: st.fighters.length,
       mp: st.mapId,
       mm: st.mode,
       w: st.winner,

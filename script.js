@@ -3288,6 +3288,8 @@ const match = {
   elapsedTime: 0, safeRing: 1, stormInterval: 25, stormTimer: 25, stormTick: 0,
   stormWarning: false, warningDuration: 4.5, airdropTimer: 20,
   shake: 0, shakeEnabled: true, humanRank: 12, demoRestart: 0, hitFlash: 0, hitStop: 0, lastDeath: null,
+  controlsLocked: false, serverCounting: false, localCountdownEndsAt: 0,
+  aliveCount: null, totalPlayers: null,
   humanSurvived: null, eventMode: false, eventGoldSpawned: false, suddenDeath: false
 };
 
@@ -3617,6 +3619,11 @@ function buildDuelLayout(mapDef, portalSet) {
 
 function initArena(isDemo = false, modeId = null, mapId = null) {
   if (typeof stopEliminationSpectate === 'function') stopEliminationSpectate();
+  hideMatchCountdown();
+  lockMatchControls(false);
+  match.serverCounting = false;
+  match.aliveCount = null;
+  match.totalPlayers = null;
   const cfg = MODE_CONFIG[modeId || match.mode] || MODE_CONFIG.SOLO;
   const mapDef = getMap(mapId || match.mapId || 'NEON');
   if (!isDemo) requestGameFullscreen();
@@ -3624,6 +3631,12 @@ function initArena(isDemo = false, modeId = null, mapId = null) {
   else if (!cfg.grid && GRID_SIZE !== 35) applyGridSize(35);
   match.mode = cfg.id; match.mapId = mapDef.id; match.theme = mapDef;
   match.demoMode = isDemo; match.running = true; match.ended = false;
+  // Partida real começa travada até a contagem terminar. Offline roda a
+  // contagem local; online espera o estado autoritativo do servidor.
+  if (!isDemo && cfg.id !== 'TUTORIAL') {
+    lockMatchControls(true);
+    if (!isOnlineMode(cfg.id) && !match.netRole) startLocalMatchCountdown();
+  }
   // Evento rotativo: só partidas iniciadas pelo card JOGAR EVENTO entram
   // na contagem deste ciclo de 3 horas.
   match.eventMode = !isDemo && pendingEventMatch;
@@ -6474,9 +6487,13 @@ function updateHUD() {
   const human = getHuman();
   if (!human) return;
   UI.hearts.textContent = '❤️'.repeat(Math.max(0, human.hp)) + '🖤'.repeat(Math.max(0, human.maxHp - human.hp));
-  UI.alive.textContent = `${aliveCount()}/${fighters.length}`;
+  const serverTotal = (match.totalPlayers != null) ? match.totalPlayers : fighters.length;
+  const serverAlive = (match.aliveCount != null) ? match.aliveCount : aliveCount();
+  UI.alive.textContent = `${serverAlive}/${serverTotal}`;
   if (UI.time) {
-    const shown = human.alive ? match.elapsedTime : (match.humanSurvived != null ? match.humanSurvived : match.elapsedTime);
+    const spectating = (typeof eliminationSpectate !== 'undefined' && eliminationSpectate.active);
+    const shown = spectating ? match.elapsedTime
+      : (human.alive ? match.elapsedTime : (match.humanSurvived != null ? match.humanSurvived : match.elapsedTime));
     UI.time.textContent = formatTime(shown);
   }
   UI.stormTimer.textContent = match.mode === 'TUTORIAL' ? '∞' : `${Math.max(0, Math.ceil(match.stormTimer))}s`;
@@ -6652,6 +6669,7 @@ function performAction(f, action) {
 
 function handleActionInput(slot, f, action) {
   if (!f || !f.alive || !match.running || match.demoMode || match.paused) return;
+  if (match.controlsLocked) return;
   SFX.init();
   // Online: TODOS (inclusive quem criou a sala) mandam a ação para o servidor.
   if (match.netRole) { netQueueAction(action); return; }
@@ -9206,6 +9224,7 @@ function bindUI() {
   window.addEventListener('blur', () => { keys.clear(); resetJoystick(); });
   const onPointerDown = e => {
     if (!match.running || match.demoMode) return;
+    if (match.controlsLocked) return;
     if (eliminationSpectate.active) return;
     if (!UI.startScreen.classList.contains('hidden') || !UI.endModal.classList.contains('hidden')) return;
     if (UI.pauseModal && !UI.pauseModal.classList.contains('hidden')) return;
@@ -9487,7 +9506,100 @@ let hudAccum = 0;
 let fpsAccum = 0;
 let fpsFrames = 0;
 
+/* ========================================================================
+   15.3 CONTAGEM REGRESSIVA AUTORITATIVA (3 → 2 → 1 → 0)
+   ======================================================================== */
+let countdownAudioCtx = null;
+const countdownUI = { active: false, shown: null, hideAt: 0 };
+
+function playCountdownBeep(go) {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (!countdownAudioCtx) countdownAudioCtx = new AC();
+    const ac = countdownAudioCtx;
+    if (ac.state === 'suspended') ac.resume().catch(() => {});
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.type = 'square';
+    osc.frequency.value = go ? 880 : 520;
+    const t0 = ac.currentTime;
+    const dur = go ? 0.22 : 0.1;
+    gain.gain.setValueAtTime(0.0001, t0);
+    gain.gain.exponentialRampToValueAtTime(go ? 0.1 : 0.07, t0 + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    osc.connect(gain); gain.connect(ac.destination);
+    osc.start(t0); osc.stop(t0 + dur + 0.02);
+  } catch (e) {}
+}
+
+function setCountdownDisplay(n) {
+  const el = document.getElementById('matchCountdownNumber');
+  const overlay = document.getElementById('matchCountdown');
+  const sub = document.getElementById('matchCountdownSub');
+  if (!el || !overlay) return;
+  const value = Math.max(0, Math.min(9, Number(n) | 0));
+  const text = value <= 0 ? '0 — VAI!' : String(value);
+  overlay.classList.remove('hidden');
+  if (countdownUI.shown !== text) {
+    countdownUI.shown = text;
+    el.textContent = text;
+    el.classList.toggle('go', value <= 0);
+    if (sub) sub.textContent = value <= 0 ? 'VAI!' : 'A PARTIDA COMEÇA EM';
+    el.style.animation = 'none';
+    void el.offsetWidth;
+    el.style.animation = '';
+    playCountdownBeep(value <= 0);
+    if (value <= 0) countdownUI.hideAt = performance.now() + 900;
+    else countdownUI.hideAt = 0;
+  }
+  countdownUI.active = true;
+}
+
+function hideMatchCountdown() {
+  const overlay = document.getElementById('matchCountdown');
+  if (overlay) overlay.classList.add('hidden');
+  countdownUI.active = false;
+  countdownUI.shown = null;
+  countdownUI.hideAt = 0;
+}
+
+function updateCountdownVisibility() {
+  if (countdownUI.hideAt && performance.now() >= countdownUI.hideAt) hideMatchCountdown();
+}
+
+function lockMatchControls(lock) {
+  match.controlsLocked = !!lock;
+  document.body.classList.toggle('countdown-lock', !!lock);
+}
+
+function updateLocalMatchCountdown() {
+  if (!match.localCountdownEndsAt) return false;
+  const rem = Math.ceil((match.localCountdownEndsAt - performance.now()) / 1000);
+  if (rem > 0) {
+    setCountdownDisplay(rem);
+    return true;
+  }
+  match.localCountdownEndsAt = 0;
+  setCountdownDisplay(0);
+  lockMatchControls(false);
+  return false;
+}
+
+function startLocalMatchCountdown() {
+  match.localCountdownEndsAt = performance.now() + 3000;
+  lockMatchControls(true);
+  setCountdownDisplay(3);
+}
+
 function updateHumanInput() {
+  if (match.controlsLocked) {
+    for (const slot of match.localControls) {
+      const f = fighterForControl(slot);
+      if (f) { f.vx = 0; f.vy = 0; }
+    }
+    return;
+  }
   if (match.netRole === 'guest') return;
   for (const slot of match.localControls) {
     const f = fighterForControl(slot);
@@ -9514,6 +9626,11 @@ function update(dt) {
   // mesmo caminho de renderização/interpolação e enviam apenas input.
   if (match.netRole && net.authority === 'server') { updateNetGuest(dt); return; }
   if (match.netRole === 'guest') { updateNetGuest(dt); return; }
+  // Contagem local (offline): arena congelada, câmera ainda respira.
+  if (match.localCountdownEndsAt && updateLocalMatchCountdown()) {
+    updateCamera(dt);
+    return;
+  }
   match.elapsedTime += dt;
   if (match.shake > 0.05) { match.shake *= Math.exp(-18 * dt); if (match.shake < 0.05) match.shake = 0; }
   for (const [key, val] of cryoTiles.entries()) { const left = val - dt; if (left <= 0) cryoTiles.delete(key); else cryoTiles.set(key, left); }

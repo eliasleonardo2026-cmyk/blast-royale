@@ -2717,9 +2717,22 @@ function netApplySnapshot(s) {
     else if (net.rejoined) netStartGuestMatch('host');
     else return;
   }
-  // O hello original pode ter chegado antes de a arena existir no servidor.
-  // Reenvia uma vez por partida para nome/avatar/cosméticos entrarem no
-  // simulador e voltarem iguais no snapshot para os dois lados.
+  // CONTAGEM AUTORITATIVA: snapshots trazem rs/cd. Enquanto countdown,
+  // controles ficam travados e o número grande acompanha o servidor.
+  if (typeof s.cd === 'number') {
+    if (s.rs === 'countdown' || s.cd > 0) {
+      match.serverCounting = true;
+      if (!match.controlsLocked) lockMatchControls(true);
+      setCountdownDisplay(Math.max(1, s.cd | 0));
+    } else if (match.serverCounting) {
+      match.serverCounting = false;
+      lockMatchControls(false);
+      setCountdownDisplay(0);
+    }
+  } else if (match.controlsLocked && !match.localCountdownEndsAt) {
+    // Servidor antigo (sem countdown): libera no primeiro snapshot.
+    lockMatchControls(false);
+  }
   if (net.role === 'guest' && !net.helloArenaSent) {
     net.helloArenaSent = true;
     const fallback = (I18N[currentLang] || {}).nickFallback || 'JOGADOR';
@@ -2835,6 +2848,9 @@ function netApplySnapshot(s) {
     if (old.alive && !f.alive) match.hitStop = Math.max(match.hitStop, 0.09);
   }
   if (humanRef && prevHp != null && humanRef.alive && humanRef.hp < prevHp) match.hitFlash = 0.45;
+  // Contador de vivos autoritativo (vem até para espectadores eliminados).
+  match.aliveCount = typeof s.aliveCount === 'number' ? s.aliveCount : fighters.filter(f => f.alive).length;
+  match.totalPlayers = typeof s.totalPlayers === 'number' ? s.totalPlayers : fighters.length;
   // Reconciliação padrão (estilo jogos de tiro): pega a posição confirmada do
   // servidor e reaplica só os inputs que ele ainda não processou.
   netReconcileLocal(getHuman());
@@ -2910,7 +2926,7 @@ function updateNetGuest(dt) {
   // Posição no início do quadro — usada para limitar a velocidade total
   // (previsão + correção) e matar o "dispara do nada".
   const px0 = human ? human.x : 0, py0 = human ? human.y : 0;
-  const mv = (human && human.alive) ? readMoveVector('p1') : { x: 0, y: 0 };
+  const mv = (human && human.alive && !match.controlsLocked) ? readMoveVector('p1') : { x: 0, y: 0 };
   const moving = Math.abs(mv.x) > 0.01 || Math.abs(mv.y) > 0.01;
   // Passo SUAVIZADO: em 46 fps o intervalo entre quadros oscila (16→33 ms), o
   // que faz o boneco "pular" num quadro e "travar" no outro. Uma média móvel
@@ -3166,15 +3182,17 @@ function netSendInput(dt) {
   net.inputAccum = 0;
   const f = getHuman();
   let x = 0, y = 0;
-  if (f && f.alive) { const mv = readMoveVector('p1'); x = mv.x; y = mv.y; }
+  if (f && f.alive && !match.controlsLocked) { const mv = readMoveVector('p1'); x = mv.x; y = mv.y; }
   const pending = net.pending; net.pending = {};
   const seq = (net.inputSeq = (net.inputSeq || 0) + 1);
   const pkt = { t: 'i', si: netServer.playerIndex || 1, sq: seq, x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100 };
-  if (pending.bomb) pkt.b = 1;
-  if (pending.dash) pkt.d = 1;
-  if (pending.tactical) pkt.q = 1;
-  if (pending.cycle) pkt.c = 1;
-  if (pending.power) pkt.p = 1;
+  if (!match.controlsLocked) {
+    if (pending.bomb) pkt.b = 1;
+    if (pending.dash) pkt.d = 1;
+    if (pending.tactical) pkt.q = 1;
+    if (pending.cycle) pkt.c = 1;
+    if (pending.power) pkt.p = 1;
+  }
   netSend(pkt);
   net.inputTimes.push(performance.now());
   if (net.inputTimes.length > 240) net.inputTimes.shift();
@@ -5501,6 +5519,7 @@ function loop(ts) {
       render();
     }
     if (!match.paused && !net.hold) netTick(dt);
+    if (typeof updateCountdownVisibility === 'function') updateCountdownVisibility();
     if (tutorial.active) updateTutorialUI();
   } catch (err) {
     // Loga no máximo uma vez a cada 5 s para não inundar o console.

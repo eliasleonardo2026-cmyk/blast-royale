@@ -343,6 +343,7 @@ function newRoom(name, mode = '1v1') {
   const room = {
     code, mode, capacity,
     created: Date.now(), updated: Date.now(), seq: 0,
+    state: 'lobby', countdownEndsAt: 0, countdownRemaining: 0, lastCountdownSnap: 0,
     peers, sockets, messages, polls, goneTimers,
     closed: false
   };
@@ -589,14 +590,22 @@ function broadcastSockets(room, payload) {
    passa a transmitir snapshots (`t:'s'`) a TODOS os jogadores da sala. Inputs
    (`t:'i'`) são aplicados pelo índice do assento autenticado, nunca pelo `si`
    que o cliente mandou. */
+/* Monta o snapshot já com o estado autoritativo da sala. Todos os sockets
+   (inclusive eliminados/espectadores) recebem estes campos. */
+function roomArenaSnapshot(room) {
+  const snap = room.arena.snapshot();
+  snap.rs = room.state || 'playing';
+  snap.cd = room.state === 'countdown' ? Math.max(0, room.countdownRemaining | 0) : 0;
+  return snap;
+}
+
 function broadcastArena(room, msg) {
   if (!msg) return;
   room.seq += 1;
   const seq = room.seq;
   const item = { seq, data: JSON.stringify(msg), ts: Date.now() };
   for (const r in room.peers) {
-    if (!room.peers[r]) continue;
-    if (sendToSockets(room, r, { m: msg, seq })) continue;
+    if (!room.peers[r]) continue;    if (sendToSockets(room, r, { m: msg, seq })) continue;
     const queue = room.messages[r];
     if (!queue) continue;
     queue.push(item);
@@ -619,10 +628,16 @@ function handleArenaMessage(room, fromRole, msg) {
       room.arena = createArena(msg);
       room.arena.lastTick = Date.now();
       room.updated = Date.now();
+      // CONTAGEM AUTORITATIVA: arena criada, mas todo mundo fica congelado
+      // por 3 s. Só no 0 o estado vira 'playing' e a simulação começa.
+      room.state = 'countdown';
+      room.countdownEndsAt = Date.now() + 3000;
+      room.countdownRemaining = 3;
+      room.lastCountdownSnap = 0;
       // Partida começou: zera os PRONTOs para a revanche exigir de novo.
       for (const r in room.peers) if (room.peers[r]) room.peers[r].ready = false;
       broadcastSockets(room, { peers: peersInfo(room) });
-      broadcastArena(room, room.arena.snapshot());
+      broadcastArena(room, roomArenaSnapshot(room));
       recordMetric('arenaStarted');
     } catch (err) {
       room.arena = null;
@@ -631,7 +646,9 @@ function handleArenaMessage(room, fromRole, msg) {
     return true;
   }
   if (msg.t === 'i') {
-    if (room.arena) room.arena.input(indexByRole(role), msg);
+    // Durante countdown NENHUM input entra: nada de fila de comandos, bombas
+    // ou habilidades antes do 0.
+    if (room.arena && room.state === 'playing') room.arena.input(indexByRole(role), msg);
     return true;
   }
   if (msg.t === 'hi' && room.arena) {
@@ -650,12 +667,33 @@ if (createArena) {
     rooms.forEach(room => {
       const arena = room.arena;
       if (!arena || room.closed) return;
+      // CONTAGEM: simulação completamente congelada (bots, bombas, zona,
+      // airdrop, cronômetro). Só transmitimos o estado e o número atual.
+      if (room.state === 'countdown') {
+        if (now >= room.countdownEndsAt) {
+          room.state = 'playing';
+          room.countdownRemaining = 0;
+          arena.lastTick = now;
+          try { broadcastArena(room, roomArenaSnapshot(room)); }
+          catch (err) { console.error('arena countdown end:', err.message); }
+          return;
+        }
+        const remaining = Math.max(1, Math.ceil((room.countdownEndsAt - now) / 1000));
+        if (remaining !== room.countdownRemaining || now - (room.lastCountdownSnap || 0) >= 220) {
+          room.countdownRemaining = remaining;
+          room.lastCountdownSnap = now;
+          try { broadcastArena(room, roomArenaSnapshot(room)); }
+          catch (err) { console.error('arena countdown snapshot:', err.message); }
+        }
+        return;
+      }
+      if (room.state !== 'playing') return;
       const dt = Math.min(0.1, Math.max(0.001, (now - (arena.lastTick || now)) / 1000));
       arena.lastTick = now;
       try { arena.tick(dt); }
       catch (err) { console.error('arena tick:', err.message); return; }
       let snap = null;
-      try { snap = arena.snapshot(); broadcastArena(room, snap); }
+      try { snap = roomArenaSnapshot(room); broadcastArena(room, snap); }
       catch (err) { console.error('arena snapshot:', err.message); }
       // MATA-MATA: o servidor decide o resultado lendo o SEU próprio snapshot
       // final (o host não envia mais snapshots — antes o observer nunca rodava

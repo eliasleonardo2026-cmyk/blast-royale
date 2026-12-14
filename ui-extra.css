@@ -1135,7 +1135,7 @@ html[data-reduce-motion="1"] *, html[data-reduce-motion="1"] *::before, html[dat
 
 /* ===== Espectador pós-eliminação ===== */
 .death-banner {
-  position: absolute; top: 12%; left: 50%; transform: translateX(-50%);
+  position: absolute; bottom: 8.4rem; top: auto; left: 50%; transform: translateX(-50%);
   padding: 0.5rem 1rem; border-radius: 999px; white-space: nowrap;
   background: rgba(127, 29, 29, 0.95); border: 1px solid #fca5a5;
   color: #fee2e2; font-size: 0.72rem; font-weight: 900; letter-spacing: 0.08em;
@@ -1176,6 +1176,36 @@ body.spectator-mode #hudActionBar,
 body.spectator-mode #hintText,
 body.spectator-mode #hudP2,
 body.spectator-mode #hudHazardChip,
-body.spectator-mode #hudStatBar,
 body.spectator-mode #focusStatus { display: none !important; }
 .shop-preview-canvas { width: 100%; height: 100%; display: block; border-radius: inherit; }
+
+/* ===== Contagem regressiva autoritativa da partida ===== */
+.match-countdown {
+  position: fixed; inset: 0; z-index: 28; pointer-events: none;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.1rem;
+  background: radial-gradient(circle at 50% 45%, rgba(2,6,23,0.12), rgba(2,6,23,0.42));
+}
+.match-countdown.hidden { display: none; }
+.match-countdown-number {
+  font-family: 'Orbitron', 'Rajdhani', Inter, sans-serif;
+  font-size: clamp(5.5rem, 26vw, 13rem); font-weight: 900; line-height: 0.95;
+  color: #f8fafc; letter-spacing: -0.04em;
+  text-shadow: 0 0 18px rgba(56,189,248,0.85), 0 0 55px rgba(56,189,248,0.45), 0 8px 0 rgba(2,6,23,0.65);
+  animation: matchCountPop 0.32s cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+.match-countdown-number.go {
+  font-size: clamp(2.2rem, 10vw, 4.6rem); letter-spacing: 0.02em;
+  color: #6ee7b7; text-shadow: 0 0 20px rgba(16,185,129,0.9), 0 0 60px rgba(16,185,129,0.5);
+}
+.match-countdown-sub {
+  font-size: 0.6rem; font-weight: 900; letter-spacing: 0.32em; color: #bae6fd;
+  text-transform: uppercase; text-shadow: 0 2px 10px rgba(2,6,23,0.9);
+}
+.match-countdown-number.go + .match-countdown-sub { color: #a7f3d0; }
+@keyframes matchCountPop {
+  0% { transform: scale(1.75); opacity: 0; }
+  60% { transform: scale(0.92); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+body.countdown-lock #hudActionBar { opacity: 0.45; filter: grayscale(0.5); pointer-events: none; }
+body.countdown-lock #joystickBase { opacity: 0.35 !important; }
