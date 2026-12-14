@@ -139,7 +139,7 @@ function loadCharacterSprite(id) {
   if (typeof Image === 'undefined') return null;
   const img = new Image();
   img.loading = true;
-  img.src = `assets/characters/${id}.png?v=133`;
+  img.src = `assets/characters/${id}.png?v=134`;
   img.addEventListener('load', () => { img.loading = false; img.loaded = true; });
   img.addEventListener('error', () => { img.loading = false; img.error = true; console.warn('Falha ao carregar sprite:', id); });
   CHAR_SPRITES[id] = img;
@@ -655,7 +655,9 @@ function drawCharSprite(f, charId) {
   const feetY = f.y + 13;
   const sx = f.x - W / 2 + sway;
   const sy = feetY - H + bob;
-  const flip = Math.cos(f.facingAngle) < 0;
+  // Os PNGs base olham para a ESQUERDA. O espelhamento acontece quando o
+  // lutador está virado para a direita (cos > 0); antes ficava invertido.
+  const flip = Math.cos(f.facingAngle) > 0.05;
 
   const iw = img.naturalWidth || img.width || 256;
   const ih = img.naturalHeight || img.height || 256;
