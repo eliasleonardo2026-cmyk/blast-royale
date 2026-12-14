@@ -139,7 +139,7 @@ function loadCharacterSprite(id) {
   if (typeof Image === 'undefined') return null;
   const img = new Image();
   img.loading = true;
-  img.src = `assets/characters/${id}.png?v=122`;
+  img.src = `assets/characters/${id}.png?v=127`;
   img.addEventListener('load', () => { img.loading = false; img.loaded = true; });
   img.addEventListener('error', () => { img.loading = false; img.error = true; console.warn('Falha ao carregar sprite:', id); });
   CHAR_SPRITES[id] = img;
@@ -180,46 +180,40 @@ function setMyCharacterId(id) {
 }
 
 /* =========================================================================
-   SKINS POR PERSONAGEM — 4 visuais para cada um dos 6 personagens.
-   O sprite base é tingido UMA vez em um canvas offscreen
-   (CharacterSkinRenderer); o loop de render só faz drawImage.
+   SKINS POR PERSONAGEM — padrão + no máximo 2 especiais com EQUIPAMENTO
+   estrutural desenhado no canvas (elmo, asas, jetpack, chapéu...).
+   Se existir assets/skins/<png>.png, esse PNG substitui a skin inteira.
    ========================================================================= */
 const CHAR_SKIN_VARIANTS = {
   kuro: [
-    { id: 'default', name: 'Ninja Clássico', desc: 'O traje original do ninja.', rarity: 'starter', price: 0, body: '#e63946', visor: '#a8d8ea', accent: '#1a1a2e', filter: '' },
-    { id: 'shadow', name: 'Sombra Obsidiana', desc: 'Tinta negra e olhos de brasa.', rarity: 'rare', price: 1500, body: '#312e81', visor: '#c7d2fe', accent: '#0f172a', filter: 'brightness(0.62) saturate(0.65) hue-rotate(205deg)' },
-    { id: 'gold', name: 'Shogun Dourado', desc: 'Armadura de shogun banhada a ouro.', rarity: 'epic', price: 3500, body: '#fbbf24', visor: '#fffbeb', accent: '#b45309', filter: 'sepia(0.5) saturate(1.9) hue-rotate(355deg) brightness(1.12)', aura: '#fbbf24' },
-    { id: 'spectral', name: 'Fantasma Carmesim', desc: 'Um espírito vingativo em chamas.', rarity: 'legendary', price: 8000, body: '#fb7185', visor: '#ffe4e6', accent: '#9f1239', filter: 'hue-rotate(320deg) saturate(1.8) brightness(1.18)', aura: '#fb7185' }
+    { id: 'default', name: 'Ninja Clássico', desc: 'O traje original do ninja.', rarity: 'starter', price: 0, body: '#e63946', visor: '#a8d8ea', accent: '#1a1a2e' },
+    { id: 'gold', name: 'Shogun Dourado', png: 'shogun', props: 'shogun', desc: 'Kabuto dourado com chifres e katana nas costas.', rarity: 'epic', price: 3500, body: '#fbbf24', visor: '#fffbeb', accent: '#b45309', aura: '#fbbf24' },
+    { id: 'spectral', name: 'Oni Carmesim', png: 'kuro_oni', props: 'oni', desc: 'Máscara oni, capuz e faixa espectral.', rarity: 'legendary', price: 8000, body: '#fb7185', visor: '#ffe4e6', accent: '#9f1239', aura: '#fb7185' }
   ],
   volt: [
-    { id: 'default', name: 'Unidade 01', desc: 'O robô de fábrica.', rarity: 'starter', price: 0, body: '#3b82f6', visor: '#93c5f9', accent: '#1e3a5f', filter: '' },
-    { id: 'nuclear', name: 'Volt Nuclear', desc: 'Reator verde em estado crítico.', rarity: 'rare', price: 1500, body: '#a3e635', visor: '#ecfccb', accent: '#365314', filter: 'hue-rotate(65deg) saturate(1.6) brightness(1.08)', aura: '#a3e635' },
-    { id: 'gold', name: 'Mecha Dourado', desc: 'Chassi de ouro maciço.', rarity: 'epic', price: 3500, body: '#fbbf24', visor: '#fffbeb', accent: '#92400e', filter: 'sepia(0.6) saturate(2) hue-rotate(5deg) brightness(1.1)', aura: '#fbbf24' },
-    { id: 'ice', name: 'Protótipo Glacial', desc: 'Resfriamento criogênico extremo.', rarity: 'legendary', price: 8000, body: '#7dd3fc', visor: '#f0f9ff', accent: '#0369a1', filter: 'hue-rotate(165deg) saturate(1.35) brightness(1.16)', aura: '#7dd3fc' }
+    { id: 'default', name: 'Unidade 01', desc: 'O robô de fábrica.', rarity: 'starter', price: 0, body: '#3b82f6', visor: '#93c5f9', accent: '#1e3a5f' },
+    { id: 'nuclear', name: 'Volt Nuclear', png: 'volt_nuclear', props: 'reactor', desc: 'Ombreiras, reator verde e tubos de refrigeração.', rarity: 'rare', price: 1500, body: '#a3e635', visor: '#ecfccb', accent: '#365314', aura: '#a3e635' },
+    { id: 'gold', name: 'Mecha Dourado', png: 'mecha_gold', props: 'mecha', desc: 'Blindagem dourada com reator e arcos elétricos.', rarity: 'epic', price: 3500, body: '#fbbf24', visor: '#fffbeb', accent: '#92400e', aura: '#fbbf24' }
   ],
   rex: [
-    { id: 'default', name: 'Capitão Clássico', desc: 'O pirata demolidor de sempre.', rarity: 'starter', price: 0, body: '#f97316', visor: '#fbbf24', accent: '#7c2d12', filter: '' },
-    { id: 'corsair', name: 'Barba Negra', desc: 'Terror dos sete mares.', rarity: 'rare', price: 1500, body: '#dc2626', visor: '#fecaca', accent: '#450a0a', filter: 'brightness(0.72) saturate(1.35) hue-rotate(345deg)' },
-    { id: 'ghost', name: 'Pirata Fantasma', desc: 'Navega em névoa espectral.', rarity: 'epic', price: 3500, body: '#67e8f9', visor: '#ecfeff', accent: '#164e63', filter: 'hue-rotate(160deg) saturate(0.7) brightness(1.22)', aura: '#67e8f9' },
-    { id: 'admiral', name: 'Almirante Real', desc: 'Comanda a frota com punho de ouro.', rarity: 'legendary', price: 8000, body: '#fbbf24', visor: '#fffbeb', accent: '#1e3a8a', filter: 'sepia(0.55) saturate(1.7) hue-rotate(10deg) brightness(1.14)', aura: '#fbbf24' }
+    { id: 'default', name: 'Capitão Clássico', desc: 'O pirata demolidor de sempre.', rarity: 'starter', price: 0, body: '#f97316', visor: '#fbbf24', accent: '#7c2d12' },
+    { id: 'corsair', name: 'Barba Negra', png: 'barba_negra', props: 'pirate', desc: 'Chapéu pirata com caveira dourada e casaco.', rarity: 'rare', price: 1500, body: '#dc2626', visor: '#fecaca', accent: '#450a0a' },
+    { id: 'ghost', name: 'Pirata Fantasma', png: 'pirata_fantasma', props: 'ghostpirate', desc: 'Aura fantasma verde e chapéu rasgado.', rarity: 'epic', price: 3500, body: '#67e8f9', visor: '#ecfeff', accent: '#164e63', aura: '#4ade80' }
   ],
   clara: [
-    { id: 'default', name: 'Resgate Rosa', desc: 'A médica de campo da arena.', rarity: 'starter', price: 0, body: '#f472b6', visor: '#fdf2f8', accent: '#9d174d', filter: '' },
-    { id: 'angel', name: 'Anjo Dourado', desc: 'Asas de luz e bisturi sagrado.', rarity: 'rare', price: 1500, body: '#fbbf24', visor: '#fffbeb', accent: '#b45309', filter: 'sepia(0.5) saturate(1.8) hue-rotate(350deg) brightness(1.16)', aura: '#fde68a' },
-    { id: 'ruby', name: 'Valquíria Rubi', desc: 'Guerreira de armadura vermelha.', rarity: 'epic', price: 3500, body: '#f43f5e', visor: '#ffe4e6', accent: '#881337', filter: 'saturate(1.9) hue-rotate(340deg) brightness(0.95)', aura: '#f43f5e' },
-    { id: 'star', name: 'Estrela Cósmica', desc: 'Poeira de estrelas na armadura.', rarity: 'legendary', price: 8000, body: '#a78bfa', visor: '#f5f3ff', accent: '#4c1d95', filter: 'hue-rotate(250deg) saturate(1.5) brightness(1.18)', aura: '#a78bfa' }
+    { id: 'default', name: 'Resgate Rosa', desc: 'A médica de campo da arena.', rarity: 'starter', price: 0, body: '#f472b6', visor: '#fdf2f8', accent: '#9d174d' },
+    { id: 'angel', name: 'Anjo Celestial', png: 'anjo', props: 'angel', desc: 'Asas abertas e auréola dourada flutuando.', rarity: 'rare', price: 1500, body: '#fbbf24', visor: '#fffbeb', accent: '#b45309', aura: '#fde68a' },
+    { id: 'ruby', name: 'Valquíria Rubi', png: 'valquiria', props: 'valkyrie', desc: 'Elmo alado e capa de batalha vermelha.', rarity: 'epic', price: 3500, body: '#f43f5e', visor: '#ffe4e6', accent: '#881337', aura: '#f43f5e' }
   ],
   flashy: [
-    { id: 'default', name: 'Corredor Verde', desc: 'Velocidade em estado puro.', rarity: 'starter', price: 0, body: '#34d399', visor: '#d1fae5', accent: '#047857', filter: '' },
-    { id: 'bolt', name: 'Relâmpago Dourado', desc: 'Deixa um rastro de ouro pelo chão.', rarity: 'rare', price: 1500, body: '#facc15', visor: '#fefce8', accent: '#a16207', filter: 'sepia(0.45) saturate(1.9) hue-rotate(5deg) brightness(1.12)', aura: '#facc15' },
-    { id: 'turbo', name: 'Turbo Azul', desc: 'Turbina azul sempre no limite.', rarity: 'epic', price: 3500, body: '#3b82f6', visor: '#dbeafe', accent: '#1e3a8a', filter: 'hue-rotate(150deg) saturate(1.5) brightness(1.12)', aura: '#60a5fa' },
-    { id: 'crimson', name: 'Fúria Escarlate', desc: 'Vermelho de tanto acelerar.', rarity: 'legendary', price: 8000, body: '#ef4444', visor: '#fee2e2', accent: '#7f1d1d', filter: 'hue-rotate(330deg) saturate(1.8) brightness(1.05)', aura: '#ef4444' }
+    { id: 'default', name: 'Corredor Verde', desc: 'Velocidade em estado puro.', rarity: 'starter', price: 0, body: '#34d399', visor: '#d1fae5', accent: '#047857' },
+    { id: 'bolt', name: 'Relâmpago', png: 'relampago', props: 'bolt', desc: 'Viseira luminosa e asas de raio nas botas.', rarity: 'rare', price: 1500, body: '#facc15', visor: '#fefce8', accent: '#a16207', aura: '#facc15' },
+    { id: 'turbo', name: 'Turbo Azul', png: 'turbo', props: 'turbo', desc: 'Óculos de corrida e turbinas nas botas.', rarity: 'epic', price: 3500, body: '#3b82f6', visor: '#dbeafe', accent: '#1e3a8a', aura: '#60a5fa' }
   ],
   brutus: [
-    { id: 'default', name: 'Traje Orbital', desc: 'O brutamontes astronauta.', rarity: 'starter', price: 0, body: '#94a3b8', visor: '#e2e8f0', accent: '#334155', filter: '' },
-    { id: 'gold', name: 'Cosmonauta Dourado', desc: 'Traje espacial de ouro reluzente.', rarity: 'rare', price: 1500, body: '#fbbf24', visor: '#fffbeb', accent: '#92400e', filter: 'sepia(0.55) saturate(1.9) hue-rotate(5deg) brightness(1.15)', aura: '#fbbf24' },
-    { id: 'titan', name: 'Titã de Titânio', desc: 'Blindagem que ri de explosões.', rarity: 'epic', price: 3500, body: '#64748b', visor: '#f1f5f9', accent: '#0f172a', filter: 'saturate(0.6) brightness(1.1) contrast(1.25)', aura: '#94a3b8' },
-    { id: 'arctic', name: 'Explorador Ártico', desc: 'Sobreviveu ao inverno orbital.', rarity: 'legendary', price: 8000, body: '#7dd3fc', visor: '#f0f9ff', accent: '#075985', filter: 'hue-rotate(170deg) saturate(1.25) brightness(1.2)', aura: '#bae6fd' }
+    { id: 'default', name: 'Traje Orbital', desc: 'O brutamontes astronauta.', rarity: 'starter', price: 0, body: '#94a3b8', visor: '#e2e8f0', accent: '#334155' },
+    { id: 'gold', name: 'Cosmonauta Dourado', png: 'cosmonauta', props: 'jetpack', desc: 'Jetpack dourado com propulsores acesos.', rarity: 'rare', price: 1500, body: '#fbbf24', visor: '#fffbeb', accent: '#92400e', aura: '#fbbf24' },
+    { id: 'arctic', name: 'Explorador Ártico', png: 'artico', props: 'arctic', desc: 'Capuz de pelo, visor térmico e tanque de O₂.', rarity: 'epic', price: 3500, body: '#7dd3fc', visor: '#f0f9ff', accent: '#075985', aura: '#bae6fd' }
   ]
 };
 
@@ -234,21 +228,359 @@ Object.keys(CHAR_SKIN_VARIANTS).forEach(charId => {
       name: chr.name + ' — ' + v.name,
       shortName: v.name,
       body: v.body, visor: v.visor, accent: v.accent,
-      filter: v.filter || '', aura: v.aura || '',
+      props: v.props || '', png: v.png || '', aura: v.aura || '',
       rarity: v.rarity, price: v.price, emoji: chr.emoji, style: charId,
       desc: { pt: v.desc, en: v.desc }
     });
   });
 });
 
-/* Renderer com cache: gera a variação tingida uma única vez por skin. */
+/* Renderer com cache. Skins especiais recebem adereços estruturais desenhados
+   uma única vez em canvas offscreen; PNGs em assets/skins/ têm prioridade. */
 const CharacterSkinRenderer = (() => {
   const cache = new Map();
+  const pngCache = new Map();
+  const boundsCache = new Map();
+  const TAU = Math.PI * 2;
+
   function defFor(charId, skinId) {
     const list = CHAR_SKIN_VARIANTS[charId] || [];
     const variant = String(skinId || '').replace(charId + '_', '') || 'default';
     return list.find(v => v.id === variant) || list[0] || null;
   }
+
+  function pngFor(charId, def, key) {
+    if (!def.png || typeof Image === 'undefined') return null;
+    let entry = pngCache.get(def.png);
+    if (!entry) {
+      entry = { img: new Image(), loaded: false, failed: false };
+      entry.img.onload = () => { entry.loaded = true; cache.set(key, entry.img); };
+      entry.img.onerror = () => { entry.failed = true; };
+      entry.img.src = 'assets/skins/' + def.png + '.png';
+      pngCache.set(def.png, entry);
+    }
+    return entry.loaded ? entry.img : null;
+  }
+
+  function boundsOf(charId, base) {
+    if (boundsCache.has(charId)) return boundsCache.get(charId);
+    const w = base.naturalWidth || base.width || 256;
+    const h = base.naturalHeight || base.height || 256;
+    const off = document.createElement('canvas');
+    off.width = w; off.height = h;
+    const g = off.getContext('2d');
+    g.drawImage(base, 0, 0, w, h);
+    let minX = w, minY = h, maxX = 0, maxY = 0;
+    try {
+      const d = g.getImageData(0, 0, w, h).data;
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          if (d[(y * w + x) * 4 + 3] > 20) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+    } catch (e) { minX = 0; minY = 0; maxX = w - 1; maxY = h - 1; }
+    if (maxX <= minX || maxY <= minY) { minX = 0; minY = 0; maxX = w - 1; maxY = h - 1; }
+    const bb = { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
+    bb.cx = bb.x + bb.w / 2;
+    bb.headY = bb.y + bb.h * 0.20;
+    bb.headR = Math.max(w * 0.1, bb.w * 0.26);
+    bb.shoulderY = bb.y + bb.h * 0.42;
+    bb.chestY = bb.y + bb.h * 0.50;
+    bb.hipY = bb.y + bb.h * 0.64;
+    boundsCache.set(charId, bb);
+    return bb;
+  }
+
+  function ell(g, x, y, rx, ry, rot, fill, stroke, lw) {
+    g.beginPath(); g.ellipse(x, y, Math.max(1, rx), Math.max(1, ry), rot || 0, 0, TAU);
+    if (fill) { g.fillStyle = fill; g.fill(); }
+    if (stroke) { g.strokeStyle = stroke; g.lineWidth = lw || 2; g.stroke(); }
+  }
+
+  function drawBack(g, charId, def, bb, w, h) {
+    const cx = bb.cx;
+    if (def.props === 'angel') {
+      const wy = bb.shoulderY - bb.h * 0.02;
+      for (const side of [-1, 1]) {
+        for (let k = 0; k < 3; k++) {
+          const spread = bb.w * (0.34 + k * 0.13);
+          const rise = bb.h * (0.24 - k * 0.05);
+          g.beginPath();
+          g.moveTo(cx + side * bb.w * 0.08, wy + k * bb.h * 0.035);
+          g.quadraticCurveTo(cx + side * spread * 0.55, wy - rise * 0.9, cx + side * spread, wy - rise);
+          g.quadraticCurveTo(cx + side * spread * 0.62, wy - rise * 0.35, cx + side * bb.w * 0.1, wy + bb.h * 0.06);
+          g.closePath();
+          g.fillStyle = k === 0 ? 'rgba(255,251,235,0.97)' : (k === 1 ? 'rgba(254,243,199,0.92)' : 'rgba(253,230,138,0.85)');
+          g.fill();
+          g.strokeStyle = 'rgba(180,83,9,0.45)'; g.lineWidth = Math.max(1, w * 0.006); g.stroke();
+        }
+      }
+    } else if (def.props === 'jetpack') {
+      const bw = bb.w * 0.62, bh = bb.h * 0.34;
+      const topY = bb.shoulderY - bb.h * 0.05;
+      g.fillStyle = '#b45309';
+      g.beginPath(); g.roundRect ? g.roundRect(cx - bw / 2, topY, bw, bh, bw * 0.16) : g.rect(cx - bw / 2, topY, bw, bh);
+      g.fill();
+      g.fillStyle = '#facc15';
+      g.beginPath(); g.roundRect ? g.roundRect(cx - bw * 0.42, topY + bh * 0.12, bw * 0.84, bh * 0.2, 4) : g.rect(cx - bw * 0.42, topY + bh * 0.12, bw * 0.84, bh * 0.2);
+      g.fill();
+      g.strokeStyle = '#92400e'; g.lineWidth = Math.max(1, w * 0.007);
+      g.strokeRect(cx - bw * 0.42, topY + bh * 0.12, bw * 0.84, bh * 0.2);
+      for (const side of [-1, 1]) {
+        const nx = cx + side * bw * 0.39;
+        const ny = topY + bh * 0.94;
+        ell(g, nx, ny, bw * 0.12, bh * 0.12, 0, '#78350f', '#fde68a', w * 0.007);
+        const flame = bb.h * (0.11 + 0.035 * Math.sin(perfNow() / 90 + side));
+        g.beginPath();
+        g.moveTo(nx - bw * 0.09, ny);
+        g.quadraticCurveTo(nx, ny + flame, nx + bw * 0.09, ny);
+        g.closePath();
+        g.fillStyle = 'rgba(251,191,36,0.95)'; g.fill();
+        g.beginPath();
+        g.moveTo(nx - bw * 0.045, ny);
+        g.quadraticCurveTo(nx, ny + flame * 0.62, nx + bw * 0.045, ny);
+        g.closePath();
+        g.fillStyle = 'rgba(254,240,138,0.95)'; g.fill();
+      }
+    } else if (def.props === 'shogun') {
+      // katana atravessada nas costas
+      g.save();
+      g.translate(cx, bb.chestY);
+      g.rotate(-0.72);
+      g.fillStyle = '#0f172a';
+      g.fillRect(-bb.w * 0.03, -bb.h * 0.22, bb.w * 0.06, bb.h * 0.44);
+      g.strokeStyle = 'rgba(148,163,184,0.5)'; g.lineWidth = Math.max(1, w * 0.006);
+      g.strokeRect(-bb.w * 0.03, -bb.h * 0.22, bb.w * 0.06, bb.h * 0.44);
+      g.fillStyle = '#fbbf24';
+      g.fillRect(-bb.w * 0.04, bb.h * 0.22, bb.w * 0.08, bb.h * 0.09);
+      g.fillStyle = '#7f1d1d';
+      g.fillRect(-bb.w * 0.035, bb.h * 0.29, bb.w * 0.07, bb.h * 0.035);
+      g.restore();
+    } else if (def.props === 'pirate' || def.props === 'ghostpirate') {
+      const coat = def.props === 'pirate' ? '#1e293b' : '#052e2b';
+      g.beginPath();
+      g.moveTo(cx - bb.w * 0.34, bb.shoulderY);
+      g.lineTo(cx - bb.w * 0.46, bb.hipY + bb.h * 0.08);
+      g.lineTo(cx - bb.w * 0.12, bb.hipY - bb.h * 0.02);
+      g.lineTo(cx + bb.w * 0.12, bb.hipY - bb.h * 0.02);
+      g.lineTo(cx + bb.w * 0.46, bb.hipY + bb.h * 0.08);
+      g.lineTo(cx + bb.w * 0.34, bb.shoulderY);
+      g.closePath();
+      g.fillStyle = coat; g.fill();
+      g.strokeStyle = def.props === 'pirate' ? 'rgba(251,191,36,0.4)' : 'rgba(74,222,128,0.45)';
+      g.lineWidth = Math.max(1, w * 0.007); g.stroke();
+      if (def.props === 'ghostpirate') {
+        const grd = g.createRadialGradient(cx, bb.chestY, bb.w * 0.1, cx, bb.chestY, bb.w * 0.75);
+        grd.addColorStop(0, 'rgba(74,222,128,0.26)');
+        grd.addColorStop(1, 'rgba(74,222,128,0)');
+        g.fillStyle = grd;
+        g.beginPath(); g.arc(cx, bb.chestY, bb.w * 0.75, 0, TAU); g.fill();
+      }
+    } else if (def.props === 'valkyrie') {
+      g.beginPath();
+      g.moveTo(cx - bb.w * 0.30, bb.shoulderY);
+      g.lineTo(cx - bb.w * 0.48, bb.hipY + bb.h * 0.12);
+      g.lineTo(cx + bb.w * 0.48, bb.hipY + bb.h * 0.12);
+      g.lineTo(cx + bb.w * 0.30, bb.shoulderY);
+      g.closePath();
+      g.fillStyle = 'rgba(159,18,57,0.95)'; g.fill();
+      g.strokeStyle = 'rgba(253,164,175,0.55)'; g.lineWidth = Math.max(1, w * 0.007); g.stroke();
+    } else if (def.props === 'reactor') {
+      // tanque de refrigeração nas costas
+      ell(g, cx - bb.w * 0.27, bb.chestY, bb.w * 0.08, bb.h * 0.16, 0, '#365314', '#0f172a', w * 0.006);
+    } else if (def.props === 'arctic') {
+      const tx = cx + bb.w * 0.36;
+      ell(g, tx, bb.chestY, bb.w * 0.11, bb.h * 0.18, 0.1, '#c2410c', '#7c2d12', w * 0.008);
+      ell(g, tx, bb.chestY - bb.h * 0.07, bb.w * 0.105, bb.h * 0.035, 0.1, '#fdba74');
+      g.strokeStyle = '#c2410c'; g.lineWidth = Math.max(1.4, w * 0.008);
+      g.beginPath(); g.moveTo(tx, bb.chestY - bb.h * 0.16); g.quadraticCurveTo(cx + bb.w * 0.22, bb.shoulderY - bb.h * 0.05, cx + bb.w * 0.16, bb.chestY); g.stroke();
+    }
+  }
+
+  function drawFront(g, charId, def, bb, w, h) {
+    const cx = bb.cx;
+    const hr = bb.headR;
+    if (def.props === 'shogun') {
+      // kabuto + chifres (assenta no topo da cabeça, sem cobrir os olhos)
+      const domeY = bb.headY - hr * 0.34;
+      ell(g, cx, domeY, hr * 1.04, hr * 0.62, 0, '#fbbf24', '#78350f', w * 0.012);
+      g.fillStyle = '#fde68a';
+      g.beginPath();
+      g.moveTo(cx - hr * 1.05, domeY + hr * 0.26);
+      g.quadraticCurveTo(cx - hr * 1.5, domeY - hr * 0.2, cx - hr * 1.65, domeY - hr * 0.85);
+      g.quadraticCurveTo(cx - hr * 1.1, domeY - hr * 0.3, cx - hr * 0.55, domeY - hr * 0.02);
+      g.closePath(); g.fill();
+      g.beginPath();
+      g.moveTo(cx + hr * 1.05, domeY + hr * 0.26);
+      g.quadraticCurveTo(cx + hr * 1.5, domeY - hr * 0.2, cx + hr * 1.65, domeY - hr * 0.85);
+      g.quadraticCurveTo(cx + hr * 1.1, domeY - hr * 0.3, cx + hr * 0.55, domeY - hr * 0.02);
+      g.closePath(); g.fill();
+      g.fillStyle = '#b91c1c';
+      ell(g, cx, domeY - hr * 0.4, hr * 0.22, hr * 0.16, 0, '#b91c1c');
+      g.fillStyle = '#0f172a';
+      rrRect(g, cx - hr * 0.66, domeY + hr * 0.16, hr * 1.32, hr * 0.16, hr * 0.06);
+      g.fill();
+    } else if (def.props === 'oni') {
+      // máscara oni sobre o rosto + ombreira
+      g.save();
+      g.globalAlpha = 0.95;
+      ell(g, cx, bb.headY + hr * 0.18, hr * 0.78, hr * 0.66, 0, '#f8fafc', '#7f1d1d', w * 0.01);
+      g.fillStyle = '#b91c1c';
+      ell(g, cx - hr * 0.3, bb.headY + hr * 0.1, hr * 0.12, hr * 0.07, -0.2, '#b91c1c');
+      ell(g, cx + hr * 0.3, bb.headY + hr * 0.1, hr * 0.12, hr * 0.07, 0.2, '#b91c1c');
+      g.strokeStyle = '#111827'; g.lineWidth = Math.max(1.4, w * 0.008);
+      g.beginPath(); g.moveTo(cx - hr * 0.35, bb.headY + hr * 0.42); g.quadraticCurveTo(cx, bb.headY + hr * 0.6, cx + hr * 0.35, bb.headY + hr * 0.42); g.stroke();
+      g.restore();
+      ell(g, cx - bb.w * 0.36, bb.shoulderY, bb.w * 0.12, bb.h * 0.045, -0.25, '#9f1239', '#fecdd3', w * 0.005);
+      ell(g, cx + bb.w * 0.36, bb.shoulderY, bb.w * 0.12, bb.h * 0.045, 0.25, '#9f1239', '#fecdd3', w * 0.005);
+    } else if (def.props === 'mecha') {
+      for (const side of [-1, 1]) ell(g, cx + side * bb.w * 0.34, bb.shoulderY, bb.w * 0.13, bb.h * 0.055, side * 0.18, '#fbbf24', '#78350f', w * 0.008);
+      const grd = g.createRadialGradient(cx, bb.chestY, 1, cx, bb.chestY, bb.w * 0.13);
+      grd.addColorStop(0, '#fffbeb'); grd.addColorStop(0.5, '#fbbf24'); grd.addColorStop(1, '#b45309');
+      g.fillStyle = grd; g.beginPath(); g.arc(cx, bb.chestY, bb.w * 0.11, 0, TAU); g.fill();
+      g.strokeStyle = '#fde68a'; g.lineWidth = Math.max(1.2, w * 0.007); g.stroke();
+      g.strokeStyle = '#fef3c7'; g.lineWidth = Math.max(1, w * 0.006);
+      for (let i = 0; i < 2; i++) {
+        const y0 = bb.chestY - bb.h * (0.08 + i * 0.1);
+        g.beginPath();
+        g.moveTo(cx - bb.w * 0.22, y0);
+        g.lineTo(cx - bb.w * 0.1, y0 + bb.h * 0.03);
+        g.lineTo(cx - bb.w * 0.02, y0 - bb.h * 0.01);
+        g.stroke();
+      }
+    } else if (def.props === 'reactor') {
+      for (const side of [-1, 1]) ell(g, cx + side * bb.w * 0.33, bb.shoulderY, bb.w * 0.13, bb.h * 0.05, side * 0.16, '#1f2937', '#84cc16', w * 0.007);
+      const grd = g.createRadialGradient(cx, bb.chestY, 1, cx, bb.chestY, bb.w * 0.12);
+      grd.addColorStop(0, '#ecfccb'); grd.addColorStop(0.5, '#84cc16'); grd.addColorStop(1, '#365314');
+      g.fillStyle = grd; g.beginPath(); g.arc(cx, bb.chestY, bb.w * 0.1, 0, TAU); g.fill();
+      g.strokeStyle = '#d9f99d'; g.lineWidth = Math.max(1, w * 0.006); g.stroke();
+      g.strokeStyle = '#65a30d'; g.lineWidth = Math.max(1.5, w * 0.008);
+      g.beginPath(); g.moveTo(cx - bb.w * 0.28, bb.shoulderY); g.quadraticCurveTo(cx - bb.w * 0.12, bb.chestY - bb.h * 0.05, cx, bb.chestY); g.stroke();
+      g.beginPath(); g.moveTo(cx + bb.w * 0.28, bb.shoulderY); g.quadraticCurveTo(cx + bb.w * 0.12, bb.chestY - bb.h * 0.05, cx, bb.chestY); g.stroke();
+      g.fillStyle = 'rgba(163,230,53,0.55)';
+      for (let i = 0; i < 3; i++) ell(g, cx + (i - 1) * bb.w * 0.1, bb.headY - bb.h * 0.06 - i * bb.h * 0.025, w * 0.012, w * 0.012, 0, 'rgba(163,230,53,0.55)');
+    } else if (def.props === 'pirate' || def.props === 'ghostpirate') {
+      const hat = def.props === 'pirate' ? '#111827' : '#042f2e';
+      const trim = def.props === 'pirate' ? '#fbbf24' : '#4ade80';
+      // tricorne
+      g.beginPath();
+      g.moveTo(cx - hr * 1.35, bb.headY - hr * 0.35);
+      g.quadraticCurveTo(cx, bb.headY - hr * 1.05, cx + hr * 1.35, bb.headY - hr * 0.35);
+      g.quadraticCurveTo(cx + hr * 0.7, bb.headY + hr * 0.05, cx, bb.headY - hr * 0.04);
+      g.quadraticCurveTo(cx - hr * 0.7, bb.headY + hr * 0.05, cx - hr * 1.35, bb.headY - hr * 0.35);
+      g.closePath();
+      g.fillStyle = hat; g.fill();
+      g.strokeStyle = trim; g.lineWidth = Math.max(1, w * 0.006); g.stroke();
+      // caveira dourada
+      ell(g, cx, bb.headY - hr * 0.44, hr * 0.24, hr * 0.2, 0, trim, '#78350f', w * 0.005);
+      g.fillStyle = hat;
+      ell(g, cx - hr * 0.09, bb.headY - hr * 0.46, hr * 0.05, hr * 0.06, 0, hat);
+      ell(g, cx + hr * 0.09, bb.headY - hr * 0.46, hr * 0.05, hr * 0.06, 0, hat);
+      g.fillStyle = trim;
+      g.fillRect(cx - hr * 0.12, bb.headY - hr * 0.3, hr * 0.24, hr * 0.05);
+      if (def.props === 'ghostpirate') {
+        g.fillStyle = 'rgba(74,222,128,0.9)';
+        ell(g, cx - hr * 0.34, bb.headY + hr * 0.16, hr * 0.1, hr * 0.05, 0, 'rgba(74,222,128,0.9)');
+        ell(g, cx + hr * 0.34, bb.headY + hr * 0.16, hr * 0.1, hr * 0.05, 0, 'rgba(74,222,128,0.9)');
+      }
+    } else if (def.props === 'angel') {
+      const haloY = bb.headY - hr * 0.82;
+      g.strokeStyle = 'rgba(253,230,138,0.95)'; g.lineWidth = Math.max(2, w * 0.012);
+      g.beginPath(); g.ellipse(cx, haloY, hr * 0.9, hr * 0.28, 0, 0, TAU); g.stroke();
+      g.strokeStyle = 'rgba(255,251,235,0.7)'; g.lineWidth = Math.max(1, w * 0.005);
+      g.beginPath(); g.ellipse(cx, haloY, hr * 0.75, hr * 0.2, 0, 0, TAU); g.stroke();
+      g.fillStyle = '#fbbf24';
+      g.fillRect(cx - hr * 0.09, bb.chestY - hr * 0.32, hr * 0.18, hr * 0.62);
+      g.fillRect(cx - hr * 0.34, bb.chestY - hr * 0.08, hr * 0.68, hr * 0.18);
+    } else if (def.props === 'valkyrie') {
+      ell(g, cx, bb.headY, hr * 0.94, hr * 0.7, 0, '#9f1239', '#fda4af', w * 0.01);
+      for (const side of [-1, 1]) {
+        g.beginPath();
+        g.moveTo(cx + side * hr * 0.65, bb.headY - hr * 0.02);
+        g.quadraticCurveTo(cx + side * hr * 1.5, bb.headY - hr * 0.55, cx + side * hr * 1.3, bb.headY - hr * 0.9);
+        g.quadraticCurveTo(cx + side * hr * 1.05, bb.headY - hr * 0.35, cx + side * hr * 0.55, bb.headY + hr * 0.1);
+        g.closePath();
+        g.fillStyle = '#e2e8f0'; g.fill();
+        g.strokeStyle = 'rgba(148,163,184,0.8)'; g.lineWidth = Math.max(1, w * 0.005); g.stroke();
+      }
+      ell(g, cx, bb.chestY, hr * 0.2, hr * 0.2, 0, '#f43f5e', '#fecdd3', w * 0.006);
+    } else if (def.props === 'bolt') {
+      // viseira esportiva
+      g.fillStyle = 'rgba(250,204,21,0.95)';
+      rrRect(g, cx - hr * 0.92, bb.headY - hr * 0.04, hr * 1.84, hr * 0.3, hr * 0.12); g.fill();
+      g.fillStyle = 'rgba(254,240,138,0.9)';
+      rrRect(g, cx - hr * 0.78, bb.headY + hr * 0.02, hr * 0.5, hr * 0.13, hr * 0.06); g.fill();
+      // asas nos pés + raios
+      for (const side of [-1, 1]) {
+        const bx = cx + side * bb.w * 0.22;
+        const by = bb.y + bb.h * 0.88;
+        g.beginPath();
+        g.moveTo(bx, by);
+        g.quadraticCurveTo(bx + side * bb.w * 0.18, by - bb.h * 0.06, bx + side * bb.w * 0.24, by + bb.h * 0.02);
+        g.quadraticCurveTo(bx + side * bb.w * 0.12, by + bb.h * 0.04, bx, by + bb.h * 0.04);
+        g.closePath();
+        g.fillStyle = '#facc15'; g.fill();
+        g.strokeStyle = '#fef08a'; g.lineWidth = Math.max(1, w * 0.005); g.stroke();
+        g.strokeStyle = '#fde047'; g.lineWidth = Math.max(1.2, w * 0.007);
+        g.beginPath();
+        g.moveTo(bx + side * bb.w * 0.06, by + bb.h * 0.02);
+        g.lineTo(bx + side * bb.w * 0.01, by + bb.h * 0.06);
+        g.lineTo(bx + side * bb.w * 0.07, by + bb.h * 0.06);
+        g.stroke();
+      }
+    } else if (def.props === 'turbo') {
+      g.fillStyle = 'rgba(37,99,235,0.95)';
+      rrRect(g, cx - hr * 0.95, bb.headY - hr * 0.02, hr * 1.9, hr * 0.28, hr * 0.14); g.fill();
+      g.fillStyle = 'rgba(191,219,254,0.95)';
+      ell(g, cx - hr * 0.4, bb.headY + hr * 0.1, hr * 0.2, hr * 0.12, 0, 'rgba(191,219,254,0.95)');
+      ell(g, cx + hr * 0.4, bb.headY + hr * 0.1, hr * 0.2, hr * 0.12, 0, 'rgba(191,219,254,0.95)');
+      for (const side of [-1, 1]) {
+        const bx = cx + side * bb.w * 0.22;
+        const by = bb.y + bb.h * 0.88;
+        ell(g, bx, by, bb.w * 0.1, bb.h * 0.045, 0, '#1e3a8a', '#60a5fa', w * 0.007);
+        g.strokeStyle = '#93c5fd'; g.lineWidth = Math.max(1, w * 0.005);
+        for (let i = 0; i < 3; i++) {
+          const a = i * (TAU / 3);
+          g.beginPath();
+          g.moveTo(bx, by);
+          g.lineTo(bx + Math.cos(a) * bb.w * 0.08, by + Math.sin(a) * bb.h * 0.03);
+          g.stroke();
+        }
+      }
+    } else if (def.props === 'jetpack') {
+      for (const side of [-1, 1]) ell(g, cx + side * bb.w * 0.3, bb.shoulderY, bb.w * 0.09, bb.h * 0.04, 0, '#fbbf24', '#92400e', w * 0.006);
+      g.strokeStyle = '#fde68a'; g.lineWidth = Math.max(1, w * 0.006);
+      g.beginPath(); g.moveTo(cx - bb.w * 0.26, bb.shoulderY); g.lineTo(cx + bb.w * 0.26, bb.shoulderY); g.stroke();
+      ell(g, cx, bb.chestY, bb.w * 0.07, bb.h * 0.05, 0, '#78350f', '#fbbf24', w * 0.006);
+    } else if (def.props === 'arctic') {
+      // capuz de pelo
+      g.fillStyle = 'rgba(241,245,249,0.95)';
+      for (let i = 0; i < 10; i++) {
+        const a = -Math.PI * 0.95 + (i / 9) * Math.PI * 1.9;
+        ell(g, cx + Math.cos(a) * hr * 1.16, bb.headY + Math.sin(a) * hr * 0.9, hr * 0.22, hr * 0.2, 0, 'rgba(241,245,249,0.95)');
+      }
+      g.fillStyle = 'rgba(14,165,233,0.85)';
+      rrRect(g, cx - hr * 0.72, bb.headY - hr * 0.02, hr * 1.44, hr * 0.26, hr * 0.1); g.fill();
+      g.strokeStyle = '#c2410c'; g.lineWidth = Math.max(1.8, w * 0.009);
+      g.beginPath(); g.moveTo(cx + bb.w * 0.24, bb.chestY); g.quadraticCurveTo(cx + bb.w * 0.42, bb.chestY, cx + bb.w * 0.36, bb.shoulderY); g.stroke();
+      g.fillStyle = '#f97316';
+      ell(g, cx + bb.w * 0.3, bb.shoulderY + bb.h * 0.02, bb.w * 0.08, bb.h * 0.035, 0, '#f97316', '#7c2d12', w * 0.005);
+    }
+  }
+
+  function rrRect(g, x, y, w, h, r) {
+    g.beginPath();
+    if (g.roundRect) { g.roundRect(x, y, w, h, Math.max(0, r)); return; }
+    g.rect(x, y, w, h);
+  }
+
+  function perfNow() { return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now(); }
+
   function build(charId, skinId) {
     const base = CHAR_SPRITES[charId];
     if (!base || !base.loaded) return null;
@@ -256,23 +588,25 @@ const CharacterSkinRenderer = (() => {
     if (!def) return null;
     const key = charId + '_' + def.id;
     if (cache.has(key)) return cache.get(key);
-    // Sem filtro: usa o sprite original (zero cópia).
-    if (!def.filter) { cache.set(key, base); return base; }
+    const custom = pngFor(charId, def, key);
+    if (custom) { cache.set(key, custom); return custom; }
+    if (!def.props) { cache.set(key, base); return base; }
     const w = base.naturalWidth || base.width || 256;
     const h = base.naturalHeight || base.height || 256;
     const off = document.createElement('canvas');
     off.width = w; off.height = h;
     const g = off.getContext('2d');
-    g.filter = def.filter;
+    const bb = boundsOf(charId, base);
+    drawBack(g, charId, def, bb, w, h);
     g.drawImage(base, 0, 0, w, h);
-    g.filter = 'none';
+    drawFront(g, charId, def, bb, w, h);
     cache.set(key, off);
     return off;
   }
   return {
     def: defFor,
     get: build,
-    invalidate() { cache.clear(); }
+    invalidate() { cache.clear(); boundsCache.clear(); }
   };
 })();
 

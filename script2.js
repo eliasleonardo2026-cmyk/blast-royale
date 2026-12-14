@@ -4802,7 +4802,7 @@ function drawBombs() {
     }
     if (isNormal) {
       const bombCosmetic = getBombSkin(b.skinId);
-      drawBombSkinBody(b, bombCosmetic, pulse);
+      drawBombVisual(ctx, b.skinId || 'classic', b.x, b.y, 34 * pulse * (b.isHeavy ? 1.18 : 1), nowT + b.seed);
       // Bombas lendárias/míticas ganham anéis girando ao redor.
       const bombRank = rarityTier(bombCosmetic.rarity);
       if (bombRank >= 4) {

@@ -995,6 +995,276 @@ const POWERUP_TYPES = {
   GOLD: { icon: '🪙', color: '#facc15', label: '+2 MOEDAS' }
 };
 
+/* Desenho único das bombas — usado na Loja (cards + preview) e na arena.
+   `size` é o diâmetro base; `time` (segundos) anima pavio, anéis e partículas. */
+function drawBombVisual(g, bombType, x, y, size, time) {
+  if (!g) return;
+  const t = Number(time) || 0;
+  const s = Math.max(12, Number(size) || 32);
+  const r = s * 0.5;
+  const rrPath = (px, py, w, h, rad) => {
+    const q = Math.min(rad, w * 0.5, h * 0.5);
+    g.beginPath();
+    g.moveTo(px + q, py);
+    g.lineTo(px + w - q, py);
+    g.quadraticCurveTo(px + w, py, px + w, py + q);
+    g.lineTo(px + w, py + h - q);
+    g.quadraticCurveTo(px + w, py + h, px + w - q, py + h);
+    g.lineTo(px + q, py + h);
+    g.quadraticCurveTo(px, py + h, px, py + h - q);
+    g.lineTo(px, py + q);
+    g.quadraticCurveTo(px, py, px + q, py);
+    g.closePath();
+  };
+  const spark = (sx, sy, scale) => {
+    const k = 0.75 + Math.abs(Math.sin(t * 17)) * 0.55;
+    g.fillStyle = `rgba(254,240,138,${0.85 * scale})`;
+    g.beginPath(); g.arc(sx, sy, Math.max(1.2, s * 0.055 * k), 0, Math.PI * 2); g.fill();
+    g.strokeStyle = `rgba(251,146,60,${0.8 * scale})`;
+    g.lineWidth = Math.max(1, s * 0.028);
+    for (let i = 0; i < 3; i++) {
+      const a = t * 7 + i * 2.1;
+      g.beginPath();
+      g.moveTo(sx, sy);
+      g.lineTo(sx + Math.cos(a) * s * 0.11 * k, sy + Math.sin(a) * s * 0.11 * k);
+      g.stroke();
+    }
+  };
+
+  g.save();
+  g.translate(x, y);
+
+  const drawClassic = () => {
+    const br = r * 0.88;
+    const grad = g.createRadialGradient(-br * 0.35, -br * 0.4, br * 0.05, 0, 0, br);
+    grad.addColorStop(0, '#8b98a9');
+    grad.addColorStop(0.4, '#334155');
+    grad.addColorStop(1, '#070d17');
+    g.fillStyle = grad;
+    g.beginPath(); g.arc(0, 0, br, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = 'rgba(148,163,184,0.55)'; g.lineWidth = Math.max(1, s * 0.04);
+    g.beginPath(); g.arc(0, 0, br, 0, Math.PI * 2); g.stroke();
+    g.strokeStyle = 'rgba(255,255,255,0.42)'; g.lineWidth = Math.max(1, s * 0.05);
+    g.beginPath(); g.arc(-br * 0.18, -br * 0.2, br * 0.62, -2.5, -0.9); g.stroke();
+    g.fillStyle = '#0f172a';
+    g.beginPath(); g.arc(br * 0.24, -br * 0.82, s * 0.07, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#d97706'; g.lineWidth = Math.max(1.2, s * 0.05);
+    g.beginPath();
+    g.moveTo(br * 0.24, -br * 0.82);
+    g.quadraticCurveTo(br * 0.55, -br * 1.25, br * 0.82, -br * 1.12);
+    g.stroke();
+    spark(br * 0.82, -br * 1.12, 1);
+  };
+
+  if (bombType === 'dynamite') {
+    const stickW = s * 0.23, stickH = s * 0.72;
+    for (let i = -1; i <= 1; i++) {
+      g.save();
+      g.rotate(i * 0.1);
+      const bx = i * s * 0.25 - stickW / 2;
+      const by = -stickH / 2 + s * 0.04;
+      const grd = g.createLinearGradient(bx, 0, bx + stickW, 0);
+      grd.addColorStop(0, '#7f1d1d');
+      grd.addColorStop(0.35, '#ef4444');
+      grd.addColorStop(0.6, '#dc2626');
+      grd.addColorStop(1, '#7f1d1d');
+      g.fillStyle = grd;
+      rrPath(bx, by, stickW, stickH, stickW * 0.28); g.fill();
+      g.strokeStyle = 'rgba(0,0,0,0.45)'; g.lineWidth = 1;
+      rrPath(bx, by, stickW, stickH, stickW * 0.28); g.stroke();
+      g.fillStyle = '#450a0a';
+      g.beginPath(); g.ellipse(0, by + stickH * 0.94, stickW * 0.46, s * 0.035, 0, 0, Math.PI * 2); g.fill();
+      g.restore();
+    }
+    // cinta preta central
+    g.save();
+    g.fillStyle = '#0f172a';
+    rrPath(-s * 0.4, -s * 0.06, s * 0.8, s * 0.15, s * 0.04); g.fill();
+    g.strokeStyle = 'rgba(148,163,184,0.45)'; g.lineWidth = 1;
+    rrPath(-s * 0.4, -s * 0.06, s * 0.8, s * 0.15, s * 0.04); g.stroke();
+    g.restore();
+    g.fillStyle = '#facc15';
+    g.beginPath(); g.arc(-s * 0.13, -s * 0.03, s * 0.02, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.arc(s * 0.13, s * 0.02, s * 0.02, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#b45309'; g.lineWidth = Math.max(1.3, s * 0.05);
+    g.beginPath();
+    g.moveTo(0, -s * 0.36);
+    g.bezierCurveTo(s * 0.15, -s * 0.56, -s * 0.1, -s * 0.68, s * 0.06, -s * 0.82);
+    g.stroke();
+    spark(s * 0.06, -s * 0.82, 1.05);
+  } else if (bombType === 'blackhole') {
+    const glow = g.createRadialGradient(0, 0, r * 0.15, 0, 0, r * 1.25);
+    glow.addColorStop(0, 'rgba(124,58,237,0.55)');
+    glow.addColorStop(0.5, 'rgba(76,29,149,0.24)');
+    glow.addColorStop(1, 'rgba(15,23,42,0)');
+    g.fillStyle = glow;
+    g.beginPath(); g.arc(0, 0, r * 1.25, 0, Math.PI * 2); g.fill();
+    for (let ring = 0; ring < 2; ring++) {
+      g.save();
+      g.rotate(t * (ring ? -0.55 : 0.8) + ring * 0.7);
+      g.scale(1, 0.34 + ring * 0.08);
+      g.strokeStyle = ring ? 'rgba(216,180,254,0.8)' : 'rgba(167,139,250,0.95)';
+      g.lineWidth = Math.max(1.3, s * (ring ? 0.035 : 0.055));
+      g.beginPath(); g.arc(0, 0, r * (0.92 + ring * 0.06), 0, Math.PI * 2); g.stroke();
+      g.restore();
+    }
+    const core = g.createRadialGradient(-r * 0.12, -r * 0.14, r * 0.04, 0, 0, r * 0.58);
+    core.addColorStop(0, '#312e81');
+    core.addColorStop(0.45, '#0f0a1e');
+    core.addColorStop(1, '#000000');
+    g.fillStyle = core;
+    g.beginPath(); g.arc(0, 0, r * 0.58, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = 'rgba(233,213,255,0.85)'; g.lineWidth = Math.max(1, s * 0.025);
+    g.beginPath(); g.arc(0, 0, r * 0.6, -0.8, 1.1); g.stroke();
+    for (let i = 0; i < 8; i++) {
+      const a = t * 0.9 + i * 0.785;
+      const k = ((t * 0.45 + i * 0.13) % 1);
+      const pr = r * (1.0 - k * 0.72);
+      g.globalAlpha = 0.25 + k * 0.7;
+      g.fillStyle = i % 2 ? '#c084fc' : '#a78bfa';
+      g.beginPath(); g.arc(Math.cos(a) * pr, Math.sin(a) * pr * 0.7, Math.max(0.8, s * 0.028), 0, Math.PI * 2); g.fill();
+    }
+    g.globalAlpha = 1;
+  } else if (bombType === 'plasma') {
+    const cw = s * 0.48, ch = s * 0.8;
+    g.save();
+    g.strokeStyle = 'rgba(34,211,238,0.35)';
+    g.lineWidth = Math.max(1.5, s * 0.05);
+    g.beginPath(); g.ellipse(0, 0, r * 1.05, r * 0.42, t * 1.2, 0, Math.PI * 2); g.stroke();
+    g.strokeStyle = 'rgba(165,243,252,0.5)';
+    g.beginPath(); g.ellipse(0, 0, r * 0.86, r * 0.34, -t * 1.7, 0, Math.PI * 2); g.stroke();
+    g.restore();
+    const grad = g.createLinearGradient(-cw / 2, 0, cw / 2, 0);
+    grad.addColorStop(0, '#0e7490');
+    grad.addColorStop(0.45, '#22d3ee');
+    grad.addColorStop(0.65, '#ecfeff');
+    grad.addColorStop(1, '#0891b2');
+    g.fillStyle = grad;
+    rrPath(-cw / 2, -ch / 2, cw, ch, cw * 0.45); g.fill();
+    g.fillStyle = '#0f172a';
+    rrPath(-cw * 0.58, -ch * 0.54, cw * 1.16, s * 0.1, s * 0.04); g.fill();
+    rrPath(-cw * 0.58, ch * 0.44, cw * 1.16, s * 0.1, s * 0.04); g.fill();
+    g.fillStyle = 'rgba(255,255,255,0.9)';
+    rrPath(-cw * 0.16, -ch * 0.34, cw * 0.16, ch * 0.55, cw * 0.08); g.fill();
+    g.strokeStyle = 'rgba(224,242,254,0.8)'; g.lineWidth = Math.max(1, s * 0.025);
+    g.beginPath(); g.arc(0, 0, r * 0.2, 0, Math.PI * 2); g.stroke();
+    spark(0, -ch * 0.62, 0.7);
+  } else if (bombType === 'crystal') {
+    const shard = (cx, cy, sw, sh, rot, tone) => {
+      g.save(); g.translate(cx, cy); g.rotate(rot);
+      const grd = g.createLinearGradient(0, -sh / 2, 0, sh / 2);
+      grd.addColorStop(0, 'rgba(224,242,254,0.96)');
+      grd.addColorStop(0.45, tone);
+      grd.addColorStop(1, 'rgba(14,116,144,0.9)');
+      g.fillStyle = grd;
+      g.beginPath(); g.moveTo(0, -sh / 2); g.lineTo(sw / 2, -sh * 0.08); g.lineTo(sw * 0.28, sh / 2); g.lineTo(-sw * 0.28, sh / 2); g.lineTo(-sw / 2, -sh * 0.08); g.closePath(); g.fill();
+      g.strokeStyle = 'rgba(240,249,255,0.8)'; g.lineWidth = Math.max(1, s * 0.02); g.stroke();
+      g.strokeStyle = 'rgba(255,255,255,0.55)';
+      g.beginPath(); g.moveTo(0, -sh * 0.42); g.lineTo(0, sh * 0.38); g.stroke();
+      g.restore();
+    };
+    g.save();
+    g.fillStyle = '#082f49';
+    g.beginPath(); g.ellipse(0, r * 0.55, r * 0.72, r * 0.22, 0, 0, Math.PI * 2); g.fill();
+    g.restore();
+    shard(-s * 0.18, s * 0.02, s * 0.26, s * 0.82, -0.14, '#38bdf8');
+    shard(s * 0.18, s * 0.05, s * 0.24, s * 0.72, 0.18, '#22d3ee');
+    shard(0, -s * 0.02, s * 0.34, s * 1.0, 0.02, '#7dd3fc');
+    shard(-s * 0.3, s * 0.2, s * 0.18, s * 0.52, -0.4, '#0ea5e9');
+    shard(s * 0.3, s * 0.2, s * 0.18, s * 0.52, 0.4, '#67e8f9');
+    g.fillStyle = 'rgba(224,242,254,0.9)';
+    g.beginPath(); g.arc(-s * 0.08, -s * 0.2, s * 0.035, 0, Math.PI * 2); g.fill();
+  } else if (bombType === 'nuclear') {
+    const bw = s * 0.62, bh = s * 0.78;
+    const grd = g.createLinearGradient(-bw / 2, 0, bw / 2, 0);
+    grd.addColorStop(0, '#78350f');
+    grd.addColorStop(0.3, '#facc15');
+    grd.addColorStop(0.55, '#fde047');
+    grd.addColorStop(1, '#a16207');
+    g.fillStyle = grd;
+    rrPath(-bw / 2, -bh / 2, bw, bh, s * 0.08); g.fill();
+    g.fillStyle = '#111827';
+    rrPath(-bw * 0.54, -bh * 0.38, bw * 1.08, s * 0.07, 2); g.fill();
+    rrPath(-bw * 0.54, bh * 0.22, bw * 1.08, s * 0.07, 2); g.fill();
+    g.fillStyle = '#e2e8f0';
+    rrPath(-bw * 0.16, -bh * 0.48, bw * 0.32, s * 0.06, 2); g.fill();
+    // símbolo radioativo
+    g.save();
+    g.translate(0, -s * 0.02);
+    g.fillStyle = '#111827';
+    g.beginPath(); g.arc(0, 0, s * 0.045, 0, Math.PI * 2); g.fill();
+    for (let i = 0; i < 3; i++) {
+      g.save(); g.rotate(i * (Math.PI * 2 / 3) - Math.PI / 2);
+      g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, s * 0.19, -0.55, 0.55); g.closePath(); g.fill();
+      g.fillStyle = '#fde047';
+      g.beginPath(); g.arc(0, 0, s * 0.135, -0.44, 0.44); g.closePath(); g.fill();
+      g.fillStyle = '#111827';
+      g.restore();
+    }
+    g.restore();
+    for (let i = 0; i < 4; i++) {
+      const k = ((t * 0.5 + i * 0.25) % 1);
+      g.globalAlpha = (1 - k) * 0.55;
+      g.fillStyle = '#84cc16';
+      g.beginPath();
+      g.arc(Math.sin(i * 2.4 + t) * s * 0.16, -bh * 0.55 - k * s * 0.35, s * (0.03 + (i % 2) * 0.018), 0, Math.PI * 2);
+      g.fill();
+    }
+    g.globalAlpha = 1;
+    spark(0, -bh * 0.84, 0.8);
+  } else if (bombType === 'supernova') {
+    g.save();
+    for (let i = 0; i < 10; i++) {
+      const a = i * (Math.PI * 2 / 10) + t * 0.4;
+      g.strokeStyle = i % 2 ? 'rgba(244,114,182,0.7)' : 'rgba(253,242,248,0.8)';
+      g.lineWidth = Math.max(1, s * (i % 2 ? 0.03 : 0.045));
+      g.beginPath();
+      g.moveTo(Math.cos(a) * r * 0.35, Math.sin(a) * r * 0.35);
+      g.lineTo(Math.cos(a) * r * (1.05 + Math.sin(t * 3 + i) * 0.08), Math.sin(a) * r * (1.05 + Math.sin(t * 3 + i) * 0.08));
+      g.stroke();
+    }
+    const core = g.createRadialGradient(0, 0, 1, 0, 0, r * 0.55);
+    core.addColorStop(0, '#fff1f2'); core.addColorStop(0.5, '#f472b6'); core.addColorStop(1, 'rgba(190,24,93,0.15)');
+    g.fillStyle = core; g.beginPath(); g.arc(0, 0, r * 0.55, 0, Math.PI * 2); g.fill();
+    g.restore();
+  } else if (bombType === 'golddragon') {
+    const grd = g.createRadialGradient(-r * 0.25, -r * 0.3, 2, 0, 0, r);
+    grd.addColorStop(0, '#fffbeb'); grd.addColorStop(0.4, '#fbbf24'); grd.addColorStop(1, '#78350f');
+    g.fillStyle = grd; g.beginPath(); g.arc(0, 0, r * 0.82, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#fde68a'; g.lineWidth = Math.max(1, s * 0.03);
+    g.save(); g.rotate(t * 0.5); g.scale(1, 0.32);
+    g.beginPath(); g.arc(0, 0, r * 1.02, 0, Math.PI * 2); g.stroke(); g.restore();
+    g.fillStyle = '#f59e0b';
+    g.beginPath(); g.moveTo(-r * 0.55, -r * 0.45); g.quadraticCurveTo(-r * 0.9, -r * 0.95, -r * 0.28, -r * 0.7); g.closePath(); g.fill();
+    g.beginPath(); g.moveTo(r * 0.55, -r * 0.45); g.quadraticCurveTo(r * 0.9, -r * 0.95, r * 0.28, -r * 0.7); g.closePath(); g.fill();
+  } else if (bombType === 'trophy') {
+    g.fillStyle = '#facc15';
+    g.beginPath();
+    g.moveTo(-r * 0.5, -r * 0.6); g.lineTo(r * 0.5, -r * 0.6); g.lineTo(r * 0.36, r * 0.05);
+    g.quadraticCurveTo(0, r * 0.42, -r * 0.36, r * 0.05); g.closePath(); g.fill();
+    g.strokeStyle = '#fde68a'; g.lineWidth = Math.max(1, s * 0.035);
+    g.beginPath(); g.arc(-r * 0.62, -r * 0.3, r * 0.26, -1.2, 1.2); g.stroke();
+    g.beginPath(); g.arc(r * 0.62, -r * 0.3, r * 0.26, 1.9, 4.3); g.stroke();
+    g.fillStyle = '#b45309';
+    rrPath(-r * 0.16, r * 0.36, r * 0.32, r * 0.28, r * 0.05); g.fill();
+    g.fillStyle = '#fde68a';
+    g.beginPath(); g.arc(0, -r * 0.18, r * 0.1, 0, Math.PI * 2); g.fill();
+  } else if (bombType === 'deathstar') {
+    const grd = g.createRadialGradient(-r * 0.3, -r * 0.35, 2, 0, 0, r);
+    grd.addColorStop(0, '#cbd5e1'); grd.addColorStop(0.55, '#64748b'); grd.addColorStop(1, '#1e293b');
+    g.fillStyle = grd; g.beginPath(); g.arc(0, 0, r * 0.9, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = 'rgba(15,23,42,0.8)'; g.lineWidth = Math.max(1, s * 0.05);
+    g.beginPath(); g.ellipse(0, 0, r * 0.9, r * 0.22, 0, 0, Math.PI * 2); g.stroke();
+    g.fillStyle = '#22c55e';
+    g.beginPath(); g.arc(r * 0.28, -r * 0.05, s * 0.05, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = 'rgba(34,197,94,0.6)'; g.lineWidth = Math.max(1, s * 0.025);
+    g.beginPath(); g.moveTo(r * 0.28, -r * 0.05); g.lineTo(r * 0.75, -r * 0.5); g.stroke();
+  } else {
+    drawClassic();
+  }
+  g.restore();
+}
+
 const TACTICAL_META = {
   SHOCK: { icon: '🌀', label: 'SHOCK', color: '#fbbf24' },
   CRYO: { icon: '❄️', label: 'CRYO', color: '#67e8f9' },
@@ -1150,7 +1420,8 @@ const BOMB_SKINS = [
   { id: 'classic', name: 'Clássica', color: '#f97316', flame: '#fb923c', core: '#fef3c7', rarity: 'starter', price: 0, emoji: '💣', desc: { pt: 'Esfera metálica com pavio.', en: 'Metallic sphere with a fuse.' } },
   { id: 'dynamite', name: 'Dinamite', color: '#ef4444', flame: '#f87171', core: '#fde68a', rarity: 'common', price: 500, emoji: '🧨', desc: { pt: 'Bastões vermelhos amarrados.', en: 'Bundled red sticks.' } },
   { id: 'plasma', name: 'Plasma', color: '#22d3ee', flame: '#22d3ee', core: '#e0f2fe', rarity: 'common', price: 500, emoji: '🌀', desc: { pt: 'Núcleo ciano brilhante.', en: 'Glowing cyan core.' } },
-  { id: 'crystal', name: 'Cristal', color: '#a78bfa', flame: '#c084fc', core: '#f5f3ff', rarity: 'rare', price: 1500, emoji: '💎', desc: { pt: 'Cristal roxo e azul.', en: 'Purple and blue crystal.' } },
+  { id: 'crystal', name: 'Cristal', color: '#38bdf8', flame: '#7dd3fc', core: '#e0f2fe', rarity: 'rare', price: 1500, emoji: '💎', desc: { pt: 'Aglomerado de cristais azuis facetados.', en: 'Faceted blue crystal cluster.' } },
+  { id: 'nuclear', name: 'Nuclear', color: '#eab308', flame: '#84cc16', core: '#fef9c3', rarity: 'rare', price: 1500, emoji: '☢️', desc: { pt: 'Barril radioativo com vapor verde.', en: 'Radioactive barrel with green vapor.' } },
   { id: 'blackhole', name: 'Buraco Negro', color: '#7c3aed', flame: '#a78bfa', core: '#ede9fe', rarity: 'rare', price: 1500, emoji: '🕳️', desc: { pt: 'Distorce a luz ao redor da explosão.', en: 'Bends light around the blast.' } },
   { id: 'supernova', name: 'Supernova Cósmica', color: '#f472b6', flame: '#fb7185', core: '#fdf2f8', rarity: 'epic', price: 3500, emoji: '💥', desc: { pt: 'Colapso estelar em rosa e violeta.', en: 'Stellar collapse in pink and violet.' } },
   { id: 'golddragon', name: 'Dragão de Ouro', color: '#fbbf24', flame: '#f59e0b', core: '#fffbeb', rarity: 'legendary', price: 8000, emoji: '🐲', desc: { pt: 'Fogo dourado com anéis girando.', en: 'Golden fire with spinning rings.' } },
@@ -1329,7 +1600,7 @@ const GameState = (() => {
     if (!state.skins || !Array.isArray(state.skins.owned)) state.skins = { owned: [], equipped: '' };
     if (!state.bombs || !Array.isArray(state.bombs.owned)) state.bombs = { owned: ['classic'], equipped: 'classic' };
     // Migração v2: skins antigas (globais) viram reembolso e o inventário passa
-    // a ser por personagem (24 visuais, 4 por herói).
+    // a ser por personagem (3 visuais: padrão + 2 especiais).
     if (!state.meta) state.meta = { lastDaily: '' };
     if (!state.meta.skinsV2) {
       let refund = 0;
@@ -1340,6 +1611,18 @@ const GameState = (() => {
       state.coins = Math.max(0, (Number(state.coins) || 0) + refund);
       state.skins.byChar = {};
       state.meta.skinsV2 = 1;
+    }
+    // Migração v3: skins que viraram clones de cor foram removidas; devolve
+    // moedas e mantém apenas as skins com adereços estruturais.
+    if (!state.meta.skinsV3) {
+      let refundV3 = 0;
+      state.skins.owned = state.skins.owned.filter(id => {
+        if (CHARACTER_SKINS.some(s => s.id === id)) return true;
+        refundV3 += 500;
+        return false;
+      });
+      state.coins = Math.max(0, (Number(state.coins) || 0) + refundV3);
+      state.meta.skinsV3 = 1;
     }
     if (!state.skins.byChar || typeof state.skins.byChar !== 'object') state.skins.byChar = {};
     const charDefaults = CHARACTERS.map(c => c.id + '_default');
@@ -7425,9 +7708,15 @@ function shopItemHtml(kind, item, dict) {
     : kind === 'skins' ? GameState.state.skins
       : GameState.state.cosmetics[kind];
   const owned = GameState.isOwned(kind, item.id);
-  const equipped = bucket.equipped === item.id;
+  const equipped = kind === 'skins'
+    ? GameState.skinForCharacter(item.characterId) === item.id
+    : bucket.equipped === item.id;
   const meta = rarityMeta(item.rarity);
   const emoji = item.emoji || (kind === 'skins' ? '🎨' : kind === 'bombs' ? '💣' : '✨');
+  const useCanvas = kind === 'bombs' || kind === 'skins';
+  const previewInner = useCanvas
+    ? `<canvas class="shop-preview-canvas" width="56" height="56" data-card-kind="${kind}" data-card-id="${item.id}"></canvas>`
+    : emoji;
   const swatch = item.body || item.color || item.glow || meta.color;
   const previewBg = `radial-gradient(circle at 40% 35%, ${swatch}88, #0f172a)`;
   let btn;
@@ -7439,7 +7728,7 @@ function shopItemHtml(kind, item, dict) {
   return `<div class="shop-item${equipped ? ' equipped' : ''}${item.rarity === 'starter' ? ' starter' : ''}" data-shop-kind="${kind}" data-shop-id="${item.id}" style="--rarity:${meta.color}">
     ${equipped ? `<span class="shop-owned">${dict.shopInUse || 'EM USO'}</span>` : ''}
     <div class="shop-item-top">
-      <div class="shop-preview" style="background:${previewBg};border:1px solid ${swatch}77">${emoji}</div>
+      <div class="shop-preview" style="background:${previewBg};border:1px solid ${swatch}77">${previewInner}</div>
       <div style="min-width:0">
         <div class="shop-item-name">${item.name}</div>
         <div class="shop-item-sub">${(item.desc && (item.desc[currentLang] || item.desc.pt)) || ''}</div>
@@ -7542,7 +7831,7 @@ function renderShop() {
   const dict = I18N[currentLang] || {};
   const coins = document.getElementById('shopCoins');
   if (coins) coins.textContent = GameState.state.coins;
-  // Seletor de herói: cada personagem tem suas 4 skins.
+  // Seletor de herói: cada personagem tem padrão + 2 skins especiais.
   const picker = document.getElementById('charPicker');
   if (picker) {
     const mine = getMyCharacterId();
@@ -7561,7 +7850,7 @@ function renderShop() {
     // Os 8 itens compráveis da aba (o padrão continua disponível no botão
     // "usar padrão" para quem já trocou de cosmético).
     if (kind === 'skins') {
-      // Abas por personagem dentro da aba SKINS: cada herói mostra seus 4 visuais.
+      // Abas por personagem dentro da aba SKINS: padrão + 2 especiais.
       grid.innerHTML = CHARACTERS.map(chr => {
         const items = CHARACTER_SKINS.filter(s => s.characterId === chr.id);
         const head = `<div class="shop-char-head" style="grid-column:1/-1">${chr.emoji} ${chr.name.toUpperCase()} <span>${chr.title || ''}</span></div>`;
@@ -7591,6 +7880,36 @@ function renderShop() {
     }
   }
   setShopTab(shopTab);
+  paintShopCardCanvases();
+  setTimeout(paintShopCardCanvases, 300);
+  setTimeout(paintShopCardCanvases, 1200);
+}
+
+function paintShopCardCanvases() {
+  document.querySelectorAll('canvas[data-card-kind][data-card-id]').forEach(cv => {
+    const kind = cv.dataset.cardKind;
+    const id = cv.dataset.cardId;
+    if (!kind || !id) return;
+    const g = cv.getContext('2d');
+    if (!g) return;
+    g.clearRect(0, 0, cv.width, cv.height);
+    if (kind === 'bombs') {
+      drawBombVisual(g, id, cv.width / 2, cv.height * 0.54, cv.width * 0.72, performance.now() / 1000);
+      return;
+    }
+    const item = CHARACTER_SKINS.find(s => s.id === id);
+    if (!item || typeof CharacterSkinRenderer === 'undefined') return;
+    const img = CharacterSkinRenderer.get(item.characterId, id);
+    if (img) {
+      g.drawImage(img, 2, 0, cv.width - 4, cv.height - 2);
+    } else {
+      const chr = (typeof CHARACTER_MAP !== 'undefined') ? CHARACTER_MAP[item.characterId] : null;
+      g.font = '22px "Segoe UI Emoji", sans-serif';
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillStyle = '#e2e8f0';
+      g.fillText(chr ? chr.emoji : '🎨', cv.width / 2, cv.height / 2);
+    }
+  });
 }
 
 /* ---------- Preview animado da loja ----------
@@ -7773,26 +8092,10 @@ function drawPreviewItem(p, w, h, kind, item, t) {
   if (kind === 'bombs') {
     aura(item.color || swatch, 76);
     const bob = Math.sin(t * 2.4) * 3;
-    const cy = h * 0.56 + bob;
-    p.strokeStyle = hexToRgba(item.flame, 0.85);
-    p.lineWidth = 3;
-    p.beginPath(); p.moveTo(cx + 10, cy - 22); p.quadraticCurveTo(cx + 18, cy - 36, cx + 14, cy - 44); p.stroke();
-    const spark = 1 + Math.sin(t * 14) * 0.35;
-    p.fillStyle = item.core || '#fef3c7';
-    p.beginPath(); p.arc(cx + 14, cy - 45, 3.4 * spark, 0, Math.PI * 2); p.fill();
-    const g = p.createRadialGradient(cx - 9, cy - 10, 2, cx, cy, 34);
-    g.addColorStop(0, '#f8fafc');
-    g.addColorStop(0.35, item.color || swatch);
-    g.addColorStop(1, '#0b1220');
-    p.fillStyle = g;
-    p.beginPath(); p.arc(cx, cy, 30, 0, Math.PI * 2); p.fill();
-    p.strokeStyle = hexToRgba(item.flame, 0.9);
-    p.lineWidth = 2.5;
-    p.beginPath(); p.arc(cx, cy, 30, 0, Math.PI * 2); p.stroke();
-    p.fillStyle = hexToRgba(item.core, 0.85);
-    p.beginPath(); p.arc(cx - 9, cy - 9, 6, 0, Math.PI * 2); p.fill();
+    const cy = h * 0.55 + bob;
+    drawBombVisual(p, item.id, cx, cy, 68, t);
     if (tier >= 4) {
-      p.strokeStyle = hexToRgba(item.flame, 0.75);
+      p.strokeStyle = hexToRgba(item.flame, 0.55);
       p.lineWidth = 2;
       p.beginPath(); p.ellipse(cx, cy, 42, 13, t * 1.2, 0, Math.PI * 2); p.stroke();
       p.beginPath(); p.ellipse(cx, cy, 42, 13, -t * 1.2 + 0.8, 0, Math.PI * 2); p.stroke();
