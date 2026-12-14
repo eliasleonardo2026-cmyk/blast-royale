@@ -87,7 +87,10 @@ function createArena(init) {
     feedSent: 0,
     pickupSeq: 0,
     pickups: [],
-    pickupSent: 0
+    pickupSent: 0,
+    eliminationSeq: 0,
+    eliminations: [],
+    eliminationSent: 0
   };
 
   (Array.isArray(init.fighters) ? init.fighters : []).forEach((d, idx) => {
@@ -106,6 +109,7 @@ function createArena(init) {
       maxHp: Number(d.mhp) || 2,
       alive: true,
       downed: false, reviveTimer: 0, reviveBar: 0,
+      dying: false, dyingTime: 0, eliminated: false,
       kills: 0,
       shield: !!d.sh,
       canKick: !!d.ck,
@@ -260,14 +264,45 @@ function createArena(init) {
   }
 
   function eliminate(victim, killer, cause) {
-    if (!victim.alive) return;
+    if (!victim || victim.eliminated) return;
+    const aliveNow = st.fighters.filter(f => f.alive).length;
+    const placement = victim.alive ? aliveNow : aliveNow + 1;
+    const normalizedCause = (cause === 'airdrop') ? 'airdrop'
+      : (killer && killer === victim) ? 'self'
+      : (killer ? 'player' : 'zone');
+    victim.eliminated = true;
     victim.alive = false;
     victim.hp = 0;
+    victim.downed = false;
+    victim.reviveTimer = 0;
+    victim.reviveBar = 0;
+    victim.dying = true;
+    victim.dyingTime = 1.5;
     victim.inputX = 0; victim.inputY = 0;
     victim.kbX = 0; victim.kbY = 0;
     dropPowerups(victim);
+    // Evento completo de eliminação (para o card/resumo no cliente).
+    st.eliminationSeq++;
+    st.eliminations.push({
+      sq: st.eliminationSeq,
+      victimId: victim.id,
+      victimName: victim.name,
+      killerName: killer && killer !== victim ? killer.name : '',
+      killerCharacterId: killer ? (killer.characterId || '') : '',
+      killerSkinId: killer ? (killer.cosmeticSkin || '') : '',
+      killerColor: killer ? (killer.color || '') : '',
+      killerAvatar: killer ? (killer.avatar || '') : '',
+      cause: normalizedCause,
+      placement,
+      totalPlayers: st.fighters.length,
+      kills: victim.kills || 0,
+      survivalTime: Math.round(st.elapsed * 10) / 10,
+      coinsEarned: Math.max(0, Math.min(40, (placement <= 3 ? 15 : placement <= 8 ? 8 : 3) + (victim.kills || 0) * 2))
+    });
+    if (st.eliminations.length > 40) st.eliminations.shift();
     if (cause === 'lava') feedEvent(null, victim, 'lava');
     else if (cause === 'storm') feedEvent(null, victim, 'storm');
+    else if (cause === 'airdrop') feedEvent(null, victim, 'airdrop');
     else if (killer && killer !== victim) { killer.kills++; feedEvent(killer, victim, 'pvp'); }
     else if (killer === victim) feedEvent(null, victim, 'self');
     else feedEvent(null, victim, cause || 'storm');
@@ -924,6 +959,7 @@ function createArena(init) {
         q: f.inputSeq || 0,
         hp: f.hp, mhp: f.maxHp, sh: f.shield ? 1 : 0, ck: f.canKick ? 1 : 0,
         ib: f.inBush ? 1 : 0, al: f.alive ? 1 : 0, dn: f.downed ? 1 : 0, rv: round1(f.reviveBar), k: f.kills,
+        dy: f.dying ? 1 : 0, dyt: round2(f.dyingTime || 0),
         tt: f.tacticalType,
         ta: [f.tacticalAmmo.SHOCK, f.tacticalAmmo.CRYO, f.tacticalAmmo.C4, f.tacticalAmmo.SMOKE],
         mb: f.maxBombs, br: f.bombRange, sl: f.speedLevel,
@@ -968,6 +1004,13 @@ function createArena(init) {
       if (fresh.length) {
         snap.pk = fresh;
         st.pickupSent = fresh[fresh.length - 1].sq;
+      }
+    }
+    if (st.eliminations.length) {
+      const freshEl = st.eliminations.filter(ev => ev.sq > st.eliminationSent);
+      if (freshEl.length) {
+        snap.el = freshEl;
+        st.eliminationSent = freshEl[freshEl.length - 1].sq;
       }
     }
     return snap;
@@ -1029,6 +1072,10 @@ function createArena(init) {
 
     for (const f of st.fighters) {
       f.invulnTimer = Math.max(0, f.invulnTimer - dt);
+      if (f.dying) {
+        f.dyingTime = Math.max(0, f.dyingTime - dt);
+        if (f.dyingTime <= 0) f.dying = false;
+      }
       f.powerCooldown = Math.max(0, f.powerCooldown - dt);
       f.dashCooldown = Math.max(0, f.dashCooldown - dt);
       f.dashTimer = Math.max(0, f.dashTimer - dt);

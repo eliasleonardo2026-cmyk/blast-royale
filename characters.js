@@ -139,7 +139,7 @@ function loadCharacterSprite(id) {
   if (typeof Image === 'undefined') return null;
   const img = new Image();
   img.loading = true;
-  img.src = `assets/characters/${id}.png?v=128`;
+  img.src = `assets/characters/${id}.png?v=130`;
   img.addEventListener('load', () => { img.loading = false; img.loaded = true; });
   img.addEventListener('error', () => { img.loading = false; img.error = true; console.warn('Falha ao carregar sprite:', id); });
   CHAR_SPRITES[id] = img;

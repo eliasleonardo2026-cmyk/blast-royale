@@ -4,9 +4,9 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>Blast Royale — Tactical Bomb Arena</title>
-<link rel="stylesheet" href="tailwind.css?v=128" />
-<link rel="stylesheet" href="style.css?v=128" />
-<link rel="stylesheet" href="ui-extra.css?v=128" />
+<link rel="stylesheet" href="tailwind.css?v=130" />
+<link rel="stylesheet" href="style.css?v=130" />
+<link rel="stylesheet" href="ui-extra.css?v=130" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,600;0,700;1,700&family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
@@ -245,6 +245,29 @@
         <span class="text-3xl leading-none drop-shadow relative z-10">💣</span>
         <span class="text-[9px] font-display font-extrabold text-white tracking-wider mt-0.5 relative z-10">BOMB</span>
       </button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= RESUMO DA ELIMINAÇÃO ================= -->
+<div id="eliminationSummary" class="elim-summary hidden" role="dialog" aria-label="Resumo da eliminação">
+  <div class="elim-card">
+    <div class="elim-placement"><span id="elimPlacement">#5 / 16</span></div>
+    <div class="elim-cause">
+      <canvas id="elimKillerPortrait" width="52" height="52" aria-hidden="true"></canvas>
+      <div class="elim-cause-text">
+        <div id="elimCauseTitle">Eliminado por Jogador</div>
+        <div id="elimCauseSub">A arena não perdoa.</div>
+      </div>
+    </div>
+    <div class="elim-stats">
+      <span>💀 <b id="elimKills">0</b> abates</span>
+      <span>⏱️ <b id="elimTime">00:00</b></span>
+      <span>💰 <b id="elimCoins">+0</b></span>
+    </div>
+    <div class="elim-actions">
+      <button id="btnElimWatch" type="button" class="elim-watch">Assistir Partida</button>
+      <button id="btnElimExit" type="button" class="elim-exit">Sair para o Lobby</button>
     </div>
   </div>
 </div>
@@ -1405,11 +1428,11 @@
   </div>
 </div>
 
-<script src="characters.js?v=128"></script>
-    <script src="script.js?v=128"></script>
-<script src="script2.js?v=128"></script>
-<script src="firebase-sync.js?v=128"></script>
-<script src="social.js?v=128"></script>
+<script src="characters.js?v=130"></script>
+    <script src="script.js?v=130"></script>
+<script src="script2.js?v=130"></script>
+<script src="firebase-sync.js?v=130"></script>
+<script src="social.js?v=130"></script>
 <!-- Filtros SVG para simulação de daltonismo (acessibilidade) -->
 <svg width="0" height="0" style="position:absolute">
   <defs>

@@ -1632,9 +1632,24 @@ const GameState = (() => {
       const valid = id && CHARACTER_SKINS.some(s => s.id === id && s.characterId === c.id);
       if (!valid) state.skins.byChar[c.id] = c.id + '_default';
     });
-    // Compatibilidade: "equipped" continua guardando a última skin escolhida.
-    const anyEquipped = CHARACTER_SKINS.some(s => s.id === state.skins.equipped);
-    if (!anyEquipped) state.skins.equipped = state.skins.byChar[state.profile.character || 'kuro'] || 'kuro_default';
+    // Compatibilidade: "equipped" é a ÚNICA skin ativa do jogador. O
+    // personagem selecionado é sempre o dono dessa skin. Preferimos a skin
+    // equipada do personagem atual (byChar) para não trocar o herói do save.
+    const currentCid = (typeof CHARACTER_MAP !== 'undefined' && CHARACTER_MAP[state.profile.character]) ? state.profile.character : 'kuro';
+    const charSkinId = state.skins.byChar && state.skins.byChar[currentCid];
+    let activeItem = CHARACTER_SKINS.find(s => s.id === charSkinId && s.characterId === currentCid)
+      || CHARACTER_SKINS.find(s => s.id === state.skins.equipped)
+      || null;
+    if (!activeItem) {
+      state.skins.equipped = currentCid + '_default';
+      activeItem = CHARACTER_SKINS.find(s => s.id === state.skins.equipped);
+    }
+    if (activeItem) {
+      state.skins.equipped = activeItem.id;
+      state.profile.character = activeItem.characterId;
+      if (!state.skins.byChar) state.skins.byChar = {};
+      state.skins.byChar[activeItem.characterId] = activeItem.id;
+    }
     if (!state.bombs.owned.includes('classic')) state.bombs.owned.unshift('classic');
     if (!BOMB_SKINS.some(s => s.id === state.bombs.equipped)) state.bombs.equipped = 'classic';
     if (!state.cosmetics || typeof state.cosmetics !== 'object') state.cosmetics = {};
@@ -1830,10 +1845,30 @@ const GameState = (() => {
     if (kind === 'skins') return (getMyCharacterId() || 'kuro') + '_default';
     return { bombs: 'classic', explosions: 'classic', trails: 'none', avatars: 'default' }[kind] || '';
   }
+  function activeSkinId() {
+    const id = state.skins.equipped;
+    if (CHARACTER_SKINS.some(s => s.id === id)) return id;
+    const cid = state.profile.character || 'kuro';
+    return cid + '_default';
+  }
   function skinForCharacter(charId) {
-    const id = state.skins.byChar && state.skins.byChar[charId];
-    if (id && CHARACTER_SKINS.some(s => s.id === id && s.characterId === charId)) return id;
+    // Só existe UMA skin ativa. Personagens que não são o ativo usam o padrão
+    // deles (nunca outra skin marcada como "em uso").
+    const active = activeSkinId();
+    const item = CHARACTER_SKINS.find(s => s.id === active);
+    if (item && item.characterId === charId) return active;
     return charId + '_default';
+  }
+  function setActiveCharacter(charId) {
+    if (typeof CHARACTER_MAP === 'undefined' || !CHARACTER_MAP[charId]) return activeSkinId();
+    let id = state.skins.byChar && state.skins.byChar[charId];
+    if (!id || !CHARACTER_SKINS.some(s => s.id === id && s.characterId === charId)) id = charId + '_default';
+    state.profile.character = charId;
+    state.skins.equipped = id;
+    if (!state.skins.byChar) state.skins.byChar = {};
+    state.skins.byChar[charId] = id;
+    save();
+    return id;
   }
 
   function addResult(result) {
@@ -1943,6 +1978,7 @@ const GameState = (() => {
       if (!item) return false;
       if (!state.skins.byChar) state.skins.byChar = {};
       state.skins.byChar[item.characterId] = id;
+      state.profile.character = item.characterId;
     }
     if (kind === 'avatars') state.profile.avatar = getCosmetic('avatars', id).emoji || '🐍';
     save();
@@ -2156,7 +2192,7 @@ const GameState = (() => {
     load, save, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     // Gancho para Firestore/Realtime DB: substitui o snapshot inteiro.
     hydrate(data) { if (!data || typeof data !== 'object') return state; Object.assign(state, data); sanitize(); save(); return state; },
-    addCoins, setProfile, addResult, leagueTable, isOwned, buy, equip, grant, equipped, defaultIdFor, skinForCharacter,
+    addCoins, setProfile, addResult, leagueTable, isOwned, buy, equip, grant, equipped, defaultIdFor, skinForCharacter, activeSkinId, setActiveCharacter,
     validateNick, setLeague, mergeRemoteProfile, cloudPayload,
     trophyRank, ensureCopa, claimCopaReward, weekKey, monthKey,
     claimDaily, getSchedule, proposeSchedule, acceptSchedule, nextOccurrence,
@@ -3618,6 +3654,7 @@ function buildDuelLayout(mapDef, portalSet) {
 }
 
 function initArena(isDemo = false, modeId = null, mapId = null) {
+  if (typeof stopEliminationFlow === 'function') stopEliminationFlow();
   if (typeof stopEliminationSpectate === 'function') stopEliminationSpectate();
   hideMatchCountdown();
   lockMatchControls(false);
@@ -4236,7 +4273,10 @@ function damageFighter(f, amount, killer, isStorm = false, cause = null) {
 
 function eliminateFighter(victim, killer, isStorm = false, cause = null) {
   if (!victim.alive) return;
+  const placement = fighters.filter(f => f.alive).length;
   victim.alive = false; victim.hp = 0; victim.vx = 0; victim.vy = 0;
+  victim.dying = true; victim.dyingTime = 1.5;
+  victim.eliminated = true;
   spawnParticles(victim.x, victim.y, victim.color, 28, 210, 0.7);
   triggerShake(6, victim.x, victim.y);
   const drops = [];
@@ -4281,6 +4321,23 @@ function eliminateFighter(victim, killer, isStorm = false, cause = null) {
   if (isMyFighter(victim)) {
     match.humanSurvived = match.elapsedTime;
     padRumble(320, 0.9, 0.8, controlOf(victim.device) || 'p1');
+    const causeKind = cause === 'airdrop' ? 'airdrop'
+      : (!isStorm && killer === victim) ? 'self'
+      : (killer && !isStorm) ? 'player'
+      : 'zone';
+    startEliminationSequence({
+      victimId: victim.id,
+      victimName: victim.name,
+      killerName: killer && killer !== victim ? killer.name : '',
+      killerCharacterId: killer ? (killer.characterId || '') : '',
+      killerSkinId: killer ? (killer.cosmeticSkin || '') : '',
+      cause: causeKind,
+      placement,
+      totalPlayers: fighters.length,
+      kills: victim.kills || 0,
+      survivalTime: match.elapsedTime,
+      coinsEarned: Math.max(0, Math.min(40, (placement <= 3 ? 15 : placement <= 8 ? 8 : 3) + (victim.kills || 0) * 2))
+    });
   }
 }
 
@@ -5838,6 +5895,7 @@ function renderPodium(win) {
 }
 
 function endMatch(win, isTeamMode = false, opts = {}) {
+  if (typeof stopEliminationFlow === 'function') stopEliminationFlow();
   if (typeof stopEliminationSpectate === 'function') stopEliminationSpectate();
   if (match.ended) return;
   if (match.mode === 'DUEL' && duel.active && !duel.over && !opts.forceDuelEnd) return;
@@ -7727,11 +7785,36 @@ function shopItemHtml(kind, item, dict) {
       : GameState.state.cosmetics[kind];
   const owned = GameState.isOwned(kind, item.id);
   const equipped = kind === 'skins'
-    ? GameState.skinForCharacter(item.characterId) === item.id
+    ? GameState.activeSkinId() === item.id
     : bucket.equipped === item.id;
   const meta = rarityMeta(item.rarity);
-  const emoji = item.emoji || (kind === 'skins' ? '🎨' : kind === 'bombs' ? '💣' : '✨');
-  const useCanvas = kind === 'bombs' || kind === 'skins';
+
+  if (kind === 'skins') {
+    const rarityNames = { starter: 'INICIAL', rare: 'RARO', epic: 'ÉPICO', legendary: 'LENDÁRIO', mythic: 'MÍTICO' };
+    const rarityLabel = rarityNames[item.rarity] || (currentLang === 'en' ? meta.labelEn : meta.label);
+    let btn;
+    if (equipped) {
+      btn = `<button type="button" class="skin-card-btn equipped" disabled>✓ ${dict.shopInUse || 'EM USO'}</button>`;
+    } else if (owned || item.rarity === 'starter') {
+      btn = `<button type="button" class="skin-card-btn equip" data-shop-kind="skins" data-shop-id="${item.id}" data-shop-act="equip">${dict.shopEquip || 'EQUIPAR'}</button>`;
+    } else {
+      btn = `<button type="button" class="skin-card-btn buy" data-shop-kind="skins" data-shop-id="${item.id}" data-shop-act="buy">${(dict.shopBuy || 'COMPRAR {n} 💰').replace('{n}', item.price)}</button>`;
+    }
+    return `<div class="skin-shop-card${equipped ? ' equipped' : ''}" data-shop-kind="skins" data-shop-id="${item.id}" style="--rarity:${meta.color}">
+      <div class="skin-card-head">
+        <span class="skin-rarity">${rarityLabel}</span>
+        ${equipped ? `<span class="skin-inuse">${dict.shopInUse || 'EM USO'}</span>` : ''}
+      </div>
+      <div class="skin-card-preview">
+        <canvas width="96" height="96" data-card-kind="skins" data-card-id="${item.id}"></canvas>
+      </div>
+      <div class="skin-card-name">${item.shortName || item.name}</div>
+      ${btn}
+    </div>`;
+  }
+
+  const emoji = item.emoji || (kind === 'bombs' ? '💣' : '✨');
+  const useCanvas = kind === 'bombs';
   const previewInner = useCanvas
     ? `<canvas class="shop-preview-canvas" width="56" height="56" data-card-kind="${kind}" data-card-id="${item.id}"></canvas>`
     : emoji;
@@ -7748,13 +7831,12 @@ function shopItemHtml(kind, item, dict) {
     <div class="shop-item-top">
       <div class="shop-preview" style="background:${previewBg};border:1px solid ${swatch}77">${previewInner}</div>
       <div style="min-width:0">
-        <div class="shop-item-name">${item.name}</div>
+        <div class="shop-item-name">${item.shortName || item.name}</div>
         <div class="shop-item-sub">${(item.desc && (item.desc[currentLang] || item.desc.pt)) || ''}</div>
       </div>
     </div>
     <div class="shop-item-foot">
       <span class="shop-rarity">${rarityLabel}</span>
-      <span class="shop-cosmetic">SÓ VISUAL</span>
       ${btn}
     </div>
   </div>`;
@@ -7868,12 +7950,8 @@ function renderShop() {
     // Os 8 itens compráveis da aba (o padrão continua disponível no botão
     // "usar padrão" para quem já trocou de cosmético).
     if (kind === 'skins') {
-      // Abas por personagem dentro da aba SKINS: padrão + 2 especiais.
-      grid.innerHTML = CHARACTERS.map(chr => {
-        const items = CHARACTER_SKINS.filter(s => s.characterId === chr.id);
-        const head = `<div class="shop-char-head" style="grid-column:1/-1">${chr.emoji} ${chr.name.toUpperCase()} <span>${chr.title || ''}</span></div>`;
-        return head + items.map(item => shopItemHtml(kind, item, dict)).join('');
-      }).join('');
+      // Grade única e limpa: sem cabeçalhos por personagem, só as skins.
+      grid.innerHTML = CHARACTER_SKINS.map(item => shopItemHtml(kind, item, dict)).join('');
     } else {
       grid.innerHTML = cosmeticCatalog(kind)
         .filter(item => item.rarity !== 'starter')
@@ -7938,7 +8016,7 @@ const previewState = { kind: null, id: null, item: null, raf: 0 };
 
 function equippedIdFor(kind) {
   if (kind === 'bombs') return GameState.state.bombs.equipped;
-  if (kind === 'skins') return GameState.skinForCharacter(getMyCharacterId());
+  if (kind === 'skins') return GameState.activeSkinId();
   return GameState.state.cosmetics[kind].equipped;
 }
 
@@ -7954,7 +8032,7 @@ function openShopPreview(kind, id) {
   const owned = GameState.isOwned(kind, id);
   const equipped = equippedIdFor(kind) === id;
   const nameEl = document.getElementById('previewName');
-  if (nameEl) nameEl.textContent = item.name;
+  if (nameEl) nameEl.textContent = (kind === 'skins' && item.shortName) ? item.shortName : item.name;
   const descEl = document.getElementById('previewDesc');
   if (descEl) descEl.textContent = (item.desc && (item.desc[currentLang] || item.desc.pt)) || '';
   const rarEl = document.getElementById('previewRarity');
@@ -8763,15 +8841,35 @@ function bindUI() {
   const scheduleModal = document.getElementById('scheduleModal');
   if (scheduleModal) scheduleModal.addEventListener('click', e => { if (e.target === scheduleModal) closeScheduleModal(); });
 
-  // LOJA: o card abre o preview animado; comprar/equipar acontecem no modal.
+  // LOJA: o card abre o preview animado; o botão EQUIPAR equipa na hora.
   const shopClick = e => {
-    const cardEl = e.target.closest('.shop-item');
+    const actBtn = e.target.closest('[data-shop-act]');
+    const cardEl = e.target.closest('.shop-item, .skin-shop-card');
     if (!cardEl) return;
     const grid = cardEl.closest('.shop-grid');
     if (!grid) return;
     const kind = SHOP_TABS.find(k => SHOP_GRID_IDS[k] === grid.id);
     const id = cardEl.dataset.shopId;
-    if (kind && id) openShopPreview(kind, id);
+    if (!kind || !id) return;
+    if (actBtn && actBtn.dataset.shopAct === 'equip') {
+      e.stopPropagation();
+      if (GameState.equip(kind, id)) {
+        const item = cosmeticCatalog(kind).find(x => x.id === id);
+        const dict = I18N[currentLang] || {};
+        if (kind === 'skins' && typeof setMyCharacterId === 'function') setMyCharacterId(GameState.state.profile.character);
+        SFX.playPickup(); haptic(18);
+        showToast((dict.shopEquippedMsg || '{name} equipado!').replace('{name}', item ? (item.shortName || item.name) : id));
+        renderShop();
+        refreshDemo();
+      }
+      return;
+    }
+    if (actBtn && actBtn.dataset.shopAct === 'buy') {
+      e.stopPropagation();
+      openShopPreview(kind, id);
+      return;
+    }
+    openShopPreview(kind, id);
   };
   Object.values(SHOP_GRID_IDS).forEach(gid => {
     const el = document.getElementById(gid);
@@ -8787,9 +8885,10 @@ function bindUI() {
     if (!kind || !id) return;
     const dict = I18N[currentLang] || {};
     GameState.equip(kind, id);
+    if (kind === 'skins' && typeof setMyCharacterId === 'function') setMyCharacterId(GameState.state.profile.character);
     SFX.playPickup();
     haptic(20);
-    showToast((dict.shopEquippedMsg || '{name} equipado!').replace('{name}', item ? item.name : id));
+    showToast((dict.shopEquippedMsg || '{name} equipado!').replace('{name}', item ? (item.shortName || item.name) : id));
     renderShop();
     openShopPreview(kind, id);
     if (UI.startScreen && !UI.startScreen.classList.contains('hidden')) refreshDemo();
@@ -8835,7 +8934,8 @@ function bindUI() {
     if (!pick) return;
     const id = pick.dataset.charPick;
     if (typeof CHARACTER_MAP === 'undefined' || !CHARACTER_MAP[id]) return;
-    GameState.setProfile({ character: id });
+    if (typeof GameState.setActiveCharacter === 'function') GameState.setActiveCharacter(id);
+    else GameState.setProfile({ character: id });
     if (typeof setMyCharacterId === 'function') setMyCharacterId(id);
     renderShop();
     refreshDemo();
@@ -9632,6 +9732,11 @@ function update(dt) {
     return;
   }
   match.elapsedTime += dt;
+  for (const f of fighters) {
+    if (!f.dying) continue;
+    f.dyingTime = Math.max(0, (f.dyingTime || 0) - dt);
+    if (f.dyingTime <= 0) f.dying = false;
+  }
   if (match.shake > 0.05) { match.shake *= Math.exp(-18 * dt); if (match.shake < 0.05) match.shake = 0; }
   for (const [key, val] of cryoTiles.entries()) { const left = val - dt; if (left <= 0) cryoTiles.delete(key); else cryoTiles.set(key, left); }
   for (let i = smokeZones.length - 1; i >= 0; i--) if (smokeZones[i].until <= match.elapsedTime) smokeZones.splice(i, 1);
@@ -9660,7 +9765,126 @@ function update(dt) {
 /* ========================================================================
    15.2 ESPECTADOR PÓS-ELIMINAÇÃO
    ======================================================================== */
-const eliminationSpectate = { active: false, targetId: null, deadAt: 0, bannerTimer: 0, lastHp: -1, lastKills: -1 };
+const eliminationSpectate = { active: false, targetId: null, deadAt: 0, bannerTimer: 0, lastHp: -1, lastKills: -1, camBlendUntil: 0 };
+
+/* Sequência de eliminação: impacto (1,2 s) → card (até 3,2 s) → espectador. */
+const eliminationFlow = { active: false, startedAt: 0, victimId: null, cardShown: false, deathX: 0, deathY: 0, data: null };
+
+function playEliminationSound() {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (!countdownAudioCtx) countdownAudioCtx = new AC();
+    const ac = countdownAudioCtx;
+    if (ac.state === 'suspended') ac.resume().catch(() => {});
+    const t0 = ac.currentTime;
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(240, t0);
+    osc.frequency.exponentialRampToValueAtTime(60, t0 + 0.55);
+    gain.gain.setValueAtTime(0.0001, t0);
+    gain.gain.exponentialRampToValueAtTime(0.11, t0 + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.7);
+    osc.connect(gain); gain.connect(ac.destination);
+    osc.start(t0); osc.stop(t0 + 0.75);
+  } catch (e) {}
+}
+
+function eliminationCauseInfo(data) {
+  const cause = data && data.cause;
+  if (cause === 'airdrop') return { icon: '📦', title: 'Esmagado pelo Airdrop', sub: 'O céu não estava do seu lado.' };
+  if (cause === 'self') return { icon: '💥', title: 'Auto-eliminação', sub: 'A própria bomba cobrou a conta.' };
+  if (cause === 'zone') return { icon: '☢️', title: 'Eliminado pela Zona Vermelha', sub: 'A arena fechou antes de você.' };
+  return { icon: '💀', title: 'Eliminado por ' + (data && data.killerName ? data.killerName : 'jogador'), sub: 'A arena não perdoa.' };
+}
+
+function drawEliminationPortrait(data, info) {
+  const cv = document.getElementById('elimKillerPortrait');
+  if (!cv || !cv.getContext) return;
+  const g = cv.getContext('2d');
+  g.clearRect(0, 0, cv.width, cv.height);
+  g.fillStyle = 'rgba(30,41,59,0.95)';
+  g.fillRect(0, 0, cv.width, cv.height);
+  if (data && data.cause === 'player' && data.killerCharacterId && typeof CharacterSkinRenderer !== 'undefined') {
+    const skinId = data.killerSkinId || (data.killerCharacterId + '_default');
+    const img = CharacterSkinRenderer.get(data.killerCharacterId, skinId);
+    if (img) { g.drawImage(img, 3, 1, cv.width - 6, cv.height - 2); return; }
+  }
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = '24px "Segoe UI Emoji", sans-serif';
+  g.fillText(info.icon, cv.width / 2, cv.height / 2 + 1);
+}
+
+function populateEliminationCard(data) {
+  const info = eliminationCauseInfo(data);
+  const placement = Number(data && data.placement) || 1;
+  const total = Number(data && data.totalPlayers) || fighters.length || 1;
+  const setText = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+  setText('elimPlacement', `#${placement} / ${total}`);
+  setText('elimCauseTitle', info.title);
+  setText('elimCauseSub', info.sub);
+  setText('elimKills', String((data && data.kills) || 0));
+  setText('elimTime', formatTime(Number(data && data.survivalTime) || 0));
+  setText('elimCoins', `+${Math.max(0, Number(data && data.coinsEarned) || 0)}`);
+  drawEliminationPortrait(data, info);
+}
+
+function startEliminationSequence(data) {
+  if (!data || eliminationSpectate.active || match.ended || match.demoMode) return;
+  if (eliminationFlow.active) return;
+  const victim = fighters.find(f => f.id === data.victimId) || getHuman();
+  eliminationFlow.active = true;
+  eliminationFlow.startedAt = performance.now();
+  eliminationFlow.victimId = data.victimId || (victim ? victim.id : null);
+  eliminationFlow.cardShown = false;
+  eliminationFlow.data = data;
+  eliminationFlow.deathX = victim ? victim.x : cam.x;
+  eliminationFlow.deathY = victim ? victim.y : cam.y;
+  document.body.classList.add('elimination-flow');
+  if (UI.hud) UI.hud.classList.remove('hidden');
+  const card = document.getElementById('eliminationSummary');
+  if (card) card.classList.add('hidden');
+  triggerShake(11, eliminationFlow.deathX, eliminationFlow.deathY);
+  match.hitFlash = Math.max(match.hitFlash || 0, 0.9);
+  playEliminationSound();
+  spawnParticles(eliminationFlow.deathX, eliminationFlow.deathY, (victim && victim.color) || '#f43f5e', 26, 210, 0.8);
+}
+
+function finishEliminationFlow(startSpectator) {
+  if (!eliminationFlow.active) return;
+  const shouldSpectate = !!startSpectator;
+  eliminationFlow.active = false;
+  eliminationFlow.data = null;
+  document.body.classList.remove('elimination-flow');
+  const card = document.getElementById('eliminationSummary');
+  if (card) card.classList.add('hidden');
+  if (shouldSpectate) {
+    startEliminationSpectate();
+    if (eliminationSpectate.active) eliminationSpectate.camBlendUntil = performance.now() + 900;
+  }
+}
+
+function stopEliminationFlow() {
+  if (!eliminationFlow.active) return;
+  eliminationFlow.active = false;
+  eliminationFlow.data = null;
+  document.body.classList.remove('elimination-flow');
+  const card = document.getElementById('eliminationSummary');
+  if (card) card.classList.add('hidden');
+}
+
+function updateEliminationFlow() {
+  if (!eliminationFlow.active) return;
+  const elapsed = performance.now() - eliminationFlow.startedAt;
+  if (!eliminationFlow.cardShown && elapsed >= 800) {
+    eliminationFlow.cardShown = true;
+    populateEliminationCard(eliminationFlow.data);
+    const card = document.getElementById('eliminationSummary');
+    if (card) card.classList.remove('hidden');
+  }
+  if (elapsed >= 3200) finishEliminationFlow(true);
+}
 
 function visionFighter() {
   if (eliminationSpectate.active) {
@@ -9768,13 +9992,15 @@ function startEliminationSpectate() {
   eliminationSpectate.deadAt = 0;
   eliminationSpectate.lastHp = -1;
   eliminationSpectate.lastKills = -1;
+  eliminationSpectate.camBlendUntil = performance.now() + 900;
+  document.body.classList.remove('elimination-flow');
   document.body.classList.add('spectator-mode');
   if (UI.hud) UI.hud.classList.remove('hidden');
   if (typeof resetJoystick === 'function') resetJoystick();
   const layer = document.getElementById('deathSpectate');
   if (layer) layer.classList.remove('hidden');
   const banner = document.getElementById('deathBanner');
-  if (banner) banner.classList.remove('hidden');
+  if (banner) { banner.textContent = '👁️ MODO ESPECTADOR'; banner.classList.remove('hidden'); }
   setEliminationTarget(firstSpectateTarget() || null);
   if (typeof SFX !== 'undefined' && SFX.playHit) SFX.playHit();
 }
@@ -9793,13 +10019,31 @@ function stopEliminationSpectate() {
 
 function updateEliminationSpectate(dt) {
   if (!match.running || match.ended || match.demoMode) {
+    stopEliminationFlow();
     if (eliminationSpectate.active) stopEliminationSpectate();
     return;
   }
+  // 0–3,2 s: impacto + card de resumo antes de liberar a câmera.
+  if (eliminationFlow.active) return;
   const locals = (match.localControls || ['p1']).map(slot => fighterForControl(slot)).filter(Boolean);
   const allOut = locals.length > 0 && locals.every(f => !f.alive && !f.downed);
   if (!eliminationSpectate.active) {
-    if (allOut) startEliminationSpectate();
+    if (allOut) {
+      const h = getHuman();
+      const ld = match.lastDeath || {};
+      const cause = ld.hazard === 'airdrop' ? 'airdrop' : ld.self ? 'self' : (ld.killer ? 'player' : 'zone');
+      startEliminationSequence({
+        victimId: h ? h.id : '',
+        victimName: h ? h.name : '',
+        killerName: ld.killer || '',
+        cause,
+        placement: match.humanRank || (fighters.filter(f => f.alive).length + 1),
+        totalPlayers: match.totalPlayers || fighters.length,
+        kills: h ? (h.kills || 0) : 0,
+        survivalTime: match.humanSurvived != null ? match.humanSurvived : match.elapsedTime,
+        coinsEarned: 0
+      });
+    }
     return;
   }
   if (eliminationSpectate.bannerTimer > 0) {
@@ -9830,6 +10074,10 @@ function updateEliminationSpectate(dt) {
 function bindEliminationSpectate() {
   const exit = document.getElementById('btnSpectateExit');
   if (exit) exit.addEventListener('click', () => { stopEliminationSpectate(); leaveMatchToLobby(); });
+  const watch = document.getElementById('btnElimWatch');
+  if (watch) watch.addEventListener('click', () => finishEliminationFlow(true));
+  const elimExit = document.getElementById('btnElimExit');
+  if (elimExit) elimExit.addEventListener('click', () => { stopEliminationFlow(); stopEliminationSpectate(); leaveMatchToLobby(); });
   const prev = document.getElementById('btnSpectatePrev');
   const next = document.getElementById('btnSpectateNext');
   if (prev) prev.addEventListener('click', () => cycleEliminationTarget(-1));
@@ -9848,15 +10096,29 @@ function updateCamera(dt) {
   // o que fazia o mundo "continuar andando" depois de soltar o direcional
   // (parecia que o personagem corria sozinho). -20 ≈ 50 ms de constante.
   const k = 1 - Math.exp(-20 * dt);
+  // Impacto da morte: câmera fica presa no ponto exato da queda.
+  if (eliminationFlow.active) {
+    const kk = 1 - Math.exp(-14 * dt);
+    cam.zoom += (1.3 - cam.zoom) * kk;
+    cam.x += (eliminationFlow.deathX - cam.x) * kk;
+    cam.y += (eliminationFlow.deathY - cam.y) * kk;
+    const halfW = viewW / (2 * cam.zoom), halfH = viewH / (2 * cam.zoom);
+    cam.x = WORLD_PX > halfW * 2 ? clamp(cam.x, halfW, WORLD_PX - halfW) : WORLD_PX / 2;
+    cam.y = WORLD_PX > halfH * 2 ? clamp(cam.y, halfH, WORLD_PX - halfH) : WORLD_PX / 2;
+    return;
+  }
   if (eliminationSpectate.active) {
     const tf = fighters.find(f => f.id === eliminationSpectate.targetId)
       || fighters.find(f => f.alive && !f.downed)
       || null;
     const want = Math.min(viewW, viewH) < 430 ? 1.12 : 1.26;
-    cam.zoom += (want - cam.zoom) * k;
+    // Transição suave do ponto da morte até o próximo sobrevivente.
+    const kk = performance.now() < (eliminationSpectate.camBlendUntil || 0)
+      ? (1 - Math.exp(-4 * dt)) : k;
+    cam.zoom += (want - cam.zoom) * kk;
     if (tf) {
-      cam.x += (tf.x - cam.x) * k;
-      cam.y += (tf.y - cam.y) * k;
+      cam.x += (tf.x - cam.x) * kk;
+      cam.y += (tf.y - cam.y) * kk;
     }
     const halfW = viewW / (2 * cam.zoom), halfH = viewH / (2 * cam.zoom);
     cam.x = WORLD_PX > halfW * 2 ? clamp(cam.x, halfW, WORLD_PX - halfW) : WORLD_PX / 2;

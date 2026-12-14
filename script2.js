@@ -2811,6 +2811,7 @@ function netApplySnapshot(s) {
       }
     }
     f.hp = d.hp; f.maxHp = d.mhp; f.shield = !!d.sh; f.inBush = !!d.ib; f.alive = !!d.al; f.downed = !!d.dn; f.reviveBar = Number(d.rv) || 0;
+    f.dying = !!d.dy; f.dyingTime = Number(d.dyt) || 0;
     if (d.cid) f.characterId = d.cid; f.voltShield = !!d.sv; f.phantomActive = !!d.rt;
     f.powerCooldown = Number(d.pc) || 0;
     f.powerCooldownMax = Number(d.pm) || 0;
@@ -2851,6 +2852,13 @@ function netApplySnapshot(s) {
   // Contador de vivos autoritativo (vem até para espectadores eliminados).
   match.aliveCount = typeof s.aliveCount === 'number' ? s.aliveCount : fighters.filter(f => f.alive).length;
   match.totalPlayers = typeof s.totalPlayers === 'number' ? s.totalPlayers : fighters.length;
+  // Evento completo de eliminação vindo do servidor (uma vez por morte).
+  if (Array.isArray(s.el) && typeof startEliminationSequence === 'function') {
+    s.el.forEach(ev => {
+      if (!ev) return;
+      if (localId && ev.victimId === localId) startEliminationSequence(ev);
+    });
+  }
   // Reconciliação padrão (estilo jogos de tiro): pega a posição confirmada do
   // servidor e reaplica só os inputs que ele ainda não processou.
   netReconcileLocal(getHuman());
@@ -4983,15 +4991,28 @@ function drawFighterGround(f) {
 
 function drawFighters() {
   for (const f of fighters) {
-    if (!f.alive) continue;
+    const dying = !f.alive && f.dying;
+    if (!f.alive && !dying) continue;
     // PERSONAGENS REAIS (sprite PNG) — caminho principal
     if (typeof drawCharacterBody === 'function' && typeof fighterCharacter === 'function') {
       const chr = fighterCharacter(f);
+      if (dying) {
+        const t = clamp(1 - (f.dyingTime || 0) / 1.5, 0, 1);
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, 1 - t * 0.92);
+        ctx.translate(f.x, f.y - t * 18);
+        ctx.rotate(t * 0.85);
+        ctx.translate(-f.x, -f.y);
+        drawCharacterBody(f, chr);
+        ctx.restore();
+        continue;
+      }
       drawFighterGround(f);   // piso único ANTES do sprite
       drawCharacterBody(f, chr);
       drawFighterLabels(f);
       continue;
     }
+    if (!f.alive) continue;
     const accent = deviceAccent(f);
     let alpha = 1;
     if (f.inBush && !f.isHuman) alpha = 0.6;
@@ -5514,7 +5535,10 @@ function loop(ts) {
     } else {
       if (match.running && !match.paused && !net.hold) {
         update(dt);
-        if (!match.demoMode) updateEliminationSpectate(dt);
+        if (!match.demoMode) {
+          updateEliminationFlow();
+          updateEliminationSpectate(dt);
+        }
       }
       render();
     }
