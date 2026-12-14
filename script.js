@@ -3333,6 +3333,7 @@ function buildDuelLayout(mapDef, portalSet) {
 }
 
 function initArena(isDemo = false, modeId = null, mapId = null) {
+  if (typeof stopEliminationSpectate === 'function') stopEliminationSpectate();
   const cfg = MODE_CONFIG[modeId || match.mode] || MODE_CONFIG.SOLO;
   const mapDef = getMap(mapId || match.mapId || 'NEON');
   if (!isDemo) requestGameFullscreen();
@@ -5480,7 +5481,7 @@ function checkMatchEnd(dt) {
     endMatch(false, false, { draw: true });
     return;
   }
-  if (localHumans.length && localHumans.every(f => !f.alive)) {
+  if (localHumans.length && localHumans.every(f => !f.alive) && alive.length <= 1) {
     endMatch(false, false);
     return;
   }
@@ -5541,6 +5542,7 @@ function renderPodium(win) {
 }
 
 function endMatch(win, isTeamMode = false, opts = {}) {
+  if (typeof stopEliminationSpectate === 'function') stopEliminationSpectate();
   if (match.ended) return;
   if (match.mode === 'DUEL' && duel.active && !duel.over && !opts.forceDuelEnd) return;
   // A voz é só da partida: encerra o microfone e esconde o painel.
@@ -8102,6 +8104,7 @@ function refreshDemo() {
 
 function bindUI() {
   bindHudEditor();
+  bindEliminationSpectate();
   document.getElementById('langPT').addEventListener('click', () => { applyLanguage('pt'); savePrefs({ lang: 'pt' }); setSelectedMode(selectedMode); updatePadStatus(); updateCareerUI(); refreshLobbyScreens(); });
   document.getElementById('langEN').addEventListener('click', () => { applyLanguage('en'); savePrefs({ lang: 'en' }); setSelectedMode(selectedMode); updatePadStatus(); updateCareerUI(); refreshLobbyScreens(); });
   document.querySelectorAll('.lobby-section-head').forEach(btn => btn.addEventListener('click', () => switchLobbyTab(btn.dataset.lobbyTab)));
@@ -8900,6 +8903,7 @@ function bindUI() {
   window.addEventListener('blur', () => { keys.clear(); resetJoystick(); });
   const onPointerDown = e => {
     if (!match.running || match.demoMode) return;
+    if (eliminationSpectate.active) return;
     if (!UI.startScreen.classList.contains('hidden') || !UI.endModal.classList.contains('hidden')) return;
     if (UI.pauseModal && !UI.pauseModal.classList.contains('hidden')) return;
     const targetEl = e.target && e.target.closest ? e.target : null;
@@ -9233,11 +9237,212 @@ function update(dt) {
   checkMatchEnd(dt);
 }
 
+/* ========================================================================
+   15.2 ESPECTADOR PÓS-ELIMINAÇÃO
+   ======================================================================== */
+const eliminationSpectate = { active: false, targetId: null, deadAt: 0, bannerTimer: 0, lastHp: -1, lastKills: -1 };
+
+function visionFighter() {
+  if (eliminationSpectate.active) {
+    return fighters.find(f => f.id === eliminationSpectate.targetId) || null;
+  }
+  return getHuman();
+}
+
+function spectateCandidates() {
+  const h = getHuman();
+  return fighters.filter(f => f.alive && !f.downed && f !== h);
+}
+
+function firstSpectateTarget() {
+  const h = getHuman();
+  const list = spectateCandidates();
+  if (!list.length) return null;
+  const myTeam = h ? h.team : 0;
+  if (myTeam) {
+    const allies = list.filter(f => f.team === myTeam);
+    if (allies.length) return allies[0];
+  }
+  return list[0];
+}
+
+function drawSpectatorPortrait(f, chr, skinId) {
+  const cv = document.getElementById('deathPortrait');
+  if (!cv || !cv.getContext) return;
+  const c = cv.getContext('2d');
+  c.clearRect(0, 0, cv.width, cv.height);
+  c.fillStyle = 'rgba(30,41,59,0.9)';
+  c.fillRect(0, 0, cv.width, cv.height);
+  if (f && typeof CharacterSkinRenderer !== 'undefined' && chr) {
+    const img = CharacterSkinRenderer.get(chr.id, skinId);
+    if (img) { c.drawImage(img, 2, 0, 40, 40); return; }
+  }
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.font = '22px "Segoe UI Emoji", sans-serif';
+  c.fillStyle = '#e2e8f0';
+  c.fillText(f ? ((chr && chr.emoji) || '🤖') : '💀', 22, 23);
+}
+
+function updateSpectateCard() {
+  const card = document.getElementById('deathSpectate');
+  if (!card || !eliminationSpectate.active) return;
+  const f = fighters.find(x => x.id === eliminationSpectate.targetId) || null;
+  const nameEl = document.getElementById('deathName');
+  const skinEl = document.getElementById('deathSkin');
+  const hpEl = document.getElementById('deathHearts');
+  const killEl = document.getElementById('deathKills');
+  const posEl = document.getElementById('deathPosition');
+  const list = spectateCandidates();
+  const prev = document.getElementById('btnSpectatePrev');
+  const next = document.getElementById('btnSpectateNext');
+  if (prev) prev.disabled = list.length < 2;
+  if (next) next.disabled = list.length < 2;
+  if (!f) {
+    if (nameEl) nameEl.textContent = 'Aguardando sobrevivente…';
+    if (skinEl) skinEl.textContent = '—';
+    drawSpectatorPortrait(null, null, null);
+    if (hpEl) hpEl.textContent = '';
+    if (killEl) killEl.textContent = '0';
+    if (posEl) posEl.textContent = '—';
+    return;
+  }
+  const chr = (typeof fighterCharacter === 'function') ? fighterCharacter(f) : null;
+  const skinId = f.cosmeticSkin || ((chr ? chr.id : 'kuro') + '_default');
+  const skinDef = (typeof CharacterSkinRenderer !== 'undefined') ? CharacterSkinRenderer.def(chr ? chr.id : 'kuro', skinId) : null;
+  if (nameEl) nameEl.textContent = f.name || 'BOT';
+  if (skinEl) skinEl.textContent = `${chr ? chr.name : 'HERÓI'} · ${skinDef ? skinDef.name : 'Padrão'}`;
+  drawSpectatorPortrait(f, chr, skinId);
+  if (hpEl) {
+    const hp = Math.max(0, Math.min(f.maxHp, f.hp));
+    hpEl.textContent = '❤️'.repeat(hp) + '🖤'.repeat(Math.max(0, f.maxHp - hp));
+  }
+  if (killEl) killEl.textContent = String(f.kills || 0);
+  if (posEl) {
+    const idx = list.findIndex(x => x.id === f.id);
+    posEl.textContent = idx >= 0 ? `${idx + 1}/${list.length} vivos` : `${list.length} vivos`;
+  }
+}
+
+function setEliminationTarget(f) {
+  eliminationSpectate.targetId = f ? f.id : null;
+  eliminationSpectate.deadAt = 0;
+  updateSpectateCard();
+}
+
+function cycleEliminationTarget(dir) {
+  const list = spectateCandidates();
+  if (!list.length) return;
+  let idx = list.findIndex(f => f.id === eliminationSpectate.targetId);
+  if (idx < 0) idx = 0;
+  else idx = (idx + (dir > 0 ? 1 : list.length - 1)) % list.length;
+  setEliminationTarget(list[idx]);
+  if (typeof SFX !== 'undefined' && SFX.playBeep) SFX.playBeep();
+}
+
+function startEliminationSpectate() {
+  if (eliminationSpectate.active || match.demoMode || match.ended) return;
+  const h = getHuman();
+  if (!h || h.alive || h.downed) return;
+  eliminationSpectate.active = true;
+  eliminationSpectate.bannerTimer = 2;
+  eliminationSpectate.deadAt = 0;
+  eliminationSpectate.lastHp = -1;
+  eliminationSpectate.lastKills = -1;
+  document.body.classList.add('spectator-mode');
+  if (UI.hud) UI.hud.classList.remove('hidden');
+  if (typeof resetJoystick === 'function') resetJoystick();
+  const layer = document.getElementById('deathSpectate');
+  if (layer) layer.classList.remove('hidden');
+  const banner = document.getElementById('deathBanner');
+  if (banner) banner.classList.remove('hidden');
+  setEliminationTarget(firstSpectateTarget() || null);
+  if (typeof SFX !== 'undefined' && SFX.playHit) SFX.playHit();
+}
+
+function stopEliminationSpectate() {
+  eliminationSpectate.active = false;
+  eliminationSpectate.targetId = null;
+  eliminationSpectate.bannerTimer = 0;
+  eliminationSpectate.deadAt = 0;
+  document.body.classList.remove('spectator-mode');
+  const layer = document.getElementById('deathSpectate');
+  if (layer) layer.classList.add('hidden');
+  const banner = document.getElementById('deathBanner');
+  if (banner) banner.classList.add('hidden');
+}
+
+function updateEliminationSpectate(dt) {
+  if (!match.running || match.ended || match.demoMode) {
+    if (eliminationSpectate.active) stopEliminationSpectate();
+    return;
+  }
+  const locals = (match.localControls || ['p1']).map(slot => fighterForControl(slot)).filter(Boolean);
+  const allOut = locals.length > 0 && locals.every(f => !f.alive && !f.downed);
+  if (!eliminationSpectate.active) {
+    if (allOut) startEliminationSpectate();
+    return;
+  }
+  if (eliminationSpectate.bannerTimer > 0) {
+    eliminationSpectate.bannerTimer -= dt;
+    if (eliminationSpectate.bannerTimer <= 0) {
+      const banner = document.getElementById('deathBanner');
+      if (banner) banner.classList.add('hidden');
+    }
+  }
+  let target = fighters.find(f => f.id === eliminationSpectate.targetId) || null;
+  if (!target || !target.alive || target.downed) {
+    eliminationSpectate.deadAt += dt;
+    if (eliminationSpectate.deadAt >= 1) {
+      setEliminationTarget(firstSpectateTarget() || null);
+    }
+  } else {
+    eliminationSpectate.deadAt = 0;
+    const hp = Math.max(0, Math.min(target.maxHp, target.hp));
+    const kills = target.kills || 0;
+    if (hp !== eliminationSpectate.lastHp || kills !== eliminationSpectate.lastKills) {
+      eliminationSpectate.lastHp = hp;
+      eliminationSpectate.lastKills = kills;
+      updateSpectateCard();
+    }
+  }
+}
+
+function bindEliminationSpectate() {
+  const exit = document.getElementById('btnSpectateExit');
+  if (exit) exit.addEventListener('click', () => { stopEliminationSpectate(); leaveMatchToLobby(); });
+  const prev = document.getElementById('btnSpectatePrev');
+  const next = document.getElementById('btnSpectateNext');
+  if (prev) prev.addEventListener('click', () => cycleEliminationTarget(-1));
+  if (next) next.addEventListener('click', () => cycleEliminationTarget(1));
+  window.addEventListener('keydown', e => {
+    if (!eliminationSpectate.active) return;
+    const tag = e.target && e.target.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target && e.target.isContentEditable) return;
+    if (e.code === 'ArrowLeft') { e.preventDefault(); e.stopPropagation(); cycleEliminationTarget(-1); }
+    else if (e.code === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); cycleEliminationTarget(1); }
+  }, true);
+}
+
 function updateCamera(dt) {
   // Câmera responsiva: ~50 ms para centralizar o jogador. Antes eram ~167 ms,
   // o que fazia o mundo "continuar andando" depois de soltar o direcional
   // (parecia que o personagem corria sozinho). -20 ≈ 50 ms de constante.
   const k = 1 - Math.exp(-20 * dt);
+  if (eliminationSpectate.active) {
+    const tf = fighters.find(f => f.id === eliminationSpectate.targetId)
+      || fighters.find(f => f.alive && !f.downed)
+      || null;
+    const want = Math.min(viewW, viewH) < 430 ? 1.12 : 1.26;
+    cam.zoom += (want - cam.zoom) * k;
+    if (tf) {
+      cam.x += (tf.x - cam.x) * k;
+      cam.y += (tf.y - cam.y) * k;
+    }
+    const halfW = viewW / (2 * cam.zoom), halfH = viewH / (2 * cam.zoom);
+    cam.x = WORLD_PX > halfW * 2 ? clamp(cam.x, halfW, WORLD_PX - halfW) : WORLD_PX / 2;
+    cam.y = WORLD_PX > halfH * 2 ? clamp(cam.y, halfH, WORLD_PX - halfH) : WORLD_PX / 2;
+    return;
+  }
   if (spectate.active) {
     if (spectate.cam === 'total') {
       const topPad = 44, bottomPad = 150;
@@ -9256,6 +9461,21 @@ function updateCamera(dt) {
     cam.zoom += (want - cam.zoom) * k;
     if (sf) { cam.x += (sf.x - cam.x) * k; cam.y += (sf.y - cam.y) * k; }
     return;
+  }
+  // Nocauteado (2v2/3v3): a câmera acompanha o aliado que pode reviver.
+  const downedHuman = getHuman();
+  if (downedHuman && downedHuman.downed && !downedHuman.alive) {
+    const ally = fighters.find(f => f.alive && !f.downed && f.team === downedHuman.team && f !== downedHuman);
+    if (ally) {
+      const want = Math.min(viewW, viewH) < 430 ? 1.12 : 1.26;
+      cam.zoom += (want - cam.zoom) * k;
+      cam.x += (ally.x - cam.x) * k;
+      cam.y += (ally.y - cam.y) * k;
+      const halfW = viewW / (2 * cam.zoom), halfH = viewH / (2 * cam.zoom);
+      cam.x = WORLD_PX > halfW * 2 ? clamp(cam.x, halfW, WORLD_PX - halfW) : WORLD_PX / 2;
+      cam.y = WORLD_PX > halfH * 2 ? clamp(cam.y, halfH, WORLD_PX - halfH) : WORLD_PX / 2;
+      return;
+    }
   }
   if (match.mode === 'DUEL' && !match.demoMode && duel.humanFighter && duel.botFighter) {
     const h = duel.humanFighter, b = duel.botFighter;

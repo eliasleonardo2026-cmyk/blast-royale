@@ -4491,7 +4491,7 @@ function smokePuffSprite() {
 
 function drawSmokeZones() {
   if (!smokeZones.length) return;
-  const h = getHuman();
+  const h = (typeof visionFighter === 'function') ? visionFighter() : getHuman();
   const sprite = smokePuffSprite();
   for (const z of smokeZones) {
     const ally = !!(h && (z.ownerId === h.id || (z.teamId && h.team === z.teamId && h.team !== 0)));
@@ -4516,7 +4516,7 @@ function drawSmokeZones() {
 /* Moitas: o dono/aliado dentro vê o arbusto a 45% (consegue se enxergar);
    inimigo dentro fica coberto pela copa opaca. */
 function drawBushOccluders(minC, maxC, minR, maxR) {
-  const human = getHuman();
+  const human = (typeof visionFighter === 'function') ? visionFighter() : getHuman();
   if (!human) return;
   // Agrupa só as células com lutador dentro (evita varrer o mapa inteiro).
   const occupied = new Map();
@@ -5494,7 +5494,10 @@ function loop(ts) {
       if (settings.reduceMotion) drawLobbyBackdrop();
       else { update(dt); render(); }
     } else {
-      if (match.running && !match.paused && !net.hold) update(dt);
+      if (match.running && !match.paused && !net.hold) {
+        update(dt);
+        if (!match.demoMode) updateEliminationSpectate(dt);
+      }
       render();
     }
     if (!match.paused && !net.hold) netTick(dt);

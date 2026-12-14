@@ -1132,3 +1132,49 @@ html[data-reduce-motion="1"] *, html[data-reduce-motion="1"] *::before, html[dat
   width: 100%; margin-top: 0.35rem; padding: 0.55rem; border-radius: 0.7rem; font-size: 0.6rem; font-weight: 800;
   background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.5); color: #7dd3fc; cursor: pointer;
 }
+
+/* ===== Espectador pós-eliminação ===== */
+.death-banner {
+  position: absolute; top: 12%; left: 50%; transform: translateX(-50%);
+  padding: 0.5rem 1rem; border-radius: 999px; white-space: nowrap;
+  background: rgba(127, 29, 29, 0.95); border: 1px solid #fca5a5;
+  color: #fee2e2; font-size: 0.72rem; font-weight: 900; letter-spacing: 0.08em;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); animation: deathPop 0.35s ease;
+}
+.death-banner.hidden { display: none; }
+@keyframes deathPop { from { transform: translateX(-50%) scale(0.7); opacity: 0; } to { transform: translateX(-50%) scale(1); opacity: 1; } }
+.death-exit {
+  position: absolute; top: 0.45rem; left: 50%; transform: translateX(-50%); padding: 0.3rem 0.55rem;
+  border-radius: 0.55rem; background: rgba(15, 23, 42, 0.92); border: 1px solid #475569;
+  color: #cbd5e1; font-size: 0.5rem; font-weight: 900; letter-spacing: 0.05em; cursor: pointer;
+}
+.death-card {
+  position: absolute; left: 50%; bottom: 0.6rem; transform: translateX(-50%);
+  width: min(92vw, 22rem); display: flex; flex-direction: column; gap: 0.3rem;
+  padding: 0.5rem 0.6rem; border-radius: 0.9rem;
+  background: rgba(2, 6, 23, 0.92); border: 1px solid #334155;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.5); backdrop-filter: blur(6px);
+}
+.death-card-top { display: flex; align-items: center; gap: 0.45rem; }
+.death-avatar {
+  width: 2.1rem; height: 2.1rem; border-radius: 0.65rem; display: flex; align-items: center; justify-content: center;
+  font-size: 1.25rem; background: rgba(30, 41, 59, 0.9); border: 1px solid #475569; flex-shrink: 0;
+}
+.death-ident { min-width: 0; flex: 1; }
+.death-name { font-size: 0.68rem; font-weight: 900; color: #f8fafc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.death-skin { font-size: 0.5rem; font-weight: 700; color: #94a3b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.death-hearts { font-size: 0.6rem; letter-spacing: -0.05em; }
+.death-stats { display: flex; justify-content: space-between; font-size: 0.52rem; font-weight: 700; color: #94a3b8; }
+.death-position { color: #67e8f9; font-weight: 900; }
+.death-nav { display: flex; gap: 0.3rem; }
+.death-nav button {
+  flex: 1; padding: 0.35rem; border-radius: 0.55rem; font-size: 0.55rem; font-weight: 900;
+  background: rgba(30, 41, 59, 0.95); border: 1px solid #475569; color: #e2e8f0; cursor: pointer;
+}
+.death-nav button:disabled { opacity: 0.4; cursor: default; }
+body.spectator-mode #hudActionBar,
+body.spectator-mode #hintText,
+body.spectator-mode #hudP2,
+body.spectator-mode #hudHazardChip,
+body.spectator-mode #hudStatBar,
+body.spectator-mode #focusStatus { display: none !important; }
