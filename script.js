@@ -1587,7 +1587,9 @@ const GameState = (() => {
     const comp = state.profile.competitive;
     ['leaguePoints', 'rankedWins', 'rankedLosses', 'trophies', 'rankedMatches'].forEach(k => {
       const n = Number(comp[k]);
-      comp[k] = Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+      // Pontos da Liga podem ficar negativos (derrota em 0 tira ponto).
+      comp[k] = Number.isFinite(n) ? Math.floor(n) : 0;
+      if (k !== 'leaguePoints' && comp[k] < 0) comp[k] = 0;
     });
     if (comp.rankedMatches < comp.rankedWins + comp.rankedLosses) comp.rankedMatches = comp.rankedWins + comp.rankedLosses;
     // Estatísticas antigas do perfil eram misturadas com partidas contra bots.
@@ -1760,9 +1762,10 @@ const GameState = (() => {
     if (remote.tutorialDone) prefs.tutorialDone = true;
     if (remote.competitive && typeof remote.competitive === 'object') {
       const num = v => Math.max(0, Math.floor(Number(v) || 0));
+      const signed = v => { const n = Math.floor(Number(v)); return Number.isFinite(n) ? n : 0; };
       const rc = remote.competitive;
       const rcVals = {
-        leaguePoints: num(rc.leaguePoints),
+        leaguePoints: signed(rc.leaguePoints),
         rankedWins: num(rc.rankedWins),
         rankedLosses: num(rc.rankedLosses),
         rankedMatches: num(rc.rankedMatches),
@@ -1959,10 +1962,15 @@ const GameState = (() => {
   function applyRanked(payload) {
     if (!payload || payload.eligible === false) return state.profile.competitive;
     const comp = state.profile.competitive;
-    const num = (v, fallback) => Number.isFinite(Number(v)) ? Math.max(0, Math.floor(Number(v))) : fallback;
-    if (payload.points != null) comp.leaguePoints = num(payload.points, comp.leaguePoints);
-    if (payload.wins != null) comp.rankedWins = num(payload.wins, comp.rankedWins);
-    if (payload.matches != null) comp.rankedMatches = num(payload.matches, comp.rankedMatches || 0);
+    // Pontos podem ficar negativos (derrota tira ponto mesmo em 0).
+    const num = (v, fallback, allowNegative) => {
+      if (!Number.isFinite(Number(v))) return fallback;
+      const n = Math.floor(Number(v));
+      return allowNegative ? n : Math.max(0, n);
+    };
+    if (payload.points != null) comp.leaguePoints = num(payload.points, comp.leaguePoints, true);
+    if (payload.wins != null) comp.rankedWins = num(payload.wins, comp.rankedWins, false);
+    if (payload.matches != null) comp.rankedMatches = num(payload.matches, comp.rankedMatches || 0, false);
     comp.rankedLosses = Math.max(0, (comp.rankedMatches || 0) - (comp.rankedWins || 0));
     save();
     return comp;
@@ -1972,7 +1980,7 @@ const GameState = (() => {
     const rows = state.league.map(b => ({ ...b, me: false })).filter(b => !b.isBot);
     // A linha local só existe depois de alguma partida ranqueada: a tabela
     // vazia mostra a mensagem de estreia em vez de um jogador fantasma.
-    const active = comp.leaguePoints > 0 || comp.rankedWins > 0 || comp.rankedLosses > 0 || (comp.rankedMatches || 0) > 0;
+    const active = comp.leaguePoints !== 0 || comp.rankedWins > 0 || comp.rankedLosses > 0 || (comp.rankedMatches || 0) > 0;
     if (active) {
       const myMatches = Math.max(comp.rankedMatches || 0, comp.rankedWins + comp.rankedLosses);
       rows.push({
@@ -6036,7 +6044,7 @@ function renderEndRankedLine(win) {
     const placement = win ? 1 : (match.humanRank || fighters.length);
     delta = rankedDeltaForPlacement(placement);
     const comp = GameState.state.profile.competitive;
-    const nextPoints = Math.max(0, comp.leaguePoints + delta);
+    const nextPoints = comp.leaguePoints + delta;
     const nextWins = comp.rankedWins + (placement === 1 ? 1 : 0);
     const nextMatches = (comp.rankedMatches || 0) + 1;
     GameState.applyRanked({ points: nextPoints, wins: nextWins, matches: nextMatches });

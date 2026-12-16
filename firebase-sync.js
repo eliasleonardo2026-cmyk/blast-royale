@@ -96,8 +96,10 @@
 
   function compOfRaw(c) {
     const x = c || {};
+    const pts = Math.floor(Number(x.leaguePoints));
     return {
-      leaguePoints: Math.max(0, Math.floor(Number(x.leaguePoints) || 0)),
+      // Pontos podem ficar negativos (derrota em 0 continua tirando ponto).
+      leaguePoints: Number.isFinite(pts) ? pts : 0,
       rankedWins: Math.max(0, Math.floor(Number(x.rankedWins) || 0)),
       rankedLosses: Math.max(0, Math.floor(Number(x.rankedLosses) || 0)),
       rankedMatches: Math.max(0, Math.floor(Number(x.rankedMatches) || 0)),
@@ -120,7 +122,7 @@
     const targetMatches = Math.max(target.rankedMatches || 0, target.rankedWins + target.rankedLosses);
     const baseMatches = Math.max(base.rankedMatches || 0, base.rankedWins + base.rankedLosses);
     return {
-      leaguePoints: Math.max(0, Math.max(base.leaguePoints - 3, Math.min(target.leaguePoints, base.leaguePoints + 4))),
+      leaguePoints: Math.max(base.leaguePoints - 3, Math.min(target.leaguePoints, base.leaguePoints + 4)),
       rankedWins: Math.min(wins, base.rankedWins + 1),
       rankedLosses: Math.min(losses, base.rankedLosses + 1),
       rankedMatches: Math.min(targetMatches, baseMatches + 1),
@@ -316,12 +318,16 @@
       const c = d.competitive || {};
       const nome = String(d.nick || d.name || '').trim();
       if (!nome) return;
+      // Tabela oficial: só contas Google (possuem e-mail). Convidados anônimos
+      // e bots ficam de fora mesmo que tenham nick.
+      const email = String(d.email || '').trim();
+      if (!email || d.isBot) return;
       const wins = Math.max(0, Math.floor(Number(c.rankedWins) || 0));
       const losses = Math.max(0, Math.floor(Number(c.rankedLosses) || 0));
       const matches = Math.max(wins + losses, Math.floor(Number(c.rankedMatches) || 0));
       rows.push({
         id: doc.id, name: nome, avatar: d.avatar || '🐍',
-        points: Math.max(0, Math.floor(Number(c.leaguePoints) || 0)),
+        points: Math.max(-100000, Math.floor(Number(c.leaguePoints) || 0)),
         wins,
         losses,
         matches,
@@ -339,7 +345,9 @@
     try {
       // Limite menor: cada documento do listener conta leitura e re-lê quando
       // qualquer jogador grava o perfil (a cota grátis de leitura é apertada).
-      db.collection('users').limit(30).onSnapshot(
+      // orderBy('email') ignora documentos sem e-mail (convidados) e traz só
+      // contas Google para a tabela oficial.
+      db.collection('users').orderBy('email').limit(40).onSnapshot(
         snap => {
           try { window.GameState.setLeague(leagueRowsFromSnapshot(snap)); } catch (e) {}
         },

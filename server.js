@@ -366,8 +366,10 @@ const rankedPersistTimer = setInterval(() => {
 if (rankedPersistTimer.unref) rankedPersistTimer.unref();
 function rankedRowOf(uid) {
   const row = rankedStore[uid] || { points: 0, wins: 0, matches: 0, name: '', updated: 0 };
+  const pts = Math.floor(Number(row.points));
   return {
-    points: Math.max(0, Math.floor(Number(row.points) || 0)),
+    // Pontos podem ficar negativos: derrota em 0 continua tirando ponto.
+    points: Number.isFinite(pts) ? pts : 0,
     wins: Math.max(0, Math.floor(Number(row.wins) || 0)),
     matches: Math.max(0, Math.floor(Number(row.matches) || 0)),
     name: String(row.name || '').slice(0, 24),
@@ -377,7 +379,7 @@ function rankedRowOf(uid) {
 function applyRankedDelta(uid, delta, opts = {}) {
   if (!uid) return null;
   const row = rankedRowOf(uid);
-  row.points = Math.max(0, row.points + Math.floor(Number(delta) || 0));
+  row.points += Math.floor(Number(delta) || 0);
   if (opts.win) row.wins += 1;
   row.matches += 1;
   if (opts.name) row.name = String(opts.name).slice(0, 24);
