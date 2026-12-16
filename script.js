@@ -5998,9 +5998,10 @@ function renderPodium(win) {
 
 function rankedDeltaForPlacement(placement) {
   if (placement === 1) return 3;
-  if (placement <= 3) return 0;
-  if (placement <= 8) return -1;
-  return -2;
+  // Contra bots valendo Liga: toda derrota tira ponto.
+  if (placement <= 3) return -1;
+  if (placement <= 8) return -2;
+  return -3;
 }
 
 function renderEndRankedLine(win) {
@@ -6019,11 +6020,18 @@ function renderEndRankedLine(win) {
     const placement = win ? 1 : (match.humanRank || fighters.length);
     delta = rankedDeltaForPlacement(placement);
     const comp = GameState.state.profile.competitive;
-    GameState.applyRanked({
-      points: Math.max(0, comp.leaguePoints + delta),
-      wins: comp.rankedWins + (placement === 1 ? 1 : 0),
-      matches: (comp.rankedMatches || 0) + 1
-    });
+    const nextPoints = Math.max(0, comp.leaguePoints + delta);
+    const nextWins = comp.rankedWins + (placement === 1 ? 1 : 0);
+    const nextMatches = (comp.rankedMatches || 0) + 1;
+    GameState.applyRanked({ points: nextPoints, wins: nextWins, matches: nextMatches });
+    // Mantém o painel/Firestore alinhado com a Liga vs Bots (somente Google).
+    if (window.FirebaseSync && FirebaseSync.saveRankedNow) {
+      Promise.resolve(FirebaseSync.saveRankedNow({
+        t: 'ranked', points: nextPoints, wins: nextWins, matches: nextMatches,
+        placement, reason: 'bot', eligible: true,
+        uid: FirebaseSync.uid, nome: GameState.state.profile.nick
+      })).catch(() => {});
+    }
     match.rankedResult = { eligible: true, delta, placement, reason: 'offline' };
   }
   if (delta == null) { el.classList.add('hidden'); return; }

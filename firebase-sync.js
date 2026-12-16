@@ -120,7 +120,7 @@
     const targetMatches = Math.max(target.rankedMatches || 0, target.rankedWins + target.rankedLosses);
     const baseMatches = Math.max(base.rankedMatches || 0, base.rankedWins + base.rankedLosses);
     return {
-      leaguePoints: Math.max(0, Math.max(base.leaguePoints - 2, Math.min(target.leaguePoints, base.leaguePoints + 4))),
+      leaguePoints: Math.max(0, Math.max(base.leaguePoints - 3, Math.min(target.leaguePoints, base.leaguePoints + 4))),
       rankedWins: Math.min(wins, base.rankedWins + 1),
       rankedLosses: Math.min(losses, base.rankedLosses + 1),
       rankedMatches: Math.min(targetMatches, baseMatches + 1),
