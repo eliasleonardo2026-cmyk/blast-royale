@@ -67,9 +67,9 @@ match /ranking/{docId} {
 }
 ```
 
-Se a regra da coleção não existir, a gravação do ranking falha, mas o ranking
-oficial em `users/{uid}.competitive` continua salvo. O console registra um
-aviso único e evita repetir a tentativa por 10 minutos.
+Se a regra da coleção não existir, a gravação do ranking falha, mas o espelho
+oficial do servidor em `users/{uid}.competitive` continua salvo. O console
+registra um aviso único e evita repetir a tentativa por 10 minutos.
 
 ## Privacidade
 
