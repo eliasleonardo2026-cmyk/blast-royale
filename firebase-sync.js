@@ -725,7 +725,7 @@
     });
     // Sync de entrada (login/fila): só regrava se o estado mudou ou se o
     // documento do painel ainda não existe. Evita uma escrita por conexão.
-    const rankSig = `${comp.leaguePoints}|${comp.rankedWins}|${comp.rankedMatches}`;
+    const rankSig = `${comp.leaguePoints}|${comp.rankedWins}|${comp.rankedMatches}|${email}`;
     const sigKey = 'blast-ranking-sig-' + uid;
     let prevRankSig = null, prevRankDoc = null;
     try {
