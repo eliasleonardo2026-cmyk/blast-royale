@@ -273,14 +273,16 @@ function createArena(init) {
 
   function eliminate(victim, killer, cause) {
     if (!victim || victim.eliminated) return;
-    const aliveNow = st.fighters.filter(f => f.alive).length;
-    const placement = victim.alive ? aliveNow : aliveNow + 1;
     const normalizedCause = (cause === 'airdrop') ? 'airdrop'
       : (killer && killer === victim) ? 'self'
       : (killer ? 'player' : 'zone');
     victim.eliminated = true;
     victim.alive = false;
     victim.hp = 0;
+    // Colocação segura: conta quem CONTINUA vivo depois da morte.
+    // Se sobrou 1 vivo, placement = 1 + 1 = 2 (nunca 9+ por engano).
+    const aliveAfterDeath = st.fighters.filter(f => f.alive).length;
+    const placement = aliveAfterDeath + 1;
     victim.downed = false;
     victim.reviveTimer = 0;
     victim.reviveBar = 0;

@@ -96,10 +96,8 @@
 
   function compOfRaw(c) {
     const x = c || {};
-    const pts = Math.floor(Number(x.leaguePoints));
     return {
-      // Pontos podem ficar negativos (derrota em 0 continua tirando ponto).
-      leaguePoints: Number.isFinite(pts) ? pts : 0,
+      leaguePoints: Math.max(0, Math.floor(Number(x.leaguePoints) || 0)),
       rankedWins: Math.max(0, Math.floor(Number(x.rankedWins) || 0)),
       rankedLosses: Math.max(0, Math.floor(Number(x.rankedLosses) || 0)),
       rankedMatches: Math.max(0, Math.floor(Number(x.rankedMatches) || 0)),
@@ -122,7 +120,7 @@
     const targetMatches = Math.max(target.rankedMatches || 0, target.rankedWins + target.rankedLosses);
     const baseMatches = Math.max(base.rankedMatches || 0, base.rankedWins + base.rankedLosses);
     return {
-      leaguePoints: Math.max(base.leaguePoints - 3, Math.min(target.leaguePoints, base.leaguePoints + 4)),
+      leaguePoints: Math.max(0, Math.max(base.leaguePoints - 2, Math.min(target.leaguePoints, base.leaguePoints + 4))),
       rankedWins: Math.min(wins, base.rankedWins + 1),
       rankedLosses: Math.min(losses, base.rankedLosses + 1),
       rankedMatches: Math.min(targetMatches, baseMatches + 1),
@@ -214,15 +212,10 @@
     // Presença no Realtime DB não depende da cota do Firestore: mantém o
     // "online" dos amigos funcionando mesmo com a cota grátis estourada.
     touchPresence(nome, p.avatar || '🐍');
-    if (Date.now() < state.saveBackoffUntil) return; // cota estourada: aguarda
+    if (Date.now() < state.saveBackoffUntil) return; // cota esgotada: aguarda
     if (!nome || !uid) return; // sem nick/uid não há documento público
-    const targetComp = competitiveOf(p);
-    let competitive = targetComp;
-    let compChanged = false;
-    if (!state.compLocked) {
-      competitive = clampToStep(targetComp, state.lastComp);
-      compChanged = JSON.stringify(competitive) !== JSON.stringify(state.lastComp);
-    }
+    // Fonte única de pontos é o servidor: o perfil NÃO grava `competitive`.
+    // Só o saveRankedNow (payload `ranked` vindo do servidor) escreve pontos.
     const email = profileEmail();
     // Campos de identificação na RAIZ do documento: com eles o painel do
     // Firebase mostra nome/e-mail/uid logo no topo, sem abrir subcampos.
@@ -234,15 +227,6 @@
       updatedAt: Date.now()
     };
     if (email) payload.email = email;
-    // Progresso competitivo viaja com rankedAt para as regras validarem o
-    // incremento e o intervalo mínimo. Se já houve rejeição, o campo fica de
-    // fora até a nova tentativa para não bloquear a economia/cosméticos.
-    if (compChanged) {
-      payload.competitive = competitive;
-      // A primeira gravação cria o documento: sem rankedAt aqui, o primeiro
-      // avanço depois do cadastro não fica preso no cooldown de 60 s.
-      if (state.hasCloudDoc) payload.rankedAt = firebase.firestore.FieldValue.serverTimestamp();
-    }
     // Economia e cosméticos viajam junto: moedas, XP, skins, efeitos,
     // contadores diários e progresso do evento do ciclo atual.
     try {
@@ -273,11 +257,6 @@
         throw err;
       }).then(() => {
         state.hasCloudDoc = true;
-        if (compChanged) {
-          state.lastComp = competitive;
-          state.compLocked = false;
-          if (JSON.stringify(competitive) !== JSON.stringify(targetComp)) scheduleCompCatchUp();
-        }
       }).catch(err => {
         const code = (err && err.code) || '';
         state.lastError = 'firestore:' + code;
@@ -286,18 +265,6 @@
           state.lastSavedSig = prevSig;
           state.saveBackoffUntil = Date.now() + 60000;
           return;
-        }
-        if (compChanged && code === 'permission-denied') {
-          // Regra rejeitou o avanço: mantém a economia sincronizando e
-          // tenta o competitivo mais tarde (respeitando o cooldown).
-          state.lastSavedSig = prevSig;
-          state.compLocked = true;
-          setTimeout(() => { if (state.ready) saveProfileNow(); }, 50);
-          setTimeout(() => {
-            if (!state.ready) return;
-            state.compLocked = false;
-            saveProfileNow();
-          }, 65000);
         }
       });
     } catch (e) { state.lastError = 'firestore'; }
@@ -327,7 +294,7 @@
       const matches = Math.max(wins + losses, Math.floor(Number(c.rankedMatches) || 0));
       rows.push({
         id: doc.id, name: nome, avatar: d.avatar || '🐍',
-        points: Math.max(-100000, Math.floor(Number(c.leaguePoints) || 0)),
+        points: Math.max(0, Math.floor(Number(c.leaguePoints) || 0)),
         wins,
         losses,
         matches,

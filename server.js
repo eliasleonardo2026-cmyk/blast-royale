@@ -333,6 +333,9 @@ const ROLE_ORDER = ['host', 'guest', 'M3', 'M4', 'M5', 'M6'];
 const FIREBASE_API_KEY = 'AIzaSyCH9HIOfvcsL5eoCBt0BmscW-cBQwF_Q9Q';
 const RANKED_FILE = path.join(__dirname, 'data', 'ranked-points.json');
 const RANKED_BAK = RANKED_FILE + '.bak';
+// Idempotência dos resultados de partidas OFFLINE (contra bots): cada matchId
+// só pontua uma vez por uid, mesmo que o cliente reenvie após queda de rede.
+const offlineRankedSeen = new Map();
 function readRankedFile(file) {
   try {
     const data = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -366,10 +369,8 @@ const rankedPersistTimer = setInterval(() => {
 if (rankedPersistTimer.unref) rankedPersistTimer.unref();
 function rankedRowOf(uid) {
   const row = rankedStore[uid] || { points: 0, wins: 0, matches: 0, name: '', updated: 0 };
-  const pts = Math.floor(Number(row.points));
   return {
-    // Pontos podem ficar negativos: derrota em 0 continua tirando ponto.
-    points: Number.isFinite(pts) ? pts : 0,
+    points: Math.max(0, Math.floor(Number(row.points) || 0)),
     wins: Math.max(0, Math.floor(Number(row.wins) || 0)),
     matches: Math.max(0, Math.floor(Number(row.matches) || 0)),
     name: String(row.name || '').slice(0, 24),
@@ -379,7 +380,7 @@ function rankedRowOf(uid) {
 function applyRankedDelta(uid, delta, opts = {}) {
   if (!uid) return null;
   const row = rankedRowOf(uid);
-  row.points += Math.floor(Number(delta) || 0);
+  row.points = Math.max(0, row.points + Math.floor(Number(delta) || 0));
   if (opts.win) row.wins += 1;
   row.matches += 1;
   if (opts.name) row.name = String(opts.name).slice(0, 24);
@@ -425,6 +426,7 @@ async function verifyIdentity(body) {
 function registerRankedPlayers(room) {
   if (!room || !room.ranked) return;
   room.rankedPlayers = {};
+  room.scoredUids = new Set();
   for (const r in room.peers) {
     const peer = room.peers[r];
     if (peer && peer.uid && peer.google) {
@@ -439,10 +441,10 @@ function registerRankedPlayers(room) {
 
 function rankedPointsForPlacement(placement, humanCount) {
   if (placement === 1) return humanCount > 1 ? 4 : 3;
-  // Toda derrota tira ponto: 2º-3º -1, 4º-8º -2, 9º-16º -3.
-  if (placement <= 3) return -1;
-  if (placement <= 8) return -2;
-  return -3;
+  // Tabela oficial: pódio (2º-3º) não perde ponto; 4º-8º -1; 9º+ -2.
+  if (placement <= 3) return 0;
+  if (placement <= 8) return -1;
+  return -2;
 }
 function sendRankedSync(room, role) {
   const peer = room && room.peers ? room.peers[role] : null;
@@ -472,6 +474,7 @@ function applyRankedResults(room, snap) {
   if (process.env.RANKED_DEBUG === '1') console.log('[ranked] apply', room.code, Object.keys(room.rankedPlayers || {}));
   const st = room.arena && room.arena.state;
   if (!st) return;
+  if (!(room.scoredUids instanceof Set)) room.scoredUids = new Set();
   const elimByFighter = new Map();
   (st.eliminations || []).forEach(ev => elimByFighter.set(ev.victimId, ev.placement));
   const finalPlacements = st.placements || {};
@@ -484,17 +487,26 @@ function applyRankedResults(room, snap) {
   Object.keys(room.rankedPlayers).forEach(role => {
     const rp = room.rankedPlayers[role];
     if (!rp || !rp.uid || !rp.google || rp.left) return;
+    // Anti-duplicidade: cada uid recebe no máximo UMA alteração por partida.
+    if (room.scoredUids.has(rp.uid)) return;
     const idx = indexByRole(role);
     const f = st.fighters[idx];
     if (!f) return;
+    const aliveAfterDeath = st.fighters.filter(x => x.alive && !x.downed && x.id !== f.id).length;
     let placement = null;
     if (finalPlacements[f.id]) placement = finalPlacements[f.id];
     else if (elimByFighter.has(f.id)) placement = elimByFighter.get(f.id);
     else if (f.alive && !f.downed && f.team === winnerTeam) placement = 1;
-    else placement = Math.max(2, alive.length + 1);
+    else placement = Math.max(2, aliveAfterDeath + 1);
     const delta = rankedPointsForPlacement(placement, humanCount);
+    const antes = rankedRowOf(rp.uid).points;
     const row = applyRankedDelta(rp.uid, delta, { win: placement === 1, name: rp.name });
     if (!row) return;
+    room.scoredUids.add(rp.uid);
+    console.log('[RANKING_UPDATE]', {
+      roomId: room.code, uid: rp.uid, nome: rp.name || row.name || '',
+      placement, aliveAfterDeath, motivo: 'match', antes, delta, depois: row.points
+    });
     rp.points = row.points;
     rp.delta = delta;
     rp.placement = placement;
@@ -512,14 +524,28 @@ function rankedQuit(room, role, reason) {
   if (room.state !== 'playing') return null;
   const rp = room.rankedPlayers ? room.rankedPlayers[role] : null;
   if (!rp || !rp.uid || !rp.google || rp.left) return;
+  if (!(room.scoredUids instanceof Set)) room.scoredUids = new Set();
+  // Anti-duplicidade: se o uid já pontuou nesta partida, não pune de novo.
+  if (room.scoredUids.has(rp.uid)) return null;
   const idx = indexByRole(role);
-  const f = room.arena && room.arena.state ? room.arena.state.fighters[idx] : null;
-  if (!f || !f.alive || f.downed) return; // já eliminado: saída não pune
+  const st = room.arena && room.arena.state ? room.arena.state : null;
+  const f = st ? st.fighters[idx] : null;
+  // Anti-quit SOMENTE se ainda está vivo. Já morto/espectador: zero extra.
+  if (!f || !f.alive || f.downed || f.eliminated) return null;
   rp.left = true;
-  const row = applyRankedDelta(rp.uid, -2, { name: rp.name });
+  const antes = rankedRowOf(rp.uid).points;
+  const delta = -2;
+  const row = applyRankedDelta(rp.uid, delta, { name: rp.name });
   if (!row) return null;
+  room.scoredUids.add(rp.uid);
+  const aliveAfterDeath = st ? st.fighters.filter(x => x.alive && !x.downed && x.id !== f.id).length : null;
+  console.log('[RANKING_UPDATE]', {
+    roomId: room.code, uid: rp.uid, nome: rp.name || row.name || '',
+    placement: null, aliveAfterDeath, motivo: reason || 'quit',
+    antes, delta, depois: row.points
+  });
   rp.points = row.points;
-  rp.delta = -2;
+  rp.delta = delta;
   const payload = {
     t: 'ranked', delta: -2, points: row.points, wins: row.wins, matches: row.matches,
     placement: null, reason: reason || 'quit', eligible: true,
@@ -552,7 +578,7 @@ function newRoom(name, mode = '1v1', opts = {}) {
     created: Date.now(), updated: Date.now(), seq: 0,
     state: 'lobby', countdownEndsAt: 0, countdownRemaining: 0, lastCountdownSnap: 0,
     ranked: !!opts.ranked, private: !!opts.private,
-    rankedPlayers: {}, rankedApplied: false,
+    rankedPlayers: {}, rankedApplied: false, scoredUids: new Set(),
     peers, sockets, messages, polls, goneTimers,
     closed: false
   };
@@ -858,6 +884,7 @@ function handleArenaMessage(room, fromRole, msg) {
       room.lastCountdownSnap = 0;
       room.rankedApplied = false;
       room.rankedPlayers = {};
+      room.scoredUids = new Set();
       // Partida começou: zera os PRONTOs para a revanche exigir de novo.
       for (const r in room.peers) if (room.peers[r]) room.peers[r].ready = false;
       broadcastSockets(room, { peers: peersInfo(room) });
@@ -921,7 +948,14 @@ if (createArena) {
       try { snap = roomArenaSnapshot(room); broadcastArena(room, snap); }
       catch (err) { console.error('arena snapshot:', err.message); }
       if (snap && snap.e) {
-        try { applyRankedResults(room, snap); } catch (err) { console.error('ranked:', err.message); }
+        try { applyRankedResults(room, snap); }
+        catch (err) {
+          console.error('ranked:', err.message);
+          console.log('[RANKING_UPDATE]', {
+            roomId: room.code, uid: null, nome: null, placement: null, aliveAfterDeath: null,
+            motivo: 'error', antes: null, delta: 0, depois: null, erro: err && err.message
+          });
+        }
       }
       // MATA-MATA: o servidor decide o resultado lendo o SEU próprio snapshot
       // final (o host não envia mais snapshots — antes o observer nunca rodava
@@ -1404,6 +1438,53 @@ async function handleApi(req, res, url) {
       queue.delete(entry.id);
     }
     return sendJson(res, 200, { ok: true });
+  }
+
+  // Partida OFFLINE contra bots: o cliente só informa a colocação final; o
+  // servidor calcula e grava os pontos (fonte única) com idempotência.
+  if (parts[1] === 'ranked' && parts[2] === 'offline' && req.method === 'POST') {
+    if (!rateLimit('ranked-offline:' + ip, 80, 60000)) return sendJson(res, 429, { ok: false, error: 'rate-limited' });
+    const body = await readBody(req);
+    const placement = Number(body.placement);
+    if (!Number.isInteger(placement) || placement < 1 || placement > 64) {
+      return sendJson(res, 400, { ok: false, error: 'bad-placement' });
+    }
+    const matchId = String(body.matchId || '').trim().slice(0, 80);
+    if (!matchId) return sendJson(res, 400, { ok: false, error: 'missing-match-id' });
+    const ident = await verifyIdentity(body);
+    if (!ident.uid || !ident.google) {
+      return sendJson(res, 200, { ok: true, ranked: { t: 'ranked', eligible: false, reason: 'anonymous' } });
+    }
+    if (body.uid && String(body.uid) !== ident.uid) {
+      return sendJson(res, 403, { ok: false, error: 'uid-mismatch' });
+    }
+    const name = sanitizeName(body.name, ident.uid.slice(0, 6));
+    const key = ident.uid + '|' + matchId;
+    const prev = offlineRankedSeen.get(key);
+    if (prev) return sendJson(res, 200, { ok: true, duplicate: true, ranked: prev.ranked });
+    const antes = rankedRowOf(ident.uid).points;
+    const delta = rankedPointsForPlacement(placement, 1);
+    const row = applyRankedDelta(ident.uid, delta, { win: placement === 1, name });
+    if (!row) return sendJson(res, 500, { ok: false, error: 'ranked-failed' });
+    const ranked = {
+      t: 'ranked', delta, points: row.points, wins: row.wins, matches: row.matches,
+      placement, reason: 'bot', eligible: true,
+      uid: ident.uid, nome: name, email: String(ident.email || body.email || '').slice(0, 160)
+    };
+    offlineRankedSeen.set(key, { ts: Date.now(), ranked });
+    if (offlineRankedSeen.size > 5000) {
+      const cutoff = Date.now() - 3600000;
+      for (const [k, v] of offlineRankedSeen) {
+        if (offlineRankedSeen.size <= 4000) break;
+        if (v.ts < cutoff || offlineRankedSeen.size > 4500) offlineRankedSeen.delete(k);
+      }
+    }
+    console.log('[RANKING_UPDATE]', {
+      roomId: 'offline', uid: ident.uid, nome: name, placement,
+      aliveAfterDeath: placement > 1 ? placement - 1 : 0, motivo: 'bot',
+      antes, delta, depois: row.points
+    });
+    return sendJson(res, 200, { ok: true, ranked });
   }
 
   if (parts[1] === 'bracket' && parts[2] === 'state' && req.method === 'POST') {
