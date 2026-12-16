@@ -38,6 +38,7 @@ const I18N = {
     airdropIncoming: "AIRDROP A CAMINHO!",
     winTitle: "CAMPEÃO BLAST ROYALE!", winSub: "Você sobreviveu e venceu a partida!",
     loseTitle: "ELIMINADO!", loseSub: "Continue treinando seus combos e esquivas!",
+    timeUpTitle: "TEMPO ESGOTADO!", timeUpSub: "A arena chegou ao limite de tempo. Veja sua colocação!",
     deathByBomb: "Eliminado por {name}. Fique de olho nas bombas!",
     deathByStorm: "A zona te pegou! Fique mais perto do centro.",
     deathBySelf: "Você se pegou na própria explosão!",
@@ -188,12 +189,12 @@ const I18N = {
     profileGeneral: "PROGRESSO GERAL", profileCompetitive: "ESTATÍSTICAS COMPETITIVAS",
     profileLevel: "NÍVEL", profileLeaguePts: "PTS LIGA", profileRankedWins: "V RANQ.",
     profileRankedLosses: "D RANQ.", profileTrophies: "TROFÉUS",
-    endTraining: "💰 +{c} MOEDAS · ⭐ +{x} XP · Treino Offline • Não vale pontos na Liga",
+    endTraining: "💰 +{c} MOEDAS",
     tabLeague: "TABELA DA LIGA", tabLeagueSub: "Liga ONLINE • +3 PTS por vitória",
     leagueG8: "G8 — classificados ao mata-mata", leaguePos: "Pos", leaguePlayer: "Jogador",
     leaguePts: "Pts", leagueW: "V", leagueL: "D", leagueYou: "VOCÊ",
     leagueNote: "Partidas Ilimitadas vs. Bots Inteligentes (80%) • 1º: +3 pts | 2º–3º: 0 | 4º–8º: -1 | 9º–16º: -2 • Apenas jogadores reais no ranking",
-    leagueOnlineHint: "🌐 Só partidas ONLINE PvP pontuam na Liga.",
+    leagueOnlineHint: "🌐 Contas Google pontuam na Liga (online e contra bots).",
     tabBracket: "TORNEIOS", tabBracketSub: "Mensal + Copa de domingo",
     bracketHint: "Fase 1 (dia 1–24): Liga ONLINE vale o G8 do mês. Fase 2 (dia 25–27): mata-mata PvP ONLINE só para o Top 8.",
     champWeekly: "CAMPEONATO DO MÊS", champCopa: "COPA RELÂMPAGO",
@@ -317,6 +318,7 @@ const I18N = {
     airdropIncoming: "AIRDROP INCOMING!",
     winTitle: "BLAST ROYALE CHAMPION!", winSub: "You survived and claimed #1!",
     loseTitle: "ELIMINATED!", loseSub: "Master combos and dashes to win!",
+    timeUpTitle: "TIME UP!", timeUpSub: "The arena hit the time limit. Check your placement!",
     deathByBomb: "Eliminated by {name}. Watch those bombs!",
     deathByStorm: "The zone got you! Stay closer to the center.",
     deathBySelf: "You got caught in your own explosion!",
@@ -467,12 +469,12 @@ const I18N = {
     profileGeneral: "OVERALL PROGRESS", profileCompetitive: "COMPETITIVE STATS",
     profileLevel: "LEVEL", profileLeaguePts: "LEAGUE PTS", profileRankedWins: "RANKED W",
     profileRankedLosses: "RANKED L", profileTrophies: "TROPHIES",
-    endTraining: "💰 +{c} COINS · ⭐ +{x} XP · Offline Training Mode • Does not count for the League",
+    endTraining: "💰 +{c} COINS",
     tabLeague: "LEAGUE TABLE", tabLeagueSub: "ONLINE league • +3 PTS per win",
     leagueG8: "G8 — qualified for the knockout", leaguePos: "Pos", leaguePlayer: "Player",
     leaguePts: "Pts", leagueW: "W", leagueL: "L", leagueYou: "YOU",
     leagueNote: "Unlimited matches vs Smart Bots (80%) • 1st: +3 pts | 2nd-3rd: 0 | 4th-8th: -1 | 9th-16th: -2 • Real players only",
-    leagueOnlineHint: "🌐 Only ONLINE PvP matches score in the League.",
+    leagueOnlineHint: "🌐 Google accounts score in the League (online and vs bots).",
     tabBracket: "TOURNAMENTS", tabBracketSub: "Monthly + Sunday Cup",
     bracketHint: "Phase 1 (day 1–24): ONLINE league ranks the month's G8. Phase 2 (day 25–27): ONLINE PvP knockout for the Top 8 only.",
     champWeekly: "MONTHLY CHAMPIONSHIP", champCopa: "FLASH CUP",
@@ -3027,8 +3029,8 @@ function updateEndLeagueLine(summary) {
       const xp = summary.xp || 0;
       train.textContent = summary.botCapped
         ? (dict.endTrainingCap || '🚫 Limite de 5 vitórias contra bots por dia — jogue ONLINE para mais recompensas.')
-        : (dict.endTraining || '💰 +{c} MOEDAS · ⭐ +{x} XP · Treino Offline • Não vale pontos na Liga')
-          .replace('{c}', coins).replace('{x}', xp);
+        : (dict.endTraining || '💰 +{c} MOEDAS')
+          .replace('{c}', coins);
       train.classList.remove('hidden');
     }
     return;
@@ -5921,8 +5923,12 @@ function checkMatchEnd(dt) {
       const best = alive[0];
       const tied = alive.filter(f => f.hp === best.hp && (f.kills || 0) === (best.kills || 0)).length > 1;
       const human = getHuman();
+      // Colocação real de quem está vivo: se sobrou 4 vivos e o humano está
+      // entre eles, ele pode ser #1..#4 (nunca #16 pelo valor inicial).
+      const humanAliveIdx = human ? alive.indexOf(human) : -1;
+      if (humanAliveIdx >= 0) match.humanRank = humanAliveIdx + 1;
       const win = tied ? false : (cfg.teamMode ? !!(human && best.team === human.team) : !!best.isHuman);
-      endMatch(win, !!cfg.teamMode, { draw: tied });
+      endMatch(win, !!cfg.teamMode, { draw: tied, timeUp: true, humanAlive: humanAliveIdx >= 0 });
       return;
     }
   }
@@ -6216,6 +6222,11 @@ function endMatch(win, isTeamMode = false, opts = {}) {
     else subtitle = dict.deathByBomb.replace('{name}', ld.killer);
   }
   
+  if (opts && opts.timeUp && opts.humanAlive && !win && !isOnlineMode(match.mode)) {
+    UI.endTrophy.textContent = '⏱️';
+    UI.endTitle.textContent = dict.timeUpTitle || 'TEMPO ESGOTADO!';
+    subtitle = dict.timeUpSub || 'A arena chegou ao limite de tempo. Veja sua colocação!';
+  }
   UI.endSub.textContent = subtitle;
   if (match.mode === 'DUEL') {
     UI.endTitle.textContent = win ? (dict.duelSeriesWon || 'SÉRIE VENCIDA!') : (dict.duelSeriesLost || 'SÉRIE PERDIDA');
