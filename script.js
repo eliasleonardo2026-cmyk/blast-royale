@@ -717,6 +717,15 @@ class SoundFX {
     if (this.master) this.master.gain.value = this.volume;
   }
   _out() { return this.master || this.ctx.destination; }
+  // Durante o lobby/menu o jogo roda uma partida-demo escondida de fundo.
+  // Ela não pode disparar sons de bombas/explosões/pickups na tela inicial.
+  _menuDemo() {
+    try {
+      if (typeof match !== 'undefined' && match && match.demoMode) return true;
+      if (typeof UI !== 'undefined' && UI.startScreen && !UI.startScreen.classList.contains('hidden')) return true;
+    } catch (e) {}
+    return false;
+  }
   _sample(name, vol, rate = 1) {
     if (this.muted || !this.ctx) return false;
     const buf = this.samples[name];
@@ -745,11 +754,13 @@ class SoundFX {
     o.start(t); o.stop(t + dur + 0.02);
   }
   playPlaceBomb() {
+    if (this._menuDemo()) return;
     if (AUDIO_POOL.play('bomb_place', 0.55)) return;
     if (this._sample('wooden_01', 0.6, 0.95 + Math.random() * 0.12)) return;
     this._tone('sine', 220, 0.1, 0.16, 90);
   }
   playExplosion(df = 1.0) {
+    if (this._menuDemo()) return;
     if (this.muted || !this.ctx || df <= 0.05) return;
     if (df > 0.35) MUSIC.duck();
     const vol = Math.min(0.95, 0.9 * df);
@@ -776,33 +787,40 @@ class SoundFX {
     this._tone('triangle', 110, 0.35, vol * 0.4, 32);
   }
   playShockwave() {
+    if (this._menuDemo()) return;
     MUSIC.duck(420, 0.45);
     if (this._sample('slam_05', 0.78, 0.85 + Math.random() * 0.12)) return;
     this._tone('sawtooth', 320, 0.34, 0.18, 55);
   }
   playCryo() {
+    if (this._menuDemo()) return;
     if (this._sample(this._pick(['glass_02', 'glass_03']), 0.55, 0.95 + Math.random() * 0.12)) return;
     [1200, 1650, 2100].forEach((fr) => this._tone('sine', fr, 0.26, 0.07, fr * 0.65));
   }
   playDash() {
+    if (this._menuDemo()) return;
     if (AUDIO_POOL.play('dash', 0.3)) return;
     if (this._sample('spring_03', 0.3, 1.3 + Math.random() * 0.15)) return;
     this._tone('sine', 280, 0.16, 0.1, 640);
   }
   playPortal() {
+    if (this._menuDemo()) return;
     if (this._sample('noise_02', 0.45, 1.15 + Math.random() * 0.1)) return;
     this._tone('triangle', 380, 0.24, 0.12, 920);
   }
   playPickup() {
+    if (this._menuDemo()) return;
     if (AUDIO_POOL.play('powerup', 0.5)) return;
     if (this._sample('bell_02', 0.5, 0.98 + Math.random() * 0.06)) return;
     [587.33, 880].forEach((f) => this._tone('sine', f, 0.17, 0.1));
   }
   playHit() {
+    if (this._menuDemo()) return;
     if (this._sample(this._pick(['hit_01', 'hit_02', 'hit_03']), 0.65, 0.92 + Math.random() * 0.18)) return;
     this._tone('sawtooth', 160, 0.24, 0.18, 55);
   }
   playWarning() {
+    if (this._menuDemo()) return;
     if (this._sample('bell_01', 0.5, 0.92)) return;
     this.playBeep();
   }
