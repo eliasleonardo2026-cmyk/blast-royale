@@ -332,19 +332,38 @@ const ROLE_ORDER = ['host', 'guest', 'M3', 'M4', 'M5', 'M6'];
    ========================================================================= */
 const FIREBASE_API_KEY = 'AIzaSyCH9HIOfvcsL5eoCBt0BmscW-cBQwF_Q9Q';
 const RANKED_FILE = path.join(__dirname, 'data', 'ranked-points.json');
-let rankedStore = {};
-try { rankedStore = JSON.parse(fs.readFileSync(RANKED_FILE, 'utf8')) || {}; } catch (e) { rankedStore = {}; }
+const RANKED_BAK = RANKED_FILE + '.bak';
+function readRankedFile(file) {
+  try {
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return data && typeof data === 'object' && !Array.isArray(data) ? data : null;
+  } catch (e) { return null; }
+}
+// Se o arquivo principal sumir, o backup evita perder todo o ranking.
+let rankedStore = readRankedFile(RANKED_FILE) || readRankedFile(RANKED_BAK) || {};
+let rankedDirty = false;
 let rankedSaveTimer = null;
+function persistRankedStore() {
+  try {
+    fs.mkdirSync(path.dirname(RANKED_FILE), { recursive: true });
+    const json = JSON.stringify(rankedStore);
+    fs.writeFileSync(RANKED_FILE + '.tmp', json);
+    fs.renameSync(RANKED_FILE + '.tmp', RANKED_FILE);
+    fs.writeFileSync(RANKED_BAK, json);
+    rankedDirty = false;
+  } catch (e) { /* disco indisponível: mantém em memória */ }
+}
 function saveRankedStore() {
+  rankedDirty = true;
   clearTimeout(rankedSaveTimer);
-  rankedSaveTimer = setTimeout(() => {
-    try {
-      fs.mkdirSync(path.dirname(RANKED_FILE), { recursive: true });
-      fs.writeFileSync(RANKED_FILE, JSON.stringify(rankedStore));
-    } catch (e) { /* disco indisponível: mantém em memória */ }
-  }, 800);
+  rankedSaveTimer = setTimeout(persistRankedStore, 800);
   if (rankedSaveTimer.unref) rankedSaveTimer.unref();
 }
+// Se o arquivo for apagado com o servidor rodando, recria a partir da memória.
+const rankedPersistTimer = setInterval(() => {
+  if (rankedDirty || !fs.existsSync(RANKED_FILE)) persistRankedStore();
+}, 60000);
+if (rankedPersistTimer.unref) rankedPersistTimer.unref();
 function rankedRowOf(uid) {
   const row = rankedStore[uid] || { points: 0, wins: 0, matches: 0, name: '', updated: 0 };
   return {
@@ -418,9 +437,10 @@ function registerRankedPlayers(room) {
 
 function rankedPointsForPlacement(placement, humanCount) {
   if (placement === 1) return humanCount > 1 ? 4 : 3;
-  if (placement <= 3) return 0;
-  if (placement <= 8) return -1;
-  return -2;
+  // Toda derrota tira ponto: 2º-3º -1, 4º-8º -2, 9º-16º -3.
+  if (placement <= 3) return -1;
+  if (placement <= 8) return -2;
+  return -3;
 }
 function sendRankedSync(room, role) {
   const peer = room && room.peers ? room.peers[role] : null;
@@ -2060,12 +2080,14 @@ server.listen(PORT, HOST, () => {
 });
 
 process.on('SIGINT', () => {
+  persistRankedStore();
   rooms.forEach(room => closeRoom(room, 'shutdown'));
   bracketDiskFlush();
   server.close(() => process.exit(0));
 });
 
 process.on('SIGTERM', () => {
+  persistRankedStore();
   bracketDiskFlush();
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 1500).unref();
