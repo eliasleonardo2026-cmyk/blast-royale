@@ -746,11 +746,14 @@
       return withTimeout(db.collection('users').doc(uid).set(data, { merge: true }), 10000);
     };
     let writtenComp = comp;
+    let usersOk = false;
     // Sync repetido (entrar/sair de sala com os mesmos pontos): a nuvem já
     // está igual, então não gasta outra escrita em users/{uid}.
     const cloudAlreadyCurrent = !!(payload.sync && state.hasCloudDoc && state.lastComp
       && JSON.stringify(state.lastComp) === JSON.stringify(comp));
-    if (!cloudAlreadyCurrent) {
+    if (cloudAlreadyCurrent) {
+      usersOk = true;
+    } else {
       try {
         try {
           await write(comp, true);
@@ -759,9 +762,11 @@
           if ((e && e.code) !== 'permission-denied') throw e;
           await write(comp, false);
         }
+        usersOk = true;
       } catch (e) {
-        // Regra antiga (+3/gravação) pode rejeitar +4/-2: grava o passo aceito e
-        // o restante segue no próximo save. O servidor continua sendo a verdade.
+        // Regra antiga (+3/gravação) pode rejeitar +4/-2 ou o cooldown de 60s
+        // pode bloquear: grava o passo aceito e o restante segue no próximo
+        // save. O servidor continua sendo a verdade.
         try {
           const base = compOfRaw(state.lastComp || {});
           const stepped = clampToStep(comp, base);
@@ -775,20 +780,26 @@
           state.hasCloudDoc = true;
           state.compLocked = false;
           writtenComp = stepped;
+          usersOk = true;
         } catch (e2) {
-          state.lastError = 'ranked:' + (e2 && e2.code || 'error');
-          return false;
+          // Não retorna: o documento do painel ranking é independente e ainda
+          // pode ser gravado com o estado autoritativo do servidor.
+          state.lastError = 'users-rank:' + (e2 && e2.code || 'error');
         }
       }
-      state.lastComp = writtenComp;
-      state.hasCloudDoc = true;
-      state.compLocked = false;
+      if (usersOk) {
+        state.lastComp = writtenComp;
+        state.hasCloudDoc = true;
+        state.compLocked = false;
+      }
     }
     // Espelho para o painel: melhor esforço. Se a regra da coleção ranking
     // ainda não existir, o ranking oficial em users/{uid} já está salvo.
+    let rankingOk = false;
     if (nome && Date.now() >= state.rankingDisabledUntil) {
       try {
         await writeRankingDoc(nome, email, comp);
+        rankingOk = true;
         try { localStorage.setItem(sigKey, rankSig); } catch (e) {}
       } catch (e) {
         const code = (e && e.code) || 'error';
@@ -802,7 +813,7 @@
         }
       }
     }
-    return true;
+    return usersOk || rankingOk;
   }
 
   // Documento legível no painel: ranking/Silva_3Ztrvb.
