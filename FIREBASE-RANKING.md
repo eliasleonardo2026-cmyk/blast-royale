@@ -32,11 +32,36 @@ Regra sugerida (adicione ao ruleset existente, sem substituir as regras de
 match /ranking/{docId} {
   // O painel do Firebase (admin) lê mesmo com read:false.
   allow read: if false;
+
   allow create: if request.auth != null
-    && request.resource.data.uid == request.auth.uid;
+    && request.resource.data.uid == request.auth.uid
+    && request.resource.data.keys().hasOnly(
+         ['nome', 'email', 'uid', 'pontos', 'vitorias', 'derrotas', 'atualizadoEm'])
+    && request.resource.data.nome is string
+    && request.resource.data.nome.size() <= 40
+    && request.resource.data.email is string
+    && request.resource.data.email.size() <= 160
+    && request.resource.data.pontos is int
+    && request.resource.data.pontos >= 0
+    && request.resource.data.vitorias is int
+    && request.resource.data.vitorias >= 0
+    && request.resource.data.derrotas is int
+    && request.resource.data.derrotas >= 0
+    && request.resource.data.atualizadoEm is timestamp;
+
   allow update: if request.auth != null
     && resource.data.uid == request.auth.uid
-    && request.resource.data.uid == request.auth.uid;
+    && request.resource.data.uid == request.auth.uid
+    && request.resource.data.keys().hasOnly(
+         ['nome', 'email', 'uid', 'pontos', 'vitorias', 'derrotas', 'atualizadoEm'])
+    && request.resource.data.pontos is int
+    && request.resource.data.pontos >= 0
+    && request.resource.data.vitorias is int
+    && request.resource.data.vitorias >= 0
+    && request.resource.data.derrotas is int
+    && request.resource.data.derrotas >= 0
+    && request.resource.data.atualizadoEm is timestamp;
+
   allow delete: if request.auth != null
     && resource.data.uid == request.auth.uid;
 }
