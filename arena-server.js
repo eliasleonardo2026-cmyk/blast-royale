@@ -838,8 +838,8 @@ function createArena(init) {
     f.botLastBombAt = st.elapsed;
     f.botNearTime = 0;
     // "80% humano": a vítima às vezes demora a reagir e é pega na explosão.
-    if (target && target.isBot && target.alive && Math.random() < 0.2) {
-      target.botPanicUntil = st.elapsed + 1.4 + Math.random() * 0.6;
+    if (target && target.isBot && target.alive && Math.random() < 0.22) {
+      target.botPanicUntil = st.elapsed + 1.9 + Math.random() * 0.5;
     }
     return true;
   }
@@ -1408,32 +1408,36 @@ function createArena(init) {
     }
 
     // Airdrop: beacon cai dentro do anel, vira caixa especial e solta loot.
-    if (!st.activeAirdrop) {
-      st.airdropTimer -= dt;
-      if (st.airdropTimer <= 0) { spawnAirdropBeacon(); st.airdropTimer = 28; }
-    } else if (!st.activeAirdrop.landed) {
-      st.activeAirdrop.timer -= dt;
-      if (st.activeAirdrop.timer <= 0) {
-        const ad = st.activeAirdrop;
-        ad.landed = true;
-        ad.landedTimer = 1.5;  // o cliente vê "pousou" por 1,5 s
-        // Airdrop esmagador: quem estiver embaixo no instante do pouso morre.
-        const cx = (ad.c + 0.5) * TILE, cy = (ad.r + 0.5) * TILE;
-        for (const f of st.fighters) {
-          if (!f.alive) continue;
-          if (Math.hypot(f.x - cx, f.y - cy) > 0.85 * TILE) continue;
-          eliminate(f, null, 'airdrop');
+    // Na zona final minúscula não cai: o esmagamento instantâneo varria a
+    // área segura inteira e decidia a partida no sorteio.
+    if (st.size - 2 * st.safeRing > 7) {
+      if (!st.activeAirdrop) {
+        st.airdropTimer -= dt;
+        if (st.airdropTimer <= 0) { spawnAirdropBeacon(); st.airdropTimer = 28; }
+      } else if (!st.activeAirdrop.landed) {
+        st.activeAirdrop.timer -= dt;
+        if (st.activeAirdrop.timer <= 0) {
+          const ad = st.activeAirdrop;
+          ad.landed = true;
+          ad.landedTimer = 1.5;  // o cliente vê "pousou" por 1,5 s
+          // Airdrop esmagador: quem estiver embaixo no instante do pouso morre.
+          const cx = (ad.c + 0.5) * TILE, cy = (ad.r + 0.5) * TILE;
+          for (const f of st.fighters) {
+            if (!f.alive) continue;
+            if (Math.hypot(f.x - cx, f.y - cy) > 0.85 * TILE) continue;
+            eliminate(f, null, 'airdrop');
+          }
+          if (inBounds(ad.c, ad.r) && (st.grid[ad.r][ad.c] === CELL.FLOOR || st.grid[ad.r][ad.c] === CELL.BUSH)) {
+            st.grid[ad.r][ad.c] = CELL.AIRDROP_CRATE;
+            st.gridRev++;
+          }
         }
-        if (inBounds(ad.c, ad.r) && (st.grid[ad.r][ad.c] === CELL.FLOOR || st.grid[ad.r][ad.c] === CELL.BUSH)) {
-          st.grid[ad.r][ad.c] = CELL.AIRDROP_CRATE;
-          st.gridRev++;
-        }
+      } else {
+        // Mantém o estado "landed" no ar por um instante antes de sumir — antes
+        // setava activeAirdrop=null na mesma hora e o cliente nunca via o pouso.
+        st.activeAirdrop.landedTimer = (st.activeAirdrop.landedTimer || 0) - dt;
+        if (st.activeAirdrop.landedTimer <= 0) st.activeAirdrop = null;
       }
-    } else {
-      // Mantém o estado "landed" no ar por um instante antes de sumir — antes
-      // setava activeAirdrop=null na mesma hora e o cliente nunca via o pouso.
-      st.activeAirdrop.landedTimer = (st.activeAirdrop.landedTimer || 0) - dt;
-      if (st.activeAirdrop.landedTimer <= 0) st.activeAirdrop = null;
     }
   }
 
@@ -1503,6 +1507,12 @@ function createArena(init) {
       st.ended = true;
       st.winner = alive.length === 1 ? (alive[0].team || 1) : 0;
       computePlacements();
+      // Sem sobreviventes (wipeout simultâneo): quem ficou em 1º nas
+      // colocações vence, para não terminar em empate/winner 0.
+      if (!st.winner && st.placements) {
+        const w = st.fighters.find(f => st.placements[f.id] === 1);
+        if (w) { st.winner = w.team || 1; st.winnerId = w.id; st.timeWinnerId = w.id; }
+      }
     }
   }
 
