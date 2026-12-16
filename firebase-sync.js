@@ -377,6 +377,14 @@
       auth = firebase.auth();
       db = firebase.firestore();
       rtdb = firebase.database();
+      // Login/logout em outra aba (ou redirect) precisa refletir no painel
+      // imediatamente, sem depender de recarregar a página.
+      auth.onAuthStateChanged(u => {
+        if (!state.ready) return;
+        state.uid = u && u.uid ? u.uid : null;
+        state.status = u ? 'online' : 'local';
+        refreshText();
+      });
       let user = null;
       try {
         // Conclui um login por redirecionamento (fallback do popup em celular)
@@ -484,6 +492,7 @@
       } catch (e) {}
       // Grava nome/email/uid na raiz de users/{uid} já no login.
       saveProfileNow(true);
+      refreshText();
       return { ok: true, isGoogle: !auth.currentUser.isAnonymous, switched };
     } catch (e) {
       const code = (e && e.code) || 'auth';

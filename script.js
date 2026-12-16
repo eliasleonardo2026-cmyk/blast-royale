@@ -9379,26 +9379,8 @@ function bindUI() {
   });
 
   // 👤 CONTA (dentro das Configurações)
-  const btnAccountGoogle = document.getElementById('btnAccountGoogle');
-  const btnAccountSignOut = document.getElementById('btnAccountSignOut');
-  if (btnAccountGoogle) btnAccountGoogle.addEventListener('click', async () => {
-    SFX.init();
-    if (window.FirebaseSync && window.FirebaseSync.loginWithGoogle) {
-      btnAccountGoogle.disabled = true;
-      const res = await window.FirebaseSync.loginWithGoogle();
-      btnAccountGoogle.disabled = false;
-      if (res?.ok) syncAccountPanel();
-    }
-  });
-  if (btnAccountSignOut) btnAccountSignOut.addEventListener('click', async () => {
-    SFX.init();
-    if (window.FirebaseSync && window.FirebaseSync.signOutAccount) {
-      btnAccountSignOut.disabled = true;
-      await window.FirebaseSync.signOutAccount();
-      btnAccountSignOut.disabled = false;
-      syncAccountPanel();
-    }
-  });
+  // Os cliques de entrar/sair ficam no SocialUI (social.js), que também mostra
+  // erros de popup/login. Aqui só sincronizamos o texto do painel.
   function syncAccountPanel() {
     const statusEl = document.getElementById('accountStatus');
     const googleBtn = document.getElementById('btnAccountGoogle');
