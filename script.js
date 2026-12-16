@@ -5683,32 +5683,35 @@ function updateAI(f, dt) {
    12. STORM, AIRDROPS & MATCH FLOW (COM VITÓRIA POR TIME)
    ======================================================================== */
 function updateStormAndAirdrops(dt) {
-  // Colapso Total: ~02:30 em diante a zona fecha 2 anéis por vez até 0.
+  // Colapso Total: ~02:30 em diante a zona acelera para 1 anel a cada ~6 s,
+  // com aviso de 2,5 s, até o 3x3 central. Antes fechava 2 anéis por ciclo,
+  // com aviso de 1,2 s e cortando o ciclo em andamento para 2,5 s — o jogador
+  // via a zona "fechar do nada".
+  const finalRing = MAX_RING - 2;
   const safeWidth = GRID_SIZE - 2 * match.safeRing;
-  if (!match.totalCollapse && (match.elapsedTime >= 150 || safeWidth <= 7 || match.safeRing >= MAX_RING - 3)) {
+  if (!match.totalCollapse && (match.elapsedTime >= 150 || safeWidth <= 7 || match.safeRing >= finalRing - 1)) {
     match.totalCollapse = true;
-    match.stormInterval = Math.min(match.stormInterval, 4.5);
-    match.warningDuration = Math.min(match.warningDuration, 1.2);
-    match.stormTimer = Math.min(match.stormTimer, 2.5);
+    match.stormInterval = Math.min(match.stormInterval, 6);
+    match.warningDuration = Math.min(match.warningDuration, 2.5);
+    // O ciclo em andamento continua com o aviso já dado (sem corte seco).
     if (UI.stormBanner) UI.stormBanner.classList.remove('hidden');
     if (typeof SFX.playWarning === 'function') SFX.playWarning();
   }
   match.stormTimer -= dt;
 
   // 💀 Morte súbita: quando sobram poucos vivos e a partida já demora,
-  // acelera o fechamento do anel para forçar o fim e evitar partidas arrastadas.
+  // acelera o ritmo do anel — mas sem cortar o ciclo em andamento, para a
+  // zona não fechar em cima do jogador sem aviso.
   const aliveCount = fighters.filter(f => f.alive).length;
   if (!match.suddenDeath && aliveCount <= 4 && match.elapsedTime > 90) {
     match.suddenDeath = true;
-    match.stormInterval = Math.min(match.stormInterval, 4);
-    match.stormTimer = Math.min(match.stormTimer, 4);
-    match.warningDuration = Math.min(match.warningDuration, 1.5);
-    match.stormTick = 0; // dano contínuo começa imediatamente
+    match.stormInterval = Math.min(match.stormInterval, 6);
+    match.warningDuration = Math.min(match.warningDuration, 2.5);
     if (UI.stormBanner) UI.stormBanner.classList.remove('hidden');
     if (typeof SFX.playWarning === 'function') SFX.playWarning();
   }
 
-  if (!match.stormWarning && match.stormTimer <= match.warningDuration && match.safeRing < MAX_RING) {
+  if (!match.stormWarning && match.stormTimer <= match.warningDuration && match.safeRing < finalRing) {
     match.stormWarning = true;
     UI.stormBanner.classList.remove('hidden');
     SFX.playWarning();
@@ -5716,8 +5719,7 @@ function updateStormAndAirdrops(dt) {
   if (match.stormTimer <= 0) {
     match.stormWarning = false;
     UI.stormBanner.classList.add('hidden');
-    const steps = match.totalCollapse ? 2 : 1;
-    for (let i = 0; i < steps && match.safeRing < MAX_RING; i++) {
+    if (match.safeRing < finalRing) {
       crushRing(match.safeRing);
       match.safeRing++;
     }
@@ -5745,7 +5747,12 @@ function updateStormAndAirdrops(dt) {
 
   if (!activeAirdrop) {
     match.airdropTimer -= dt;
-    if (match.airdropTimer <= 0) { spawnAirdropBeacon(); match.airdropTimer = 28; }
+    if (match.airdropTimer <= 0) {
+      // Na zona final (3x3) não cai airdrop: não há para onde desviar e o
+      // baú virava morte inevitável.
+      if (GRID_SIZE - 2 * match.safeRing > 7) spawnAirdropBeacon();
+      match.airdropTimer = 28;
+    }
   } else if (!activeAirdrop.landed) {
     activeAirdrop.timer -= dt;
     if (activeAirdrop.timer <= 0) {
@@ -5753,9 +5760,11 @@ function updateStormAndAirdrops(dt) {
       UI.airdropBanner.classList.add('hidden');
       const { c, r } = activeAirdrop;
       // Airdrop esmagador: elimina quem estiver embaixo no instante do pouso.
+      // Na zona final isso é desativado (não existe esquiva possível).
+      const canCrush = GRID_SIZE - 2 * match.safeRing > 7;
       const cx = (c + 0.5) * TILE_SIZE, cy = (r + 0.5) * TILE_SIZE;
       for (const f of fighters) {
-        if (!f.alive) continue;
+        if (!canCrush || !f.alive) continue;
         if (Math.hypot(f.x - cx, f.y - cy) > 0.85 * TILE_SIZE) continue;
         eliminateFighter(f, null, true, 'airdrop');
         spawnParticles(f.x, f.y, '#fbbf24', 18, 170, 0.6);

@@ -1368,13 +1368,16 @@ function createArena(init) {
 
   function updateStorm(dt) {
     // Colapso Total: a partir de ~02:30 (ou quando a área já está minúscula)
-    // a zona passa a fechar 2 anéis a cada ~4,5 s até 0x0.
+    // a zona acelera o ritmo para 1 anel a cada ~6 s, com aviso de 2,5 s,
+    // até o 3x3 central. Antes fechava 2 anéis por ciclo, com aviso de 1,2 s
+    // e cortando o ciclo em andamento para 2,5 s: dava a sensação de a zona
+    // fechar "do nada" em cima do jogador.
     const safeWidth = st.size - 2 * st.safeRing;
     if (!st.totalCollapse && (st.elapsed >= st.collapseAt || safeWidth <= 7 || st.safeRing >= st.maxRing - 3)) {
       st.totalCollapse = true;
-      st.stormInterval = Math.min(st.stormInterval, 4.5);
-      st.warningDuration = Math.min(st.warningDuration, 1.2);
-      st.stormTimer = Math.min(st.stormTimer, 2.5);
+      st.stormInterval = Math.min(st.stormInterval, 6);
+      st.warningDuration = Math.min(st.warningDuration, 2.5);
+      // O ciclo em andamento continua com o aviso já dado (sem corte seco).
     }
     st.stormTimer -= dt;
     if (!st.stormWarning && st.stormTimer <= st.warningDuration && st.safeRing < st.maxRing - 2) {
@@ -1382,10 +1385,9 @@ function createArena(init) {
     }
     if (st.stormTimer <= 0) {
       st.stormWarning = false;
-      const steps = st.totalCollapse ? 2 : 1;
       // Nunca esmaga a última área segura: fecha até um 3x3 central e para.
       // Sem isso a zona virava 0x0 e todos morriam de uma vez (empate).
-      for (let i = 0; i < steps && st.safeRing < st.maxRing - 2; i++) {
+      if (st.safeRing < st.maxRing - 2) {
         crushRing(st.safeRing);
         st.safeRing++;
       }
