@@ -1759,10 +1759,26 @@ const GameState = (() => {
     // Tutorial: se a nuvem diz que já fez, marca localmente
     if (remote.tutorialDone) prefs.tutorialDone = true;
     if (remote.competitive && typeof remote.competitive === 'object') {
-      ['leaguePoints', 'rankedWins', 'rankedLosses', 'trophies', 'rankedMatches'].forEach(k => {
-        const v = Math.max(0, Math.floor(Number(remote.competitive[k]) || 0));
-        p.competitive[k] = Math.max(Number(p.competitive[k]) || 0, v);
-      });
+      const num = v => Math.max(0, Math.floor(Number(v) || 0));
+      const rc = remote.competitive;
+      const rcVals = {
+        leaguePoints: num(rc.leaguePoints),
+        rankedWins: num(rc.rankedWins),
+        rankedLosses: num(rc.rankedLosses),
+        rankedMatches: num(rc.rankedMatches),
+        trophies: num(rc.trophies)
+      };
+      const lc = p.competitive;
+      const localMatches = Math.max(num(lc.rankedMatches), num(lc.rankedWins) + num(lc.rankedLosses));
+      const remoteMatches = Math.max(rcVals.rankedMatches, rcVals.rankedWins + rcVals.rankedLosses);
+      // Partidas contam sempre para cima: se o aparelho tem MAIS partidas que
+      // a nuvem, é porque resultados recentes (ex.: derrota contra bots que
+      // tira ponto) ainda não foram espelhados — mantém o local e o próximo
+      // save sincroniza. Caso contrário, a nuvem é a verdade (inclusive para
+      // pontos MENORES: antes o Math.max ressuscitava pontos perdidos).
+      if (localMatches <= remoteMatches) {
+        Object.assign(lc, rcVals);
+      }
     }
     // Economia: moedas/XP nunca diminuem ao adotar a nuvem, e cosméticos
     // comprados em outro aparelho são incorporados sem perder os locais.
