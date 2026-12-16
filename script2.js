@@ -1567,13 +1567,27 @@ async function netServerLeave(silent = false) {
   quickMatchStatus('');
   if (code && token) {
     try {
-      await fetch(netApiUrl(`/api/rooms/${code}/leave`), {
+      const res = await fetch(netApiUrl(`/api/rooms/${code}/leave`), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ token }),
         cache: 'no-store',
         keepalive: true
       });
+      // Anti-quit (-2) vem na resposta HTTP; antes era ignorado e o Firestore
+      // ficava com o valor antigo. Aplica e espelha o valor do servidor.
+      let data = null;
+      try { data = await res.json(); } catch (e) {}
+      const ranked = data && data.ranked;
+      if (ranked && ranked.eligible !== false) {
+        try {
+          if (window.GameState && GameState.applyRanked) GameState.applyRanked(ranked);
+          if (window.FirebaseSync && FirebaseSync.saveRankedNow) await FirebaseSync.saveRankedNow(ranked);
+          if (typeof renderLeague === 'function') renderLeague();
+        } catch (e) {
+          console.error('[Ranking] Falha ao aplicar resultado de saída da sala', { ranked, erro: e && e.message });
+        }
+      }
     } catch (e) { /* sala expira sozinha */ }
   }
   if (!net.started) {

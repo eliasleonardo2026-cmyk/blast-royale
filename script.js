@@ -1768,17 +1768,10 @@ const GameState = (() => {
         rankedMatches: num(rc.rankedMatches),
         trophies: num(rc.trophies)
       };
-      const lc = p.competitive;
-      const localMatches = Math.max(num(lc.rankedMatches), num(lc.rankedWins) + num(lc.rankedLosses));
-      const remoteMatches = Math.max(rcVals.rankedMatches, rcVals.rankedWins + rcVals.rankedLosses);
-      // Partidas contam sempre para cima: se o aparelho tem MAIS partidas que
-      // a nuvem, é porque resultados recentes (ex.: derrota contra bots que
-      // tira ponto) ainda não foram espelhados — mantém o local e o próximo
-      // save sincroniza. Caso contrário, a nuvem é a verdade (inclusive para
-      // pontos MENORES: antes o Math.max ressuscitava pontos perdidos).
-      if (localMatches <= remoteMatches) {
-        Object.assign(lc, rcVals);
-      }
+      // Fonte única é o servidor/Firestore: ao carregar, adota SEMPRE o valor
+      // competitivo da nuvem. O localStorage nunca pode sobrescrever o
+      // Firestore com pontos antigos (ex.: 4 preso sobre o 2 do servidor).
+      Object.assign(p.competitive, rcVals);
     }
     // Economia: moedas/XP nunca diminuem ao adotar a nuvem, e cosméticos
     // comprados em outro aparelho são incorporados sem perder os locais.

@@ -354,7 +354,9 @@ function persistRankedStore() {
     fs.renameSync(RANKED_FILE + '.tmp', RANKED_FILE);
     fs.writeFileSync(RANKED_BAK, json);
     rankedDirty = false;
-  } catch (e) { /* disco indisponível: mantém em memória */ }
+  } catch (e) {
+    console.error('[RANKING_STORE] falha ao persistir data/ranked-points.json:', e && e.message);
+  }
 }
 function saveRankedStore() {
   rankedDirty = true;
@@ -1485,6 +1487,26 @@ async function handleApi(req, res, url) {
       antes, delta, depois: row.points
     });
     return sendJson(res, 200, { ok: true, ranked });
+  }
+
+  // Reconciliação: devolve o placar autoritativo do servidor para o cliente
+  // espelhar no Firestore ao logar/abrir o jogo (cobre anti-quit por
+  // disconnect/beacon e qualquer write anterior que tenha falhado).
+  if (parts[1] === 'ranked' && parts[2] === 'sync' && req.method === 'POST') {
+    if (!rateLimit('ranked-sync:' + ip, 60, 60000)) return sendJson(res, 429, { ok: false, error: 'rate-limited' });
+    const body = await readBody(req);
+    const ident = await verifyIdentity(body);
+    if (!ident.uid || !ident.google) {
+      return sendJson(res, 200, { ok: true, ranked: { t: 'ranked', sync: true, eligible: false, reason: 'anonymous' } });
+    }
+    const row = rankedRowOf(ident.uid);
+    const name = sanitizeName(body.name, ident.uid.slice(0, 6));
+    return sendJson(res, 200, { ok: true, ranked: {
+      t: 'ranked', sync: true, eligible: true,
+      points: row.points, wins: row.wins, matches: row.matches,
+      uid: ident.uid, nome: row.name || name,
+      email: String(ident.email || body.email || '').slice(0, 160)
+    } });
   }
 
   if (parts[1] === 'bracket' && parts[2] === 'state' && req.method === 'POST') {

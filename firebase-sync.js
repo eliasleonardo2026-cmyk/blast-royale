@@ -120,7 +120,10 @@
     const targetMatches = Math.max(target.rankedMatches || 0, target.rankedWins + target.rankedLosses);
     const baseMatches = Math.max(base.rankedMatches || 0, base.rankedWins + base.rankedLosses);
     return {
-      leaguePoints: Math.max(0, Math.max(base.leaguePoints - 2, Math.min(target.leaguePoints, base.leaguePoints + 4))),
+      // A queda NUNCA é limitada aqui para cima: o valor autoritativo do
+      // servidor (ex.: 4 -> 2) precisa ser gravado exatamente. Só o ganho é
+      // limitado por gravação (anti-cheat); a regra do Firestore valida quedas.
+      leaguePoints: Math.max(0, Math.min(target.leaguePoints, base.leaguePoints + 4)),
       rankedWins: Math.min(wins, base.rankedWins + 1),
       rankedLosses: Math.min(losses, base.rankedLosses + 1),
       rankedMatches: Math.min(targetMatches, baseMatches + 1),
@@ -260,6 +263,7 @@
       }).catch(err => {
         const code = (err && err.code) || '';
         state.lastError = 'firestore:' + code;
+        console.error('[Firestore] Falha ao salvar perfil users/' + uid, { uid, code, message: err && err.message });
         if (isQuotaErr(code)) {
           // Sem cota: recua 60 s para não martelar o servidor com retries.
           state.lastSavedSig = prevSig;
@@ -318,7 +322,10 @@
         snap => {
           try { window.GameState.setLeague(leagueRowsFromSnapshot(snap)); } catch (e) {}
         },
-        err => { state.lastError = 'firestore-league:' + (err && err.code || ''); }
+        err => {
+          state.lastError = 'firestore-league:' + (err && err.code || '');
+          console.error('[League] Erro no listener da Tabela', { code: err && err.code, message: err && err.message });
+        }
       );
     } catch (e) { state.lastError = 'firestore-league'; }
   }
@@ -389,10 +396,15 @@
           state.lastComp = compOfRaw((doc.data() || {}).competitive);
           window.GameState.mergeRemoteProfile(doc.data());
         }
-      } catch (err) { state.lastError = 'firestore-profile:' + (err && err.code || ''); }
+      } catch (err) {
+        state.lastError = 'firestore-profile:' + (err && err.code || '');
+        console.error('[Firestore] Falha ao ler perfil users/' + state.uid, { code: err && err.code, message: err && err.message });
+      }
       saveProfileNow();
       watchLeague();
       publishPresence();
+      // Reconcilia a pontuação autoritativa do servidor com o Firestore.
+      syncRankedFromServer();
       // Batida de presença independente do Firestore (RTDB não tem essa cota).
       setInterval(() => { if (state.ready) publishPresence(); }, 90000);
       state.unsubscribe = window.GameState.subscribe(queueSave);
@@ -468,6 +480,7 @@
       // Grava nome/email/uid na raiz de users/{uid} já no login.
       saveProfileNow(true);
       refreshText();
+      syncRankedFromServer();
       return { ok: true, isGoogle: !auth.currentUser.isAnonymous, switched };
     } catch (e) {
       const code = (e && e.code) || 'auth';
@@ -716,7 +729,13 @@
       prevRankSig = localStorage.getItem(sigKey);
       prevRankDoc = localStorage.getItem('blast-ranking-doc-' + uid);
     } catch (e) {}
-    if (payload.sync && state.hasCloudDoc
+    const sameCloudComp = !!(state.hasCloudDoc && state.lastComp
+      && JSON.stringify(state.lastComp) === JSON.stringify(comp));
+    // Sync repetido só é ignorado quando a nuvem REALMENTE já tem este
+    // estado (state.lastComp veio do documento lido no init). Antes bastava
+    // a assinatura local, que podia ficar "envenenada" após um write falho de
+    // users (mas com ranking gravado) e travava o valor antigo no Firestore.
+    if (payload.sync && sameCloudComp
       && prevRankDoc === rankingDocId(nome, uid) && prevRankSig === rankSig) return true;
     // Identificação na raiz do users/{uid} também nas atualizações de pontos.
     const identity = { nome, uid };
@@ -748,6 +767,10 @@
         }
         usersOk = true;
       } catch (e) {
+        const eCode = (e && e.code) || 'error';
+        console.warn('[RANKING_FIRESTORE] gravação direta de users falhou; tentando passo seguro', {
+          uid, pontos: comp.leaguePoints, code: eCode, message: e && e.message
+        });
         // Regra antiga (+3/gravação) pode rejeitar +4/-2 ou o cooldown de 60s
         // pode bloquear: grava o passo aceito e o restante segue no próximo
         // save. O servidor continua sendo a verdade.
@@ -769,6 +792,9 @@
           // Não retorna: o documento do painel ranking é independente e ainda
           // pode ser gravado com o estado autoritativo do servidor.
           state.lastError = 'users-rank:' + (e2 && e2.code || 'error');
+          console.error('[RANKING_FIRESTORE] falha definitiva ao gravar pontos em users/' + uid, {
+            uid, pontos: comp.leaguePoints, code: (e2 && e2.code) || 'error', message: e2 && e2.message
+          });
         }
       }
       if (usersOk) {
@@ -788,6 +814,9 @@
       } catch (e) {
         const code = (e && e.code) || 'error';
         state.lastError = 'ranking:' + code;
+        console.error('[RANKING_FIRESTORE] falha ao gravar ranking/' + rankingDocId(nome, uid), {
+          uid, pontos: comp.leaguePoints, code, message: e && e.message
+        });
         if (code === 'permission-denied') state.rankingDisabledUntil = Date.now() + 600000;
         if (!state.rankingRuleWarned) {
           state.rankingRuleWarned = true;
@@ -797,7 +826,52 @@
         }
       }
     }
+    if (usersOk || rankingOk) {
+      // Força releitura do Firestore (sem cache) para a Tabela refletir o
+      // valor recém-gravado imediatamente em qualquer aparelho.
+      refreshLeagueFromServer();
+    }
     return usersOk || rankingOk;
+  }
+
+  // Releitura real da coleção que monta a Tabela (users), direto do servidor.
+  async function refreshLeagueFromServer() {
+    if (!db) return;
+    try {
+      const snap = await withTimeout(
+        db.collection('users').orderBy('email').limit(40).get({ source: 'server' }), 10000
+      );
+      if (window.GameState && GameState.setLeague) GameState.setLeague(leagueRowsFromSnapshot(snap));
+    } catch (e) {
+      state.lastError = 'firestore-league-reload:' + ((e && e.code) || 'error');
+      console.error('[League] Falha ao reler a Tabela do Firestore', { code: e && e.code, message: e && e.message });
+    }
+  }
+
+  // Reconcilia o placar autoritativo do servidor com o Firestore ao logar:
+  // cobre anti-quit por disconnect/beacon e qualquer write que tenha falhado.
+  async function syncRankedFromServer() {
+    if (!state.ready || !state.uid || !db || !auth || !auth.currentUser) return;
+    const user = googleUser();
+    if (!user) return;
+    try {
+      const token = await getIdToken();
+      if (!token) return;
+      const base = String(window.BLAST_SERVER || location.origin || '').replace(/\/+$/, '');
+      const res = await withTimeout(fetch(base + '/api/ranked/sync', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ uid: user.uid, idToken: token, name: profile().nick || '' })
+      }), 10000);
+      const data = await res.json().catch(() => null);
+      const payload = data && data.ranked;
+      if (!payload || payload.eligible === false) return;
+      if (window.GameState && GameState.applyRanked) GameState.applyRanked(payload);
+      const ok = await saveRankedNow(payload);
+      if (ok) await refreshLeagueFromServer();
+    } catch (e) {
+      state.lastError = 'ranked-sync:' + ((e && e.code) || 'error');
+      console.error('[Ranking] Falha ao sincronizar pontuação com o servidor', { code: e && e.code, message: e && e.message });
+    }
   }
 
   // Documento legível no painel: ranking/Silva_3Ztrvb.
