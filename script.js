@@ -3724,6 +3724,9 @@ function initArena(isDemo = false, modeId = null, mapId = null) {
   const stormMod = dailyEvent().mods.storm || 1;
   match.stormInterval = cfg.stormInterval * stormMod;
   match.stormTimer = (cfg.stormDelay || cfg.stormInterval) * stormMod;
+  // Reset por partida: o colapso encolhe o aviso (2,5 s) e, sem reset, a
+  // partida seguinte já começava com o aviso curtinho (antes era 1,2 s).
+  match.warningDuration = 4.5;
   // Arena Relâmpago: queda de blocos começa aos 30s e acelera o fechamento.
   if (match.eventMods && match.eventMods.lightning) {
     match.stormTimer = 30;
