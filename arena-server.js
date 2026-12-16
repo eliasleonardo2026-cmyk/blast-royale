@@ -159,6 +159,8 @@ function createArena(init) {
       isBot: /^bot/.test(String(dev || '')),
       botThink: Math.random() * 0.15, botBombCd: 0.8 + Math.random() * 1.5, botGoal: null, botFleeing: false, botFleeUntil: 0,
       botNearTime: 0, botIdleTime: 0, botLastX: 0, botLastY: 0, botLastBombAt: 0,
+      botEscape: null, botTrap: false, botSmokeCd: 0, botPanicUntil: 0,
+      tieSeed: Math.random(),
       reviveFrom: null          // Clara — revive de quem
     };
     if (f.characterId === 'brutus') f.canKick = true;
@@ -630,11 +632,79 @@ function createArena(init) {
 
   function botThreatCells() {
     const set = new Set();
-    for (const b of st.bombs) {
-      if (b.exploded) continue;
-      for (const cell of botBlastCells(b.c, b.r, b.range, b.isHeavy)) set.add(cell.c + ',' + cell.r);
+    // Bombas + reações em cadeia (até 3 elos).
+    let frontier = st.bombs.filter(b => !b.exploded);
+    const processed = new Set();
+    for (let pass = 0; pass < 3 && frontier.length; pass++) {
+      const next = [];
+      for (const b of frontier) {
+        if (processed.has(b)) continue;
+        processed.add(b);
+        for (const cell of botBlastCells(b.c, b.r, b.range, b.isHeavy)) {
+          set.add(cell.c + ',' + cell.r);
+          const chained = st.bombs.find(o => !o.exploded && o !== b && o.c === cell.c && o.r === cell.r);
+          if (chained && !processed.has(chained)) next.push(chained);
+        }
+      }
+      frontier = next;
+    }
+    // Airdrop a caminho: área de esmagamento 0,85 tile.
+    if (st.activeAirdrop && !st.activeAirdrop.landed) {
+      const ad = st.activeAirdrop;
+      for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+          if (inBounds(ad.c + dc, ad.r + dr)) set.add((ad.c + dc) + ',' + (ad.r + dr));
+        }
+      }
+    }
+    // Zona vermelha: tudo fora do anel é letal.
+    if (st.safeRing > 0) {
+      const lo = st.safeRing, hi = st.size - 1 - st.safeRing;
+      for (let r = 0; r < st.size; r++) {
+        for (let c = 0; c < st.size; c++) {
+          if (c < lo || c > hi || r < lo || r > hi) set.add(c + ',' + r);
+        }
+      }
     }
     return set;
+  }
+
+  function botTrapScore(target, g, threats) {
+    if (!target) return 9;
+    const tg = worldToGrid(target.x, target.y);
+    const blast = new Set(botBlastCells(g.c, g.r, 2, false).map(c => c.c + ',' + c.r));
+    let exits = 0;
+    for (const [dx, dy] of DIRS) {
+      const c = tg.c + dx, r = tg.r + dy;
+      const key = c + ',' + r;
+      if (!walkable(c, r, null)) continue;
+      if (blast.has(key) || threats.has(key)) continue;
+      exits++;
+    }
+    return exits;
+  }
+
+  function botFindKick(f, target) {
+    if (!f.canKick || !target) return null;
+    for (const b of st.bombs) {
+      if (b.exploded) continue;
+      if (b.ownerId === f.id) continue;      // nunca volta para a própria bomba
+      if ((b.fuse || 0) < 1.1) continue;     // sem tempo hábil: prioriza fugir
+      const dx = b.x - f.x, dy = b.y - f.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > TILE * 3.2 || dist < 1) continue;
+      const alignedX = Math.abs(dy) < TILE * 0.6;
+      const alignedY = Math.abs(dx) < TILE * 0.6;
+      if (!alignedX && !alignedY) continue;
+      // O próprio corpo não pode estar na área da explosão desse chute.
+      const myCell = worldToGrid(f.x, f.y);
+      if (botBlastCells(b.c, b.r, b.range, b.isHeavy).some(c => c.c === myCell.c && c.r === myCell.r)) continue;
+      const edx = target.x - b.x, edy = target.y - b.y;
+      const sameDir = alignedX ? Math.sign(edx) === Math.sign(dx) : Math.sign(edy) === Math.sign(dy);
+      if (!sameDir) continue;
+      if (Math.hypot(edx, edy) > dist + 0.5) return b;
+    }
+    return null;
   }
 
   function botBfsStep(f, sc, sr, threats, goalCheck) {
@@ -661,6 +731,31 @@ function createArena(init) {
     return null;
   }
 
+  /* Igual ao botBfsStep, mas devolve a CÉLULA DE DESTINO (não o primeiro
+     passo). Usado para fixar o ponto de fuga no plantio. */
+  function botBfsTarget(f, sc, sr, threats, goalCheck, allowThreats) {
+    const queue = [{ c: sc, r: sr, d: 0 }];
+    const seen = new Set([sc + ',' + sr]);
+    let nodes = 0;
+    while (queue.length && nodes++ < 900) {
+      const cur = queue.shift();
+      if (goalCheck(cur.c, cur.r, cur.d)) return { c: cur.c, r: cur.r };
+      if (cur.d >= 18) continue;
+      for (const [dx, dy] of DIRS) {
+        const nc = cur.c + dx, nr = cur.r + dy;
+        const key = nc + ',' + nr;
+        if (seen.has(key)) continue;
+        if (!walkable(nc, nr, f)) continue;
+        // Caminho normal evita células ameaçadas; a variante allowThreats
+        // aceita atravessá-las (o pavio de 2,35 s cobre alguns passos).
+        if (!allowThreats && threats.has(key) && !(nc === sc && nr === sr)) continue;
+        seen.add(key);
+        queue.push({ c: nc, r: nr, d: cur.d + 1 });
+      }
+    }
+    return null;
+  }
+
   function botEscapeStep(f, sc, sr, threats) {
     const safe = botBfsStep(f, sc, sr, threats, (c, r, d) => d >= 2 && !threats.has(c + ',' + r));
     if (safe) return safe;
@@ -682,6 +777,19 @@ function createArena(init) {
     return best;
   }
 
+  function botNearestOpen(c, r, f) {
+    if (inBounds(c, r) && walkable(c, r, f)) return { c, r };
+    for (let rad = 1; rad <= 5; rad++) {
+      for (let dr = -rad; dr <= rad; dr++) {
+        for (let dc = -rad; dc <= rad; dc++) {
+          if (Math.max(Math.abs(dr), Math.abs(dc)) !== rad) continue;
+          if (inBounds(c + dc, r + dr) && walkable(c + dc, r + dr, f)) return { c: c + dc, r: r + dr };
+        }
+      }
+    }
+    return { c, r };
+  }
+
   function botNearestEnemy(f) {
     let best = null, bestD = Infinity;
     for (const o of st.fighters) {
@@ -691,6 +799,49 @@ function createArena(init) {
       if (d < bestD) { bestD = d; best = o; }
     }
     return best;
+  }
+
+  /* Planta uma bomba SÓ se existir rota de fuga que termine fora da explosão.
+     Usado tanto pela decisão tática quanto pelo anti-idle (que antes plantava
+     sem checar saída e fazia o bot se explodir). */
+  function botPlaceSafe(f, g, threats, aggro) {
+    if (st.elapsed < f.botBombCd) return false;
+    if (f.activeBombs >= f.maxBombs) return false;
+    // Não empilha bombas: espera a anterior explodir (mais humano e sem
+    // fechar o próprio corredor).
+    if (f.botFleeing || f.activeBombs > 0) return false;
+    if (st.bombs.some(b => !b.exploded && b.c === g.c && b.r === g.r)) return false;
+    const cells = botBlastCells(g.c, g.r, f.bombRange, f.characterId === 'rex' && f.rexBombCounter >= 2);
+    const newThreat = new Set(threats);
+    for (const cell of cells) newThreat.add(cell.c + ',' + cell.r);
+    // Pode atravessar a área antes do pavio (2,35 s), como um jogador faria.
+    // O destino é FIXADO: perseguir "a célula segura mais próxima" a cada tick
+    // fazia o bot ir e voltar e morrer na própria explosão.
+    // A rota de fuga NÃO pode atravessar a área da explosão: o caminho é
+    // buscado com as células ameaçadas já bloqueadas (evita autobomba).
+    let target = botBfsTarget(f, g.c, g.r, newThreat,
+      (c, r, d) => d >= 1 && !newThreat.has(c + ',' + r), false);
+    if (!target && st.size - 2 * st.safeRing <= 7) {
+      // Zona final minúscula: não existe fuga "limpa". Um jogador planta
+      // mesmo assim e corre atravessando o raio. Aceita até 4 passos.
+      target = botBfsTarget(f, g.c, g.r, newThreat,
+        (c, r, d) => d >= 1 && d <= 4 && !newThreat.has(c + ',' + r), true);
+    }
+    if (!target) return false;
+    if (!placeBomb(f, 'NORMAL')) return false;
+    f.botBombCd = st.elapsed + (aggro ? 0.55 : 1.2) + Math.random() * (aggro ? 0.5 : 1.4);
+    f.botFleeing = true;
+    f.botEscape = target;
+    f.botGoal = target;
+    // Cobre todo o pavio (2,35 s) para o bot não voltar para a própria bomba.
+    f.botFleeUntil = st.elapsed + (aggro ? 2.2 : 2.6);
+    f.botLastBombAt = st.elapsed;
+    f.botNearTime = 0;
+    // "80% humano": a vítima às vezes demora a reagir e é pega na explosão.
+    if (target && target.isBot && target.alive && Math.random() < 0.2) {
+      target.botPanicUntil = st.elapsed + 1.4 + Math.random() * 0.6;
+    }
+    return true;
   }
 
   function botTryPlant(f, target, g, threats, aggro) {
@@ -709,27 +860,26 @@ function createArena(init) {
       if (t === CELL.CRATE || t === CELL.AIRDROP_CRATE) { hitsCrate = true; break; }
     }
     if (!hitsEnemy && !hitsCrate && !aggro) return false;
-    // Nunca detonar um aliado de time.
-    if (st.teamMode && f.team !== 0 && st.fighters.some(o => o.alive && o !== f && o.team === f.team && cellSet.has(Math.floor(o.x / TILE) + ',' + Math.floor(o.y / TILE)))) return false;
-    // Escolhe uma rota que termine fora da explosão. Pode atravessar a área
-    // antes do pavio (2,35 s), como um jogador faria.
-    const newThreat = new Set(threats);
-    for (const cell of cells) newThreat.add(cell.c + ',' + cell.r);
-    let escapeStep = botBfsStep(f, g.c, g.r, new Set(), (c, r, d) => d >= 2 && !newThreat.has(c + ',' + r));
-    if (!escapeStep && aggro) {
+    // Armadilha de corredor: quantas saídas o alvo teria depois da bomba?
+    let targetExits = 9;
+    if (hitsEnemy && target) {
+      const tg = worldToGrid(target.x, target.y);
+      targetExits = 0;
       for (const [dx, dy] of DIRS) {
-        const nc = g.c + dx, nr = g.r + dy;
-        if (walkable(nc, nr, f)) { escapeStep = { c: nc, r: nr }; break; }
+        const nc = tg.c + dx, nr = tg.r + dy, k = nc + ',' + nr;
+        if (!walkable(nc, nr, target)) continue;
+        if (cellSet.has(k) || threats.has(k)) continue;
+        targetExits++;
       }
     }
-    if (!escapeStep) return false;
-    if (!placeBomb(f, 'NORMAL')) return false;
-    f.botBombCd = st.elapsed + (aggro ? 0.55 : 1.2) + Math.random() * (aggro ? 0.5 : 1.4);
-    f.botFleeing = true;
-    f.botGoal = escapeStep;
-    f.botFleeUntil = st.elapsed + (aggro ? 1.1 : 1.8);
-    f.botLastBombAt = st.elapsed;
-    f.botNearTime = 0;
+    const trapKill = hitsEnemy && targetExits <= 1;
+    // Sem armadilha montada e sem agressão, às vezes reposiciona em vez de
+    // desperdiçar a bomba (hesitação tática).
+    if (hitsEnemy && !trapKill && !aggro && Math.random() < 0.25) return false;
+    // Nunca detonar um aliado de time.
+    if (st.teamMode && f.team !== 0 && st.fighters.some(o => o.alive && o !== f && o.team === f.team && cellSet.has(Math.floor(o.x / TILE) + ',' + Math.floor(o.y / TILE)))) return false;
+    if (!botPlaceSafe(f, g, threats, aggro)) return false;
+    f.botTrap = trapKill;
     return true;
   }
 
@@ -745,16 +895,21 @@ function createArena(init) {
     else f.botNearTime = 0;
     const safeWidth = st.size - 2 * st.safeRing;
     const finalPhase = st.totalCollapse || safeWidth <= 7;
+    const trap = nearEnemy ? botTrapScore(nearEnemy, worldToGrid(f.x, f.y), new Set()) : 9;
     const aggro = finalPhase
+      || trap <= 1
       || (nearEnemy && nearDist <= TILE * 2.5 && f.botNearTime >= 1.5)
       || (nearEnemy && nearDist <= TILE * 2.5 && (f.shield || f.voltShieldUp) && f.hp > (nearEnemy.hp || 0));
     f.botAggro = aggro;
     if (f.botIdleTime >= 1 && nearEnemy) {
       const gIdle = worldToGrid(f.x, f.y);
+      const idleThreats = botThreatCells();
       let step = null;
       const dirs = DIRS.slice().sort(() => Math.random() - 0.5);
+      // Não escolhe destino que esteja prestes a explodir.
       for (const [dx, dy] of dirs) {
-        if (walkable(gIdle.c + dx, gIdle.r + dy, f)) { step = { c: gIdle.c + dx, r: gIdle.r + dy }; break; }
+        const nc = gIdle.c + dx, nr = gIdle.r + dy;
+        if (walkable(nc, nr, f) && !idleThreats.has(nc + ',' + nr)) { step = { c: nc, r: nr }; break; }
       }
       if (step) {
         const ct = center(step.c, step.r);
@@ -762,12 +917,9 @@ function createArena(init) {
         f.botGoal = step; f.botFleeing = false; f.botFleeUntil = 0;
         f.inputX = dx / d; f.inputY = dy / d;
       }
-      if (f.activeBombs < f.maxBombs && !st.bombs.some(b => !b.exploded && b.c === gIdle.c && b.r === gIdle.r)) {
-        if (placeBomb(f, 'NORMAL')) {
-          f.botLastBombAt = st.elapsed;
-          f.botBombCd = st.elapsed + 1.1;
-          f.botNearTime = 0;
-        }
+      // Planta com rota de fuga validada (antes plantava sem checar e morria).
+      if (botPlaceSafe(f, gIdle, idleThreats, true)) {
+        f.botTrap = false;
       }
       f.botIdleTime = 0;
       f.botThink = 0.12;
@@ -779,25 +931,50 @@ function createArena(init) {
         const dx = ct.x - f.x, dy = ct.y - f.y;
         const d = Math.hypot(dx, dy);
         if (d > 5) { f.inputX = dx / d; f.inputY = dy / d; }
-        else { f.botGoal = null; f.botFleeing = false; f.inputX = 0; f.inputY = 0; }
+        else { f.botGoal = null; f.inputX = 0; f.inputY = 0; }
       }
       return;
     }
-    f.botThink = 0.18 + Math.random() * 0.14;
+    f.botThink = 0.18 + Math.random() * 0.06;
+    if (Math.random() < 0.2) f.botThink += 0.12; // hesitação tática (~20%)
     const g = worldToGrid(f.x, f.y);
     const threats = botThreatCells();
     const key = g.c + ',' + g.r;
     const inDanger = threats.has(key);
-    // Fuga pós-plantio: continua correndo até sair do raio da própria bomba.
-    if (f.botFleeing && st.elapsed < (f.botFleeUntil || 0)) {
-      const step = botBfsStep(f, g.c, g.r, new Set(), (c, r, d) => d >= 2 && !threats.has(c + ',' + r))
-        || botEscapeStep(f, g.c, g.r, threats);
-      if (step) {
-        const ct = center(step.c, step.r);
-        const dx = ct.x - f.x, dy = ct.y - f.y, dd = Math.hypot(dx, dy) || 1;
-        f.botGoal = step;
-        f.inputX = dx / dd; f.inputY = dy / dd;
-        return;
+    // Fuga pós-plantio: persegue o alvo de fuga escolhido no plantio (sem
+    // recalcular a cada tick, que causava vaivém e morte na própria bomba).
+    if (f.botFleeing) {
+      let esc = f.botEscape;
+      const validTarget = esc && !threats.has(esc.c + ',' + esc.r) && walkable(esc.c, esc.r, f);
+      if (!validTarget) {
+        esc = botBfsTarget(f, g.c, g.r, threats, (c, r) => !threats.has(c + ',' + r)) || null;
+        f.botEscape = esc;
+      }
+      if (esc) {
+        if (g.c === esc.c && g.r === esc.r) {
+          // No destino seguro: espera o pavio queimar.
+          if (!inDanger && st.elapsed >= (f.botFleeUntil || 0)) {
+            f.botFleeing = false; f.botGoal = null; f.botEscape = null;
+          } else {
+            f.botGoal = null; f.inputX = 0; f.inputY = 0;
+            return;
+          }
+        } else {
+          const step = botBfsStep(f, g.c, g.r, threats, (c, r) => c === esc.c && r === esc.r)
+            || botBfsStep(f, g.c, g.r, new Set(), (c, r) => c === esc.c && r === esc.r);
+          if (step) {
+            const ct = center(step.c, step.r);
+            const dx = ct.x - f.x, dy = ct.y - f.y, dd = Math.hypot(dx, dy) || 1;
+            f.botGoal = step;
+            f.inputX = dx / dd; f.inputY = dy / dd;
+            return;
+          }
+        }
+      }
+      if (!inDanger) {            // sem alvo e fora de perigo: solta a fuga
+        f.botFleeing = false;
+        f.botGoal = null;
+        f.botEscape = null;
       }
     }
     const target = botNearestEnemy(f);
@@ -806,17 +983,56 @@ function createArena(init) {
 
     // Zona: fora do anel, corre para o centro.
     let goalCell = null;
+    // Chute inteligente: bomba alinhada com o inimigo dentro de 3 tiles.
+    if (!inDanger) {
+      const kickBomb = botFindKick(f, target);
+      if (kickBomb) {
+        const ct = center(kickBomb.c, kickBomb.r);
+        const dx = ct.x - f.x, dy = ct.y - f.y, dd = Math.hypot(dx, dy) || 1;
+        f.botGoal = { c: kickBomb.c, r: kickBomb.r };
+        f.inputX = dx / dd; f.inputY = dy / dd;
+        return;
+      }
+    }
+    // Kuro: Passo Fantasma para sair de corredor sem saída.
+    if (f.characterId === 'kuro' && f.powerCooldown <= 0 && (inDanger || trap <= 1)) {
+      useCharacterPower(f);
+    }
+    // Clara: prioriza reviver aliado nocauteado, cobrindo com fumaça.
+    if (st.teamMode) {
+      const downed = st.fighters.find(o => o !== f && o.team === f.team && !o.alive && o.downed);
+      if (downed && !inDanger) {
+        goalCell = worldToGrid(downed.x, downed.y);
+        if ((f.tacticalAmmo.SMOKE || 0) > 0) {
+          f.tacticalType = 'SMOKE';
+          if (Math.hypot(downed.x - f.x, downed.y - f.y) < TILE * 2.5) useTactical(f);
+        }
+      }
+    }
     if (st.safeRing > 0) {
       const lo = st.safeRing, hi = st.size - 1 - st.safeRing;
-      if (g.c < lo || g.c > hi || g.r < lo || g.r > hi) goalCell = { c: st.mid | 0, r: st.mid | 0 };
+      if (g.c < lo || g.c > hi || g.r < lo || g.r > hi) goalCell = botNearestOpen(st.mid | 0, st.mid | 0, f);
     }
     if (inDanger) {
+      // Reação atrasada (erro humano): não foge de imediato.
+      if (st.elapsed < (f.botPanicUntil || 0)) return;
       const step = botEscapeStep(f, g.c, g.r, threats);
       if (step) { f.botGoal = step; f.botFleeing = true; }
     } else {
       if (!goalCell && target) {
         const tg = worldToGrid(target.x, target.y);
-        goalCell = { c: tg.c, r: tg.r };
+        const sameCell = g.c === tg.c && g.r === tg.r;
+        if (sameCell) {
+          // Dois lutadores no mesmo tile travavam a partida: abre espaço.
+          const opts = DIRS.map(([dx, dy]) => ({ c: g.c + dx, r: g.r + dy }))
+            .filter(p => walkable(p.c, p.r, f) && !threats.has(p.c + ',' + p.r));
+          if (opts.length) goalCell = opts[Math.floor(Math.random() * opts.length)];
+        }
+        if (!goalCell) {
+          const near = botBfsTarget(f, g.c, g.r, threats,
+            (c, r) => Math.abs(c - tg.c) + Math.abs(r - tg.r) <= 1 && !threats.has(c + ',' + r));
+          goalCell = near || { c: tg.c, r: tg.r };
+        }
       }
       if (!goalCell) {
         // Sem alvo: procura power-up próximo ou vagueia pelo centro.
@@ -825,11 +1041,25 @@ function createArena(init) {
           const d = Math.hypot(p.x - f.x, p.y - f.y);
           if (d < pd && d < TILE * 8) { pd = d; pu = p; }
         }
-        goalCell = pu ? worldToGrid(pu.x, pu.y) : { c: st.mid | 0, r: st.mid | 0 };
+        goalCell = pu ? worldToGrid(pu.x, pu.y) : botNearestOpen(st.mid | 0, st.mid | 0, f);
       }
       if (botTryPlant(f, target, g, threats, aggro)) {
         f.botGoal = f.botGoal || botEscapeStep(f, g.c, g.r, threats);
       } else {
+        const tgNow = target ? worldToGrid(target.x, target.y) : null;
+        const adjacent = tgNow && Math.abs(g.c - tgNow.c) + Math.abs(g.r - tgNow.r) <= 1;
+        if (adjacent && goalCell && goalCell.c === g.c && goalCell.r === g.r) {
+          // Encurralado sem rota de fuga: recua em vez de congelar no alvo.
+          const curD = Math.abs(g.c - tgNow.c) + Math.abs(g.r - tgNow.r);
+          let best = null, bestD = curD;
+          for (const [dx, dy] of DIRS) {
+            const nc = g.c + dx, nr = g.r + dy;
+            if (!walkable(nc, nr, f) || threats.has(nc + ',' + nr)) continue;
+            const dd = Math.abs(nc - tgNow.c) + Math.abs(nr - tgNow.r);
+            if (dd > bestD) { bestD = dd; best = { c: nc, r: nr }; }
+          }
+          if (best) goalCell = best;
+        }
         const step = botBfsStep(f, g.c, g.r, threats, (c, r) => c === goalCell.c && r === goalCell.r)
           || botBfsStep(f, g.c, g.r, new Set(), (c, r) => c === goalCell.c && r === goalCell.r);
         if (step) f.botGoal = step;
@@ -862,11 +1092,35 @@ function createArena(init) {
     // Fase final: usa SHOCK ofensivo quando tem vantagem de vida/escudo.
     if (aggro && target && f.tacticalType === 'SHOCK' && (f.tacticalAmmo.SHOCK || 0) > 0) {
       const dd = Math.hypot(target.x - f.x, target.y - f.y);
-      if (dd <= TILE * 1.7 && (f.shield || f.voltShieldUp || f.hp > (target.hp || 0))) {
+      if (dd <= TILE * 1.6 && (f.shield || f.voltShieldUp || f.hp > (target.hp || 0))) {
         useTactical(f);
         f.botFleeing = true;
         f.botFleeUntil = st.elapsed + 0.8;
         f.botNearTime = 0;
+      }
+    }
+    // Flashy: dash para fugir de explosão iminente.
+    if (inDanger && f.characterId === 'flashy' && f.powerCooldown <= 0) {
+      let bx = 0, by = 0, bd = Infinity;
+      for (const b of st.bombs) {
+        if (b.exploded) continue;
+        const d = Math.hypot(b.x - f.x, b.y - f.y);
+        if (d < bd) { bd = d; bx = f.x - b.x; by = f.y - b.y; }
+      }
+      const len = Math.hypot(bx, by) || 1;
+      f.facingAngle = Math.atan2(by / len, bx / len);
+      f.inputX = bx / len; f.inputY = by / len;
+      useCharacterPower(f);
+    }
+    // 1 coração: fumaça defensiva para escapar. Com vida cheia e vantagem,
+    // usa fumaça para emboscar (cooldown próprio de ~6 s).
+    if ((f.tacticalAmmo.SMOKE || 0) > 0 && nearEnemy && nearDist <= TILE * 3
+      && st.elapsed >= (f.botSmokeCd || 0)) {
+      const ambush = f.hp >= 2 && (f.shield || f.voltShieldUp) && f.hp > (nearEnemy.hp || 0);
+      if (f.hp <= 1 || (aggro && ambush && Math.random() < 0.5)) {
+        f.tacticalType = 'SMOKE';
+        useTactical(f);
+        f.botSmokeCd = st.elapsed + 6;
       }
     }
   }
@@ -1123,13 +1377,15 @@ function createArena(init) {
       st.stormTimer = Math.min(st.stormTimer, 2.5);
     }
     st.stormTimer -= dt;
-    if (!st.stormWarning && st.stormTimer <= st.warningDuration && st.safeRing < st.maxRing) {
+    if (!st.stormWarning && st.stormTimer <= st.warningDuration && st.safeRing < st.maxRing - 2) {
       st.stormWarning = true;
     }
     if (st.stormTimer <= 0) {
       st.stormWarning = false;
       const steps = st.totalCollapse ? 2 : 1;
-      for (let i = 0; i < steps && st.safeRing < st.maxRing; i++) {
+      // Nunca esmaga a última área segura: fecha até um 3x3 central e para.
+      // Sem isso a zona virava 0x0 e todos morriam de uma vez (empate).
+      for (let i = 0; i < steps && st.safeRing < st.maxRing - 2; i++) {
         crushRing(st.safeRing);
         st.safeRing++;
       }
@@ -1198,17 +1454,36 @@ function createArena(init) {
     st.activeAirdrop = { c: pick.c, r: pick.r, timer: 7, landed: false };
   }
 
+  /* Ranking final determinístico: preenche 1..N para quem sobreviveu (por
+     vida, abates e sorteio estável) e preserva as posições de quem caiu.
+     Evita empate/winner 0, que quebrava a pontuação oficial. */
+  function computePlacements() {
+    const alive = st.fighters.filter(f => f.alive && !f.downed);
+    alive.sort((a, b) => (b.hp - a.hp) || ((b.kills || 0) - (a.kills || 0))
+      || ((a.tieSeed || 0) - (b.tieSeed || 0)));
+    const map = {};
+    for (const e of st.eliminations || []) map[e.victimId] = e.placement;
+    const used = new Set(Object.values(map));
+    let next = 1;
+    for (const f of alive) {
+      while (used.has(next)) next++;
+      map[f.id] = next++;
+    }
+    st.placements = map;
+    st.winnerId = alive.length ? alive[0].id : (st.timeWinnerId || null);
+    return alive[0] || null;
+  }
+
   function finishByTimeout() {
     if (st.ended) return;
     const alive = st.fighters.filter(f => f.alive && !f.downed);
     if (alive.length <= 1) return;
-    alive.sort((a, b) => (b.hp - a.hp) || ((b.kills || 0) - (a.kills || 0)));
-    const best = alive[0];
-    const tied = alive.filter(f => f.hp === best.hp && (f.kills || 0) === (best.kills || 0)).length > 1;
     st.ended = true;
-    st.winner = tied ? 0 : (best.team || 1);
     st.endReason = 'timeout';
-    st.timeWinnerId = tied ? null : best.id;
+    st.timeWinnerId = null;
+    const best = computePlacements();
+    st.winner = best ? (best.team || 1) : 0;
+    st.timeWinnerId = best ? best.id : null;
   }
 
   function checkEnd() {
@@ -1227,6 +1502,7 @@ function createArena(init) {
     if (alive.length <= 1) {
       st.ended = true;
       st.winner = alive.length === 1 ? (alive[0].team || 1) : 0;
+      computePlacements();
     }
   }
 

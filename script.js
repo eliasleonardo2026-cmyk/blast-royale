@@ -192,7 +192,7 @@ const I18N = {
     tabLeague: "TABELA DA LIGA", tabLeagueSub: "Liga ONLINE • +3 PTS por vitória",
     leagueG8: "G8 — classificados ao mata-mata", leaguePos: "Pos", leaguePlayer: "Jogador",
     leaguePts: "Pts", leagueW: "V", leagueL: "D", leagueYou: "VOCÊ",
-    leagueNote: "Só partidas ONLINE PvP pontuam. Treinos contra bots não alteram esta tabela.",
+    leagueNote: "Partidas Ilimitadas vs. Bots Inteligentes (80%) • 1º: +3 pts | 2º–3º: 0 | 4º–8º: -1 | 9º–16º: -2 • Apenas jogadores reais no ranking",
     leagueOnlineHint: "🌐 Só partidas ONLINE PvP pontuam na Liga.",
     tabBracket: "TORNEIOS", tabBracketSub: "Mensal + Copa de domingo",
     bracketHint: "Fase 1 (dia 1–24): Liga ONLINE vale o G8 do mês. Fase 2 (dia 25–27): mata-mata PvP ONLINE só para o Top 8.",
@@ -471,7 +471,7 @@ const I18N = {
     tabLeague: "LEAGUE TABLE", tabLeagueSub: "ONLINE league • +3 PTS per win",
     leagueG8: "G8 — qualified for the knockout", leaguePos: "Pos", leaguePlayer: "Player",
     leaguePts: "Pts", leagueW: "W", leagueL: "L", leagueYou: "YOU",
-    leagueNote: "Only ONLINE PvP matches score. Practice against bots never changes this table.",
+    leagueNote: "Unlimited matches vs Smart Bots (80%) • 1st: +3 pts | 2nd-3rd: 0 | 4th-8th: -1 | 9th-16th: -2 • Real players only",
     leagueOnlineHint: "🌐 Only ONLINE PvP matches score in the League.",
     tabBracket: "TOURNAMENTS", tabBracketSub: "Monthly + Sunday Cup",
     bracketHint: "Phase 1 (day 1–24): ONLINE league ranks the month's G8. Phase 2 (day 25–27): ONLINE PvP knockout for the Top 8 only.",
@@ -1504,7 +1504,7 @@ const GameState = (() => {
     version: 1,
     profile: {
       nick: '', avatar: '🐍',
-      competitive: { leaguePoints: 0, rankedWins: 0, rankedLosses: 0, trophies: 0 }
+      competitive: { leaguePoints: 0, rankedWins: 0, rankedLosses: 0, rankedMatches: 0, trophies: 0 }
     },
     coins: 300,
     skins: { owned: [], equipped: 'kuro_default', byChar: {} },
@@ -1545,13 +1545,19 @@ const GameState = (() => {
     const name = String((b && (b.name || b.nick)) || '').trim().slice(0, 15);
     if (!name) return null;
     const n = (v) => Math.max(0, Math.floor(Number(v) || 0));
+    const wins = n(b && b.wins);
+    const losses = n(b && b.losses);
+    const matches = Math.max(wins + losses, n(b && (b.rankedMatches != null ? b.rankedMatches : b.matches)));
     return {
       id: String((b && b.id) || name),
       name,
       avatar: (b && b.avatar) || '🐍',
       points: n(b && b.points),
-      wins: n(b && b.wins),
-      losses: n(b && b.losses),
+      wins,
+      losses,
+      matches,
+      winRate: matches > 0 ? Math.round((wins / matches) * 100) : 0,
+      isBot: !!(b && b.isBot),
       trophies: Number.isFinite(Number(b && b.trophies))
         ? n(b.trophies)
         : Math.max(0, n(b && b.wins) * 30 - n(b && b.losses) * 10),
@@ -1560,7 +1566,7 @@ const GameState = (() => {
   }
   function sanitize() {
     if (!state.profile || typeof state.profile !== 'object') {
-      state.profile = { nick: '', avatar: '🐍', competitive: { leaguePoints: 0, rankedWins: 0, rankedLosses: 0, trophies: 0 } };
+      state.profile = { nick: '', avatar: '🐍', competitive: { leaguePoints: 0, rankedWins: 0, rankedLosses: 0, rankedMatches: 0, trophies: 0 } };
     }
     // Nome padrão antigo ("Viper-01") e espaços sobrando não sobrevivem:
     // o jogador precisa escolher o próprio nick.
@@ -1579,10 +1585,11 @@ const GameState = (() => {
       };
     }
     const comp = state.profile.competitive;
-    ['leaguePoints', 'rankedWins', 'rankedLosses', 'trophies'].forEach(k => {
+    ['leaguePoints', 'rankedWins', 'rankedLosses', 'trophies', 'rankedMatches'].forEach(k => {
       const n = Number(comp[k]);
       comp[k] = Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
     });
+    if (comp.rankedMatches < comp.rankedWins + comp.rankedLosses) comp.rankedMatches = comp.rankedWins + comp.rankedLosses;
     // Estatísticas antigas do perfil eram misturadas com partidas contra bots.
     delete state.profile.points;
     delete state.profile.wins;
@@ -1752,7 +1759,7 @@ const GameState = (() => {
     // Tutorial: se a nuvem diz que já fez, marca localmente
     if (remote.tutorialDone) prefs.tutorialDone = true;
     if (remote.competitive && typeof remote.competitive === 'object') {
-      ['leaguePoints', 'rankedWins', 'rankedLosses', 'trophies'].forEach(k => {
+      ['leaguePoints', 'rankedWins', 'rankedLosses', 'trophies', 'rankedMatches'].forEach(k => {
         const v = Math.max(0, Math.floor(Number(remote.competitive[k]) || 0));
         p.competitive[k] = Math.max(Number(p.competitive[k]) || 0, v);
       });
@@ -1933,16 +1940,29 @@ const GameState = (() => {
     save();
     return summary;
   }
+  function applyRanked(payload) {
+    if (!payload || payload.eligible === false) return state.profile.competitive;
+    const comp = state.profile.competitive;
+    const num = (v, fallback) => Number.isFinite(Number(v)) ? Math.max(0, Math.floor(Number(v))) : fallback;
+    if (payload.points != null) comp.leaguePoints = num(payload.points, comp.leaguePoints);
+    if (payload.wins != null) comp.rankedWins = num(payload.wins, comp.rankedWins);
+    if (payload.matches != null) comp.rankedMatches = num(payload.matches, comp.rankedMatches || 0);
+    comp.rankedLosses = Math.max(0, (comp.rankedMatches || 0) - (comp.rankedWins || 0));
+    save();
+    return comp;
+  }
   function leagueTable() {
     const comp = state.profile.competitive;
-    const rows = state.league.map(b => ({ ...b, me: false }));
+    const rows = state.league.map(b => ({ ...b, me: false })).filter(b => !b.isBot);
     // A linha local só existe depois de alguma partida ranqueada: a tabela
     // vazia mostra a mensagem de estreia em vez de um jogador fantasma.
-    const active = comp.leaguePoints > 0 || comp.rankedWins > 0 || comp.rankedLosses > 0;
+    const active = comp.leaguePoints > 0 || comp.rankedWins > 0 || comp.rankedLosses > 0 || (comp.rankedMatches || 0) > 0;
     if (active) {
+      const myMatches = Math.max(comp.rankedMatches || 0, comp.rankedWins + comp.rankedLosses);
       rows.push({
         id: 'me', me: true, name: state.profile.nick || (I18N[currentLang] || {}).nickFallback || 'JOGADOR', avatar: state.profile.avatar,
         points: comp.leaguePoints, wins: comp.rankedWins, losses: comp.rankedLosses,
+        matches: myMatches, winRate: myMatches > 0 ? Math.round((comp.rankedWins / myMatches) * 100) : 0,
         trophies: comp.trophies, cosmeticRank: cosmeticRarity('skins', state.skins.equipped)
       });
     }
@@ -2192,7 +2212,7 @@ const GameState = (() => {
     load, save, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     // Gancho para Firestore/Realtime DB: substitui o snapshot inteiro.
     hydrate(data) { if (!data || typeof data !== 'object') return state; Object.assign(state, data); sanitize(); save(); return state; },
-    addCoins, setProfile, addResult, leagueTable, isOwned, buy, equip, grant, equipped, defaultIdFor, skinForCharacter, activeSkinId, setActiveCharacter,
+    addCoins, setProfile, addResult, leagueTable, isOwned, buy, equip, grant, equipped, defaultIdFor, skinForCharacter, activeSkinId, setActiveCharacter, applyRanked,
     validateNick, setLeague, mergeRemoteProfile, cloudPayload,
     trophyRank, ensureCopa, claimCopaReward, weekKey, monthKey,
     claimDaily, getSchedule, proposeSchedule, acceptSchedule, nextOccurrence,
@@ -3325,7 +3345,7 @@ const match = {
   stormWarning: false, warningDuration: 4.5, airdropTimer: 20,
   shake: 0, shakeEnabled: true, humanRank: 12, demoRestart: 0, hitFlash: 0, hitStop: 0, lastDeath: null,
   controlsLocked: false, serverCounting: false, localCountdownEndsAt: 0,
-  aliveCount: null, totalPlayers: null, totalCollapse: false, timeLimit: 210,
+  aliveCount: null, totalPlayers: null, totalCollapse: false, timeLimit: 210, rankedResult: null,
   humanSurvived: null, eventMode: false, eventGoldSpawned: false, suddenDeath: false
 };
 
@@ -3661,6 +3681,7 @@ function initArena(isDemo = false, modeId = null, mapId = null) {
   match.serverCounting = false;
   match.aliveCount = null;
   match.totalPlayers = null;
+  match.rankedResult = null;
   const cfg = MODE_CONFIG[modeId || match.mode] || MODE_CONFIG.SOLO;
   const mapDef = getMap(mapId || match.mapId || 'NEON');
   if (!isDemo) requestGameFullscreen();
@@ -5963,6 +5984,41 @@ function renderPodium(win) {
   box.classList.remove('hidden');
 }
 
+function rankedDeltaForPlacement(placement) {
+  if (placement === 1) return 3;
+  if (placement <= 3) return 0;
+  if (placement <= 8) return -1;
+  return -2;
+}
+
+function renderEndRankedLine(win) {
+  const el = document.getElementById('endRankedLine');
+  if (!el) return;
+  let delta = null;
+  if (match.rankedResult) {
+    if (match.rankedResult.eligible === false) {
+      el.textContent = currentLang === 'en' ? 'RANKED: GOOGLE ACCOUNT ONLY' : 'RANKED: SÓ CONTA GOOGLE';
+      el.className = 'end-ranked neutral';
+      return;
+    }
+    delta = Number(match.rankedResult.delta) || 0;
+  } else if (!match.netRole && match.mode !== 'TUTORIAL' && match.mode !== 'DUEL') {
+    // Offline vs bots também vale pontos (não há servidor para calcular).
+    const placement = win ? 1 : (match.humanRank || fighters.length);
+    delta = rankedDeltaForPlacement(placement);
+    const comp = GameState.state.profile.competitive;
+    GameState.applyRanked({
+      points: Math.max(0, comp.leaguePoints + delta),
+      wins: comp.rankedWins + (placement === 1 ? 1 : 0),
+      matches: (comp.rankedMatches || 0) + 1
+    });
+    match.rankedResult = { eligible: true, delta, placement, reason: 'offline' };
+  }
+  if (delta == null) { el.classList.add('hidden'); return; }
+  el.textContent = delta > 0 ? `+${delta} PTS` : delta === 0 ? '0 PTS' : `${delta} PTS`;
+  el.className = 'end-ranked ' + (delta > 0 ? 'up' : delta === 0 ? 'neutral' : 'down');
+}
+
 function endMatch(win, isTeamMode = false, opts = {}) {
   if (typeof stopEliminationFlow === 'function') stopEliminationFlow();
   if (typeof stopEliminationSpectate === 'function') stopEliminationSpectate();
@@ -6026,6 +6082,7 @@ function endMatch(win, isTeamMode = false, opts = {}) {
     UI.endTime.textContent = formatTime(match.elapsedTime);
     renderPodium(!!winner);
     UI.endModal.classList.remove('hidden');
+    renderEndRankedLine(!!winner);
     if (winner) SFX.playVictory(); else SFX.playHit();
     let localSummary = null;
     if (shouldRecord) localSummary = recordCareer({ win: ownerWon, kills: human ? human.kills : 0, mode: match.mode, time: match.elapsedTime, competitive: false, league: false });
@@ -6047,6 +6104,7 @@ function endMatch(win, isTeamMode = false, opts = {}) {
     UI.endTime.textContent = formatTime(match.elapsedTime);
     renderPodium(false);
     UI.endModal.classList.remove('hidden');
+    renderEndRankedLine(false);
     SFX.playHit();
     if (opts.record !== false) recordCareer({ win: false, draw: true, kills: human ? human.kills : 0, mode: match.mode, time: match.elapsedTime, competitive: false, league: false });
     updateEndLeagueLine(null);
@@ -6096,6 +6154,7 @@ function endMatch(win, isTeamMode = false, opts = {}) {
   UI.endTime.textContent = formatTime(match.elapsedTime);
   renderPodium(win);
   UI.endModal.classList.remove('hidden');
+  renderEndRankedLine(win);
   
   if (win) SFX.playVictory(); else SFX.playHit();
   
@@ -7292,10 +7351,12 @@ function renderLeague() {
     <span class="league-pts">${dict.leaguePts || 'PTS'}</span>
     <span class="league-w">${dict.leagueW || 'V'}</span>
     <span class="league-l">${dict.leagueL || 'D'}</span>
+    <span class="league-wr">%</span>
   </div>`;
   el.innerHTML = head + table.map(row => {
     const cos = row.cosmeticRank && rarityTier(row.cosmeticRank) >= 4 ? ` cos-${row.cosmeticRank}` : '';
     const div = leagueDivision(row.points);
+    const wr = row.winRate != null ? row.winRate : (row.matches > 0 ? Math.round((row.wins / row.matches) * 100) : 0);
     return `
     <div class="league-row${row.pos <= 8 ? ' g8' : ''}${row.me ? ' me' : ''}${cos}" data-player="${row.me ? 'me' : escapeHtml(row.name)}" tabindex="0" role="button" title="${escapeHtml(div.emoji + ' ' + div.name)}">
       <span class="league-pos">${row.pos}</span>
@@ -7303,6 +7364,7 @@ function renderLeague() {
       <span class="league-pts">${row.points}</span>
       <span class="league-w">${row.wins}</span>
       <span class="league-l">${row.losses}</span>
+      <span class="league-wr">${wr}%</span>
     </div>`;
   }).join('');
 }
@@ -10007,6 +10069,17 @@ function populateEliminationCard(data) {
   setText('elimKills', String((data && data.kills) || 0));
   setText('elimTime', formatTime(Number(data && data.survivalTime) || 0));
   setText('elimCoins', `+${Math.max(0, Number(data && data.coinsEarned) || 0)}`);
+  const rankedEl = document.getElementById('elimRanked');
+  if (rankedEl) {
+    let delta = null;
+    if (match.rankedResult && match.rankedResult.eligible !== false) delta = match.rankedResult.delta;
+    else if (placement === 1) delta = 3;
+    else if (placement <= 3) delta = 0;
+    else if (placement <= 8) delta = -1;
+    else delta = -2;
+    rankedEl.textContent = delta > 0 ? `+${delta} PTS` : delta === 0 ? '0 PTS' : `${delta} PTS`;
+    rankedEl.style.color = delta > 0 ? '#6ee7b7' : delta === 0 ? '#cbd5e1' : '#fca5a5';
+  }
   drawEliminationPortrait(data, info);
 }
 

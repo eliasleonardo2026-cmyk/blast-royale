@@ -323,6 +323,180 @@ function roomCode() {
    cadeiras conforme a capacidade do modo de time. */
 const ROLE_ORDER = ['host', 'guest', 'M3', 'M4', 'M5', 'M6'];
 
+/* =========================================================================
+   RANKING AUTORITATIVO (servidor)
+   - Pontos calculados SOMENTE aqui; o cliente nunca envia delta.
+   - Persistido em data/ranked-points.json (fallback local) e espelhado no
+     Firestore pelo cliente autenticado.
+   - Só conta Google (verificada via Identity Toolkit) e fila pública.
+   ========================================================================= */
+const FIREBASE_API_KEY = 'AIzaSyCH9HIOfvcsL5eoCBt0BmscW-cBQwF_Q9Q';
+const RANKED_FILE = path.join(__dirname, 'data', 'ranked-points.json');
+let rankedStore = {};
+try { rankedStore = JSON.parse(fs.readFileSync(RANKED_FILE, 'utf8')) || {}; } catch (e) { rankedStore = {}; }
+let rankedSaveTimer = null;
+function saveRankedStore() {
+  clearTimeout(rankedSaveTimer);
+  rankedSaveTimer = setTimeout(() => {
+    try {
+      fs.mkdirSync(path.dirname(RANKED_FILE), { recursive: true });
+      fs.writeFileSync(RANKED_FILE, JSON.stringify(rankedStore));
+    } catch (e) { /* disco indisponível: mantém em memória */ }
+  }, 800);
+  if (rankedSaveTimer.unref) rankedSaveTimer.unref();
+}
+function rankedRowOf(uid) {
+  const row = rankedStore[uid] || { points: 0, wins: 0, matches: 0, name: '', updated: 0 };
+  return {
+    points: Math.max(0, Math.floor(Number(row.points) || 0)),
+    wins: Math.max(0, Math.floor(Number(row.wins) || 0)),
+    matches: Math.max(0, Math.floor(Number(row.matches) || 0)),
+    name: String(row.name || '').slice(0, 24),
+    updated: Number(row.updated) || 0
+  };
+}
+function applyRankedDelta(uid, delta, opts = {}) {
+  if (!uid) return null;
+  const row = rankedRowOf(uid);
+  row.points = Math.max(0, row.points + Math.floor(Number(delta) || 0));
+  if (opts.win) row.wins += 1;
+  row.matches += 1;
+  if (opts.name) row.name = String(opts.name).slice(0, 24);
+  row.updated = Date.now();
+  rankedStore[uid] = row;
+  saveRankedStore();
+  return { ...row, delta: Math.floor(Number(delta) || 0) };
+}
+const identityCache = new Map();
+async function verifyIdentity(body) {
+  const rawUid = String((body && body.uid) || '').slice(0, 64);
+  const token = String((body && body.idToken) || '').slice(0, 4096);
+  if (token && typeof fetch === 'function') {    const cached = identityCache.get(token);
+    if (cached && cached.exp > Date.now()) return cached;
+    try {
+      const res = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + FIREBASE_API_KEY, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken: token })
+      });
+      const data = await res.json();
+      const user = data && Array.isArray(data.users) ? data.users[0] : null;
+      if (user && user.localId) {
+        const providers = (user.providerUserInfo || []).map(p => p.providerId);
+        const out = { uid: user.localId, google: providers.includes('google.com'), exp: Date.now() + 600000 };
+        identityCache.set(token, out);
+        return out;
+      }
+    } catch (e) { /* token inválido/offline: cai no modo anônimo */ }
+  }
+  if (!token && process.env.RANKED_TRUST_CLIENT === '1' && body && body.google && rawUid) {
+    return { uid: rawUid, google: true };
+  }
+  return { uid: rawUid, google: false };
+}
+/* Registra os humanos elegíveis no instante em que a partida começa.
+   Bots nunca entram; salas privadas e convidados anônimos ficam fora. */
+function registerRankedPlayers(room) {
+  if (!room || !room.ranked) return;
+  room.rankedPlayers = {};
+  for (const r in room.peers) {
+    const peer = room.peers[r];
+    if (peer && peer.uid && peer.google) {
+      room.rankedPlayers[r] = {
+        uid: peer.uid, google: true, name: peer.name || '', alive: true, left: false
+      };
+    }
+  }
+  if (process.env.RANKED_DEBUG === '1') console.log('[ranked] start', room.code, Object.keys(room.rankedPlayers));
+}
+
+function rankedPointsForPlacement(placement, humanCount) {
+  if (placement === 1) return humanCount > 1 ? 4 : 3;
+  if (placement <= 3) return 0;
+  if (placement <= 8) return -1;
+  return -2;
+}
+function sendRankedSync(room, role) {
+  const peer = room && room.peers ? room.peers[role] : null;
+  if (!peer) return;
+  const payload = { t: 'ranked', sync: true };
+  if (!room.ranked) {
+    payload.eligible = false;
+    payload.reason = 'private';
+  } else if (peer.uid && peer.google) {
+    const row = rankedRowOf(peer.uid);
+    payload.eligible = true;
+    payload.points = row.points;
+    payload.wins = row.wins;
+    payload.matches = row.matches;
+  } else {
+    payload.eligible = false;
+    payload.reason = 'anonymous';
+  }
+  sendToPeer(room, role, { ranked: payload });
+}
+function applyRankedResults(room, snap) {
+  if (!room || !room.ranked || room.rankedApplied) return;
+  room.rankedApplied = true;
+  if (process.env.RANKED_DEBUG === '1') console.log('[ranked] apply', room.code, Object.keys(room.rankedPlayers || {}));
+  const st = room.arena && room.arena.state;
+  if (!st) return;
+  const elimByFighter = new Map();
+  (st.eliminations || []).forEach(ev => elimByFighter.set(ev.victimId, ev.placement));
+  const finalPlacements = st.placements || {};
+  const alive = st.fighters.filter(f => f.alive && !f.downed);
+  const winnerTeam = snap && snap.w;
+  const humanCount = Object.keys(room.rankedPlayers).filter(role => {
+    const rp = room.rankedPlayers[role];
+    return rp && rp.uid && rp.google && !rp.left;
+  }).length;
+  Object.keys(room.rankedPlayers).forEach(role => {
+    const rp = room.rankedPlayers[role];
+    if (!rp || !rp.uid || !rp.google || rp.left) return;
+    const idx = indexByRole(role);
+    const f = st.fighters[idx];
+    if (!f) return;
+    let placement = null;
+    if (finalPlacements[f.id]) placement = finalPlacements[f.id];
+    else if (elimByFighter.has(f.id)) placement = elimByFighter.get(f.id);
+    else if (f.alive && !f.downed && f.team === winnerTeam) placement = 1;
+    else placement = Math.max(2, alive.length + 1);
+    const delta = rankedPointsForPlacement(placement, humanCount);
+    const row = applyRankedDelta(rp.uid, delta, { win: placement === 1, name: rp.name });
+    if (!row) return;
+    rp.points = row.points;
+    rp.delta = delta;
+    rp.placement = placement;
+    sendToPeer(room, role, { ranked: {
+        t: 'ranked', delta, points: row.points, wins: row.wins, matches: row.matches,
+        placement, reason: 'match', eligible: true
+      }
+    });
+  });
+}
+function rankedQuit(room, role, reason) {
+  if (!room || !room.ranked || room.rankedApplied) return null;
+  // Só pune abandono depois que a partida realmente começou.
+  if (room.state !== 'playing') return null;
+  const rp = room.rankedPlayers ? room.rankedPlayers[role] : null;
+  if (!rp || !rp.uid || !rp.google || rp.left) return;
+  const idx = indexByRole(role);
+  const f = room.arena && room.arena.state ? room.arena.state.fighters[idx] : null;
+  if (!f || !f.alive || f.downed) return; // já eliminado: saída não pune
+  rp.left = true;
+  const row = applyRankedDelta(rp.uid, -2, { name: rp.name });
+  if (!row) return null;
+  rp.points = row.points;
+  rp.delta = -2;
+  const payload = {
+    t: 'ranked', delta: -2, points: row.points, wins: row.wins, matches: row.matches,
+    placement: null, reason: reason || 'quit', eligible: true
+  };
+  sendToPeer(room, role, { ranked: payload });
+  return payload;
+}
+
+
 function roleByIndex(i) { return ROLE_ORDER[i] || ('M' + (i + 1)); }
 function indexByRole(r) {
   if (r === 'host') return 0;
@@ -331,7 +505,7 @@ function indexByRole(r) {
   return m ? (Number(m[1]) - 1) : -1;
 }
 
-function newRoom(name, mode = '1v1') {
+function newRoom(name, mode = '1v1', opts = {}) {
   const capacity = mode === '2v2' ? 4 : mode === '3v3' ? 6 : 2;
   const code = roomCode();
   const roleNames = ROLE_ORDER.slice(0, capacity);
@@ -344,6 +518,8 @@ function newRoom(name, mode = '1v1') {
     code, mode, capacity,
     created: Date.now(), updated: Date.now(), seq: 0,
     state: 'lobby', countdownEndsAt: 0, countdownRemaining: 0, lastCountdownSnap: 0,
+    ranked: !!opts.ranked, private: !!opts.private,
+    rankedPlayers: {}, rankedApplied: false,
     peers, sockets, messages, polls, goneTimers,
     closed: false
   };
@@ -550,6 +726,7 @@ function schedulePeerCheck(room, role) {
     if (room.closed) return;
     if (!room.peers[role]) return;            // já saiu via /leave
     if (peerHasTransport(room, role)) return; // reconectou dentro da janela
+    rankedQuit(room, role, 'disconnect');
     room.peers[role] = null;
     room.updated = Date.now();
     broadcastSockets(room, { peers: peersInfo(room) });
@@ -575,6 +752,18 @@ function sendToSockets(room, role, payload) {
     }
   });
   return sent;
+}
+
+/* Entrega para socket quando existir; senão enfileira para o /poll legado. */
+function sendToPeer(room, role, payload) {
+  if (sendToSockets(room, role, payload)) return true;
+  const queue = room.messages[role];
+  if (!queue) return false;
+  room.seq += 1;
+  queue.push({ seq: room.seq, data: JSON.stringify(payload), ts: Date.now() });
+  if (queue.length > MAX_QUEUE) queue.splice(0, queue.length - MAX_QUEUE);
+  flushPolls(room, role);
+  return true;
 }
 
 function broadcastSockets(room, payload) {
@@ -634,6 +823,8 @@ function handleArenaMessage(room, fromRole, msg) {
       room.countdownEndsAt = Date.now() + 3000;
       room.countdownRemaining = 3;
       room.lastCountdownSnap = 0;
+      room.rankedApplied = false;
+      room.rankedPlayers = {};
       // Partida começou: zera os PRONTOs para a revanche exigir de novo.
       for (const r in room.peers) if (room.peers[r]) room.peers[r].ready = false;
       broadcastSockets(room, { peers: peersInfo(room) });
@@ -674,6 +865,7 @@ if (createArena) {
           room.state = 'playing';
           room.countdownRemaining = 0;
           arena.lastTick = now;
+          registerRankedPlayers(room);
           try { broadcastArena(room, roomArenaSnapshot(room)); }
           catch (err) { console.error('arena countdown end:', err.message); }
           return;
@@ -695,6 +887,9 @@ if (createArena) {
       let snap = null;
       try { snap = roomArenaSnapshot(room); broadcastArena(room, snap); }
       catch (err) { console.error('arena snapshot:', err.message); }
+      if (snap && snap.e) {
+        try { applyRankedResults(room, snap); } catch (err) { console.error('ranked:', err.message); }
+      }
       // MATA-MATA: o servidor decide o resultado lendo o SEU próprio snapshot
       // final (o host não envia mais snapshots — antes o observer nunca rodava
       // e a chave nunca avançava de rodada).
@@ -790,10 +985,14 @@ function matchmake(ticket) {
     e !== ticket && !e.matched && now - e.lastSeen < QUEUE_STALE_MS && e.name !== ticket.name
   );
   if (!other) return false;
-  const room = newRoom(other.name);
+  const room = newRoom(other.name, '1v1', { ranked: true });
+  room.peers.host.uid = other.uid || '';
+  room.peers.host.google = !!other.google;
   room.peers.guest = {
     token: crypto.randomBytes(16).toString('hex'),
     name: ticket.name,
+    uid: ticket.uid || '',
+    google: !!ticket.google,
     since: now
   };
   ticket.matched = { code: room.code, role: 'guest', token: room.peers.guest.token, peers: peersInfo(room) };
@@ -968,11 +1167,15 @@ function bracketMatchmake(ticket) {
     String(e.opponent || '').toLowerCase() === mine
   );
   if (!other) return false;
-  const room = newRoom(other.name);
+  const room = newRoom(other.name, '1v1', { ranked: true });
   room.bracketSlot = ticket.slot;
+  room.peers.host.uid = other.uid || '';
+  room.peers.host.google = !!other.google;
   room.peers.guest = {
     token: crypto.randomBytes(16).toString('hex'),
     name: ticket.name,
+    uid: ticket.uid || '',
+    google: !!ticket.google,
     since: now
   };
   bracketRooms.set(room.code, {
@@ -1096,9 +1299,12 @@ async function handleApi(req, res, url) {
     queuePrune();
     const body = await readBody(req);
     const name = sanitizeName(body.name, 'Jogador');
+    const ident = await verifyIdentity(body);
     const ticket = {
       id: crypto.randomBytes(12).toString('hex'),
       name,
+      uid: ident.uid,
+      google: ident.google,
       since: Date.now(),
       lastSeen: Date.now(),
       matched: null,
@@ -1212,11 +1418,14 @@ async function handleApi(req, res, url) {
     if (!seeds.some(s => String(s).trim().toLowerCase() === name.trim().toLowerCase())) {
       return sendJson(res, 403, { ok: false, error: 'not-qualified' });
     }
+    const bracketIdent = await verifyIdentity(body);
     const ticket = {
       id: crypto.randomBytes(12).toString('hex'),
       slot,
       name,
       opponent,
+      uid: bracketIdent.uid,
+      google: bracketIdent.google,
       since: Date.now(),
       lastSeen: Date.now(),
       matched: null,
@@ -1304,8 +1513,12 @@ async function handleApi(req, res, url) {
     if (!rateLimit('rooms:' + ip, 12, 60000)) return sendJson(res, 429, { ok: false, error: 'rate-limited' });
     const body = await readBody(req);
     const mode = body.mode === '2v2' || body.mode === '3v3' ? body.mode : '1v1';
-    const room = newRoom(body.name, mode);
+    const room = newRoom(body.name, mode, { private: true, ranked: false });
+    const ident = await verifyIdentity(body);
+    room.peers.host.uid = ident.uid;
+    room.peers.host.google = ident.google;
     room.peers.host.avatar = sanitizeAvatar(body.avatar);
+    sendRankedSync(room, 'host');
     return sendJson(res, 201, {
       ok: true,
       code: room.code,
@@ -1327,16 +1540,20 @@ async function handleApi(req, res, url) {
     const freeRole = firstFreeRole(room);
     if (!freeRole) return sendJson(res, 409, { ok: false, error: 'room-full' });
     const index = indexByRole(freeRole);
+    const ident = await verifyIdentity(body);
     room.peers[freeRole] = {
       token: crypto.randomBytes(16).toString('hex'),
       name: sanitizeName(body.name, freeRole === 'guest' ? 'Guest' : 'Player'),
       avatar: sanitizeAvatar(body.avatar),
+      uid: ident.uid,
+      google: ident.google,
       since: Date.now()
     };
     room.updated = Date.now();
     cancelPeerGone(room, freeRole);
     flushPolls(room, 'host');
     broadcastSockets(room, { peers: peersInfo(room) });
+    sendRankedSync(room, freeRole);
     return sendJson(res, 200, {
       ok: true, code: room.code, mode: room.mode, capacity: room.capacity,
       role: freeRole, index, team: teamForIndex(index, room.capacity),
@@ -1395,6 +1612,7 @@ async function handleApi(req, res, url) {
     const role = peerRole(room, body.token);
     if (!role) return sendJson(res, 403, { ok: false, error: 'invalid-token' });
     cancelPeerGone(room, role);
+    const quitRanked = rankedQuit(room, role, 'quit');
     room.peers[role] = null;
     room.updated = Date.now();
     broadcastSockets(room, { peers: peersInfo(room) });
@@ -1405,7 +1623,7 @@ async function handleApi(req, res, url) {
       flushPolls(room, 'host');
       if (!room.peers.host) closeRoom(room, 'empty');
     }
-    return sendJson(res, 200, { ok: true, other });
+    return sendJson(res, 200, { ok: true, other, ranked: quitRanked || null });
   }
 
   if (parts[1] === 'rooms' && parts.length === 3 && req.method === 'GET') {
@@ -1610,6 +1828,7 @@ if (WebSocketServer) {
     room.updated = Date.now();
     cancelPeerGone(room, role);
     try { ws.send(JSON.stringify({ peers: peersInfo(room), role, joined: true })); } catch (err) { /* ignore */ }
+    sendRankedSync(room, role);
     drainQueue(room, role, ws);
   }
 

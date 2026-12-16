@@ -4,9 +4,9 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>Blast Royale — Tactical Bomb Arena</title>
-<link rel="stylesheet" href="tailwind.css?v=135" />
-<link rel="stylesheet" href="style.css?v=135" />
-<link rel="stylesheet" href="ui-extra.css?v=135" />
+<link rel="stylesheet" href="tailwind.css?v=136" />
+<link rel="stylesheet" href="style.css?v=136" />
+<link rel="stylesheet" href="ui-extra.css?v=136" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,600;0,700;1,700&family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
@@ -264,6 +264,7 @@
       <span>💀 <b id="elimKills">0</b> abates</span>
       <span>⏱️ <b id="elimTime">00:00</b></span>
       <span>💰 <b id="elimCoins">+0</b></span>
+      <span>🏆 <b id="elimRanked">—</b></span>
     </div>
     <div class="elim-actions">
       <button id="btnElimWatch" type="button" class="elim-watch">Assistir Partida</button>
@@ -652,7 +653,7 @@
       <div class="lobby-section-body hidden" data-lobby-body="league">
         <div class="league-panel">
           <div class="league-legend"><span class="league-g8-dot"></span><span data-i18n="leagueG8">G8 — classificados ao mata-mata</span></div>
-          <p class="league-note" data-i18n="leagueNote">Só partidas ONLINE PvP pontuam. Treinos contra bots não alteram esta tabela.</p>
+          <p class="league-note" data-i18n="leagueNote">Partidas Ilimitadas vs. Bots Inteligentes (80%) • 1º: +3 pts | 2º–3º: 0 | 4º–8º: -1 | 9º–16º: -2 • Apenas jogadores reais no ranking</p>
           <div id="leagueTable" class="league-table"></div>
         </div>
       </div>
@@ -1223,6 +1224,7 @@
     </div>
     <div id="endXpLine" class="end-xp">⭐ +0 XP</div>
     <div id="endLeagueLine" class="end-league hidden"></div>
+    <div id="endRankedLine" class="end-ranked hidden"></div>
     <div id="endTrainingLine" class="end-training hidden"></div>
     <div id="endEventLine" class="end-event hidden"></div>
     <div id="endBracketLine" class="end-bracket hidden"></div>
@@ -1448,11 +1450,11 @@
   </div>
 </div>
 
-<script src="characters.js?v=135"></script>
-    <script src="script.js?v=135"></script>
-<script src="script2.js?v=135"></script>
-<script src="firebase-sync.js?v=135"></script>
-<script src="social.js?v=135"></script>
+<script src="characters.js?v=136"></script>
+    <script src="script.js?v=136"></script>
+<script src="script2.js?v=136"></script>
+<script src="firebase-sync.js?v=136"></script>
+<script src="social.js?v=136"></script>
 <!-- Filtros SVG para simulação de daltonismo (acessibilidade) -->
 <svg width="0" height="0" style="position:absolute">
   <defs>

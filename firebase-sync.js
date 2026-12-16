@@ -98,6 +98,7 @@
       leaguePoints: Math.max(0, Math.floor(Number(x.leaguePoints) || 0)),
       rankedWins: Math.max(0, Math.floor(Number(x.rankedWins) || 0)),
       rankedLosses: Math.max(0, Math.floor(Number(x.rankedLosses) || 0)),
+      rankedMatches: Math.max(0, Math.floor(Number(x.rankedMatches) || 0)),
       trophies: Math.max(0, Math.floor(Number(x.trophies) || 0))
     };
   }
@@ -106,18 +107,21 @@
     return compOfRaw(p && p.competitive);
   }
 
-  // A regra do Firestore aceita no máximo +3 pts, +1 vitória/derrota e
-  // troféus entre -22 e +30 por gravação. O excedente fica para as próximas
-  // janelas de 60 s; enviar o total de uma vez seria rejeitado para sempre.
+  // A regra do Firestore aceita um passo por gravação. O ranking oficial agora
+  // permite +4 (vitória com outro humano), 0 e quedas de -1/-2. O excedente
+  // fica para as próximas janelas de 60 s.
   function clampToStep(target, base) {
     if (!base) return target;
     let wins = target.rankedWins, losses = target.rankedLosses;
     // A regra não aceita vitória e derrota no mesmo avanço.
     if (wins > base.rankedWins && losses > base.rankedLosses) losses = base.rankedLosses;
+    const targetMatches = Math.max(target.rankedMatches || 0, target.rankedWins + target.rankedLosses);
+    const baseMatches = Math.max(base.rankedMatches || 0, base.rankedWins + base.rankedLosses);
     return {
-      leaguePoints: Math.max(base.leaguePoints, Math.min(target.leaguePoints, base.leaguePoints + 3)),
+      leaguePoints: Math.max(0, Math.max(base.leaguePoints - 2, Math.min(target.leaguePoints, base.leaguePoints + 4))),
       rankedWins: Math.min(wins, base.rankedWins + 1),
       rankedLosses: Math.min(losses, base.rankedLosses + 1),
+      rankedMatches: Math.min(targetMatches, baseMatches + 1),
       trophies: Math.max(base.trophies - 22, Math.min(target.trophies, base.trophies + 30))
     };
   }
@@ -252,11 +256,17 @@
       const c = d.competitive || {};
       const nome = String(d.nick || d.name || '').trim();
       if (!nome) return;
+      const wins = Math.max(0, Math.floor(Number(c.rankedWins) || 0));
+      const losses = Math.max(0, Math.floor(Number(c.rankedLosses) || 0));
+      const matches = Math.max(wins + losses, Math.floor(Number(c.rankedMatches) || 0));
       rows.push({
         id: doc.id, name: nome, avatar: d.avatar || '🐍',
         points: Math.max(0, Math.floor(Number(c.leaguePoints) || 0)),
-        wins: Math.max(0, Math.floor(Number(c.rankedWins) || 0)),
-        losses: Math.max(0, Math.floor(Number(c.rankedLosses) || 0)),
+        wins,
+        losses,
+        matches,
+        winRate: matches > 0 ? Math.round((wins / matches) * 100) : 0,
+        isBot: !!d.isBot,
         trophies: Math.max(0, Math.floor(Number(c.trophies) || 0)),
         cosmeticRank: typeof d.cosmeticRank === 'string' ? d.cosmeticRank : ''
       });
@@ -599,6 +609,54 @@
     } catch (e) { return { ok: false, error: (e && e.code) || 'db' }; }
   }
 
+  async function getIdToken(force = false) {
+    try {
+      if (auth && auth.currentUser) return await auth.currentUser.getIdToken(force);
+    } catch (e) {}
+    return null;
+  }
+
+  // Aplica o resultado do ranking calculado NO SERVIDOR. O cliente só espelha
+  // no Firestore; nunca inventa delta.
+  async function saveRankedNow(payload) {
+    if (!state.ready || !db || !state.uid || !payload || payload.eligible === false) return false;
+    // Só conta Google entra na Tabela Oficial.
+    if (!auth || !auth.currentUser || auth.currentUser.isAnonymous) return false;
+    const comp = compOfRaw({
+      leaguePoints: payload.points,
+      rankedWins: payload.wins,
+      rankedLosses: Math.max(0, (Number(payload.matches) || 0) - (Number(payload.wins) || 0)),
+      rankedMatches: payload.matches,
+      trophies: (window.GameState && GameState.state.profile.competitive.trophies) || 0
+    });
+    const write = (c) => withTimeout(db.collection('users').doc(state.uid).set({
+      competitive: c,
+      rankedAt: firebase.firestore.FieldValue.serverTimestamp()
+    }, { merge: true }), 10000);
+    try {
+      await write(comp);
+      state.lastComp = comp;
+      state.hasCloudDoc = true;
+      state.compLocked = false;
+      return true;
+    } catch (e) {
+      // Regra antiga (+3/gravação) pode rejeitar +4/-2: grava o passo aceito e
+      // o restante segue no próximo save. O servidor continua sendo a verdade.
+      try {
+        const base = compOfRaw(state.lastComp || {});
+        const stepped = clampToStep(comp, base);
+        await write(stepped);
+        state.lastComp = stepped;
+        state.hasCloudDoc = true;
+        state.compLocked = false;
+        return true;
+      } catch (e2) {
+        state.lastError = 'ranked:' + (e2 && e2.code || 'error');
+        return false;
+      }
+    }
+  }
+
   window.FirebaseSync = {
     get ready() { return state.ready; },
     get uid() { return state.uid; },
@@ -612,6 +670,7 @@
     get linked() { return !!(auth && auth.currentUser); },
     saveProfileNow, reportPlayer, refreshText, init,
     loginWithGoogle, signOutAccount,
+    getIdToken, saveRankedNow,
     findUserByNick, sendFriendRequest, acceptRequest, declineRequest, removeFriend,
     listenFriends, listenFriendRequests, listenMessages, sendMessage, dmIdOf,
     callIdOf, sendCallSignal, listenCallSignals, setCallMeta, listenCallMeta,

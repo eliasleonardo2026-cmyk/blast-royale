@@ -112,6 +112,45 @@ async function netApi(p, body, method = 'POST', timeoutMs = 8000) {
   }
 }
 
+async function netIdentityPayload() {
+  const fs = window.FirebaseSync;
+  if (!fs) return {};
+  try {
+    const idToken = fs.getIdToken ? await fs.getIdToken() : null;
+    return { uid: fs.uid || '', google: !!fs.isGoogle, idToken: idToken || '' };
+  } catch (e) {
+    return { uid: fs.uid || '', google: !!fs.isGoogle, idToken: '' };
+  }
+}
+
+function netOnRanked(msg) {
+  if (!msg || typeof msg !== 'object') return;
+  if (msg.sync) {
+    if (msg.eligible !== false && window.GameState && GameState.applyRanked) GameState.applyRanked(msg);
+    return;
+  }
+  if (msg.eligible === false) {
+    match.rankedResult = { eligible: false, reason: msg.reason || 'anonymous' };
+    return;
+  }
+  const comp = (window.GameState && GameState.applyRanked) ? GameState.applyRanked(msg) : null;
+  match.rankedResult = {
+    eligible: true,
+    delta: Number(msg.delta) || 0,
+    points: comp ? comp.leaguePoints : Number(msg.points) || 0,
+    placement: msg.placement || null,
+    reason: msg.reason || 'match'
+  };
+  if (window.FirebaseSync && FirebaseSync.saveRankedNow) FirebaseSync.saveRankedNow(msg);
+  const endModal = document.getElementById('endModal');
+  if (endModal && !endModal.classList.contains('hidden') && typeof renderEndRankedLine === 'function') renderEndRankedLine(false);
+  if (typeof updateSpectateCard === 'function') updateSpectateCard();
+  if (msg.delta) {
+    const txt = (msg.delta > 0 ? '+' : '') + msg.delta + ' PTS';
+    if (typeof showToast === 'function') showToast('🏆 ' + txt);
+  }
+}
+
 const NET_GRACE_MS = 12000;
 const NET_REMATCH_WAIT_MS = 15000;
 
@@ -1107,6 +1146,7 @@ function netServerSocketFrame(data) {
   }
 
   if (frame.tacping) { netOnTacPing(frame.tacping); }
+  if (frame.ranked) { netOnRanked(frame.ranked); }
   if (frame.chat) { netOnChat(frame.chat); }
   if (frame.pings) {
     netServer.pings = frame.pings;
@@ -1423,7 +1463,8 @@ async function netServerCreateRoom() {
   try {
     netServerStopPoll();
     net.role = 'host';
-    const room = await netApi('/api/rooms', { name: (GameState.state.profile.nick || 'Host').slice(0, 24), mode: netServer.mode, avatar: GameState.state.profile.avatar || '🐍' });
+    const ident = await netIdentityPayload();
+    const room = await netApi('/api/rooms', { name: (GameState.state.profile.nick || 'Host').slice(0, 24), mode: netServer.mode, avatar: GameState.state.profile.avatar || '🐍', ...ident });
     netServer.code = room.code;
     netServer.token = room.token;
     netServer.role = 'host';
@@ -1463,7 +1504,7 @@ async function netServerJoinRoom(rawCode) {
   netServer.manualOpen = false;
   try {
     netServerStopPoll();
-    const joined = await netApi(`/api/rooms/${code}/join`, { name: (GameState.state.profile.nick || 'Guest').slice(0, 24), avatar: GameState.state.profile.avatar || '🐍' });
+    const joined = await netApi(`/api/rooms/${code}/join`, { name: (GameState.state.profile.nick || 'Guest').slice(0, 24), avatar: GameState.state.profile.avatar || '🐍', ...(await netIdentityPayload()) });
     netServer.code = joined.code;
     netServer.token = joined.token;
     netServer.role = 'guest';
@@ -1712,7 +1753,7 @@ async function quickMatchSearch() {
   matchmaking.tick = setInterval(tickText, 1000);
   quickMatchUI();
   try {
-    const data = await netApi('/api/matchmaking/join', { name });
+    const data = await netApi('/api/matchmaking/join', { name, ...(await netIdentityPayload()) });
     if (!matchmaking.polling) return;
     matchmaking.ticket = data.ticket || '';
     if (data.state === 'matched' && data.room) { quickMatchEnter(data.room); return; }
@@ -1819,7 +1860,7 @@ async function bracketDuelSearch(slot, rival) {
   bracketDuelTick();
   showToast((dict.bracketWaitRival || '⏳ {rival} também precisa tocar em Jogar a Chave.').replace('{rival}', rival));
   try {
-    const join = () => netApi('/api/bracket/join', { slot, name, opponent: rival });
+    const join = async () => netApi('/api/bracket/join', { slot, name, opponent: rival, ...(await netIdentityPayload()) });
     let data;
     try {
       data = await join();

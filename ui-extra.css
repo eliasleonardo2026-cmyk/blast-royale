@@ -186,7 +186,7 @@ body.spectating #floatingJoystickContainer { display: none !important; }
 .league-g8-dot { width: 0.75rem; height: 0.3rem; border-radius: 999px; background: #10b981; box-shadow: 0 0 8px rgba(16, 185, 129, 0.7); }
 .league-table { display: flex; flex-direction: column; gap: 0.18rem; }
 .league-row {
-  display: grid; grid-template-columns: 1.5rem 1fr 2.1rem 1.6rem 1.6rem; align-items: center; gap: 0.3rem;
+  display: grid; grid-template-columns: 1.5rem 1fr 2.1rem 1.4rem 1.4rem 2.2rem; align-items: center; gap: 0.25rem;
   padding: 0.38rem 0.45rem; border-radius: 0.55rem; background: rgba(15, 23, 42, 0.72);
   border-left: 3px solid transparent; font-size: 0.68rem;
 }
@@ -200,6 +200,7 @@ body.spectating #floatingJoystickContainer { display: none !important; }
 .league-pts { font-family: 'Chakra Petch', sans-serif; font-weight: 800; color: #fcd34d; text-align: center; }
 .league-w, .league-l { text-align: center; font-weight: 700; color: #94a3b8; }
 .league-w { color: #6ee7b7; }
+.league-wr { text-align: center; font-weight: 800; color: #7dd3fc; font-size: 0.58rem; }
 
 /* ---------- Mata-mata ---------- */
 .bracket-panel { background: rgba(2, 6, 23, 0.55); border: 1px solid #1e293b; border-radius: 1rem; padding: 0.7rem; }
@@ -1324,3 +1325,8 @@ body.elimination-flow #hintText { display: none !important; }
 .keybind-actions button { flex: 1; padding: 0.45rem; border-radius: 0.55rem; border: 1px solid #475569; background: #1e293b; color: #e2e8f0; font-size: 0.55rem; font-weight: 900; cursor: pointer; }
 .keybind-actions button.primary { background: #10b981; color: #052e16; border-color: #34d399; }
 .keybind-hint { font-size: 0.5rem; color: #64748b; margin: 0; text-align: center; }
+.end-ranked { font-size: 0.62rem; font-weight: 900; letter-spacing: 0.08em; padding: 0.3rem 0.6rem; border-radius: 999px; background: rgba(15,23,42,0.8); border: 1px solid #334155; }
+.end-ranked.hidden { display: none; }
+.end-ranked.up { color: #6ee7b7; border-color: rgba(52,211,153,0.6); }
+.end-ranked.neutral { color: #cbd5e1; }
+.end-ranked.down { color: #fca5a5; border-color: rgba(248,113,113,0.6); }
