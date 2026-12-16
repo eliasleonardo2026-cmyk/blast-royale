@@ -383,16 +383,21 @@ async function verifyIdentity(body) {
       const user = data && Array.isArray(data.users) ? data.users[0] : null;
       if (user && user.localId) {
         const providers = (user.providerUserInfo || []).map(p => p.providerId);
-        const out = { uid: user.localId, google: providers.includes('google.com'), exp: Date.now() + 600000 };
+        const out = {
+          uid: user.localId,
+          google: providers.includes('google.com'),
+          email: String(user.email || '').slice(0, 160),
+          exp: Date.now() + 600000
+        };
         identityCache.set(token, out);
         return out;
       }
     } catch (e) { /* token inválido/offline: cai no modo anônimo */ }
   }
   if (!token && process.env.RANKED_TRUST_CLIENT === '1' && body && body.google && rawUid) {
-    return { uid: rawUid, google: true };
+    return { uid: rawUid, google: true, email: String((body && body.email) || '').slice(0, 160) };
   }
-  return { uid: rawUid, google: false };
+  return { uid: rawUid, google: false, email: '' };
 }
 /* Registra os humanos elegíveis no instante em que a partida começa.
    Bots nunca entram; salas privadas e convidados anônimos ficam fora. */
@@ -403,7 +408,8 @@ function registerRankedPlayers(room) {
     const peer = room.peers[r];
     if (peer && peer.uid && peer.google) {
       room.rankedPlayers[r] = {
-        uid: peer.uid, google: true, name: peer.name || '', alive: true, left: false
+        uid: peer.uid, google: true, email: String(peer.email || '').slice(0, 160),
+        name: peer.name || '', alive: true, left: false
       };
     }
   }
@@ -429,6 +435,9 @@ function sendRankedSync(room, role) {
     payload.points = row.points;
     payload.wins = row.wins;
     payload.matches = row.matches;
+    payload.uid = peer.uid;
+    payload.nome = peer.name || row.name || '';
+    payload.email = String(peer.email || '').slice(0, 160);
   } else {
     payload.eligible = false;
     payload.reason = 'anonymous';
@@ -469,7 +478,8 @@ function applyRankedResults(room, snap) {
     rp.placement = placement;
     sendToPeer(room, role, { ranked: {
         t: 'ranked', delta, points: row.points, wins: row.wins, matches: row.matches,
-        placement, reason: 'match', eligible: true
+        placement, reason: 'match', eligible: true,
+        uid: rp.uid, nome: rp.name || row.name || '', email: String(rp.email || '').slice(0, 160)
       }
     });
   });
@@ -490,7 +500,8 @@ function rankedQuit(room, role, reason) {
   rp.delta = -2;
   const payload = {
     t: 'ranked', delta: -2, points: row.points, wins: row.wins, matches: row.matches,
-    placement: null, reason: reason || 'quit', eligible: true
+    placement: null, reason: reason || 'quit', eligible: true,
+    uid: rp.uid, nome: rp.name || row.name || '', email: String(rp.email || '').slice(0, 160)
   };
   sendToPeer(room, role, { ranked: payload });
   return payload;
@@ -988,11 +999,13 @@ function matchmake(ticket) {
   const room = newRoom(other.name, '1v1', { ranked: true });
   room.peers.host.uid = other.uid || '';
   room.peers.host.google = !!other.google;
+  room.peers.host.email = String(other.email || '').slice(0, 160);
   room.peers.guest = {
     token: crypto.randomBytes(16).toString('hex'),
     name: ticket.name,
     uid: ticket.uid || '',
     google: !!ticket.google,
+    email: String(ticket.email || '').slice(0, 160),
     since: now
   };
   ticket.matched = { code: room.code, role: 'guest', token: room.peers.guest.token, peers: peersInfo(room) };
@@ -1171,11 +1184,13 @@ function bracketMatchmake(ticket) {
   room.bracketSlot = ticket.slot;
   room.peers.host.uid = other.uid || '';
   room.peers.host.google = !!other.google;
+  room.peers.host.email = String(other.email || '').slice(0, 160);
   room.peers.guest = {
     token: crypto.randomBytes(16).toString('hex'),
     name: ticket.name,
     uid: ticket.uid || '',
     google: !!ticket.google,
+    email: String(ticket.email || '').slice(0, 160),
     since: now
   };
   bracketRooms.set(room.code, {
@@ -1305,6 +1320,7 @@ async function handleApi(req, res, url) {
       name,
       uid: ident.uid,
       google: ident.google,
+      email: ident.email || '',
       since: Date.now(),
       lastSeen: Date.now(),
       matched: null,
@@ -1426,6 +1442,7 @@ async function handleApi(req, res, url) {
       opponent,
       uid: bracketIdent.uid,
       google: bracketIdent.google,
+      email: bracketIdent.email || '',
       since: Date.now(),
       lastSeen: Date.now(),
       matched: null,
@@ -1517,6 +1534,7 @@ async function handleApi(req, res, url) {
     const ident = await verifyIdentity(body);
     room.peers.host.uid = ident.uid;
     room.peers.host.google = ident.google;
+    room.peers.host.email = String(ident.email || '').slice(0, 160);
     room.peers.host.avatar = sanitizeAvatar(body.avatar);
     sendRankedSync(room, 'host');
     return sendJson(res, 201, {
@@ -1547,6 +1565,7 @@ async function handleApi(req, res, url) {
       avatar: sanitizeAvatar(body.avatar),
       uid: ident.uid,
       google: ident.google,
+      email: String(ident.email || '').slice(0, 160),
       since: Date.now()
     };
     room.updated = Date.now();

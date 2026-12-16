@@ -127,6 +127,11 @@ function netOnRanked(msg) {
   if (!msg || typeof msg !== 'object') return;
   if (msg.sync) {
     if (msg.eligible !== false && window.GameState && GameState.applyRanked) GameState.applyRanked(msg);
+    // Reconexão/login: espelha o estado autoritativo que ficou no servidor
+    // (ex.: navegador fechou antes de gravar o fim da partida no Firestore).
+    if (msg.eligible !== false && window.FirebaseSync && FirebaseSync.saveRankedNow) {
+      Promise.resolve(FirebaseSync.saveRankedNow(msg)).catch(() => {});
+    }
     return;
   }
   if (msg.eligible === false) {

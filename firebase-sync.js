@@ -35,7 +35,9 @@
     hasCloudDoc: false,   // documento já existe no Firestore (create vs update)
     catchUpTimer: null,   // agenda o envio do excedente competitivo
     lastSavedSig: null,   // assinatura do último perfil gravado (evita gravações repetidas)
-    saveBackoffUntil: 0   // cota do Firestore esgotada: espera antes de tentar de novo
+    saveBackoffUntil: 0,  // cota do Firestore esgotada: espera antes de tentar de novo
+    rankingRuleWarned: false, // regra da coleção ranking negou a escrita (avisa 1x)
+    rankingDisabledUntil: 0 // regra negou: não martela a coleção ranking por 10 min
   };
   let app = null, auth = null, db = null, rtdb = null;
 
@@ -162,15 +164,56 @@
     });
   }
 
+  /* Conta Google de verdade: nunca anônima e, quando o SDK informa os
+     provedores, exige google.com. Bots não têm sessão Firebase, então ficam
+     fora de qualquer gravação de ranking por construção. */
+  function googleUser() {
+    const u = auth && auth.currentUser;
+    if (!u || u.isAnonymous) return null;
+    const providers = Array.isArray(u.providerData) ? u.providerData : [];
+    if (providers.length && !providers.some(p => p && p.providerId === 'google.com')) return null;
+    return u;
+  }
+
+  /* O Firestore é gravado pelo cliente autenticado (não há Admin SDK no
+     servidor). O alvo é sempre auth.currentUser.uid, nunca um uid guardado
+     de outra sessão: as regras também conferem request.auth.uid. */
+  function writeUid() {
+    const u = auth && auth.currentUser;
+    if (u && u.uid) state.uid = u.uid;
+    return state.uid || '';
+  }
+
+  function profileEmail() {
+    const u = googleUser();
+    return u ? String(u.email || '').trim().slice(0, 160) : '';
+  }
+
+  /* ID legível para o painel: "Silva_3Ztrvb". Remove acentos, barras e
+     caracteres que o Firestore não aceita em ID de documento. */
+  function cleanNameForId(nome) {
+    let s = String(nome || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    s = s.replace(/[\\/]/g, ' ').replace(/[^\p{L}\p{N} _-]/gu, '');
+    s = s.replace(/\s+/g, ' ').trim().replace(/ /g, '_');
+    s = s.replace(/_+/g, '_').replace(/^[_.]+|[_.]+$/g, '');
+    return s.slice(0, 40);
+  }
+  function rankingDocId(nome, uid) {
+    const base = cleanNameForId(nome) || 'jogador';
+    const suffix = String(uid || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 6);
+    return suffix ? `${base}_${suffix}` : base;
+  }
+
   function saveProfileNow(force = false) {
     if (!state.ready) return;
     const p = profile();
     const nome = String(p.nick || '').trim();
+    const uid = writeUid();
     // Presença no Realtime DB não depende da cota do Firestore: mantém o
     // "online" dos amigos funcionando mesmo com a cota grátis estourada.
     touchPresence(nome, p.avatar || '🐍');
     if (Date.now() < state.saveBackoffUntil) return; // cota estourada: aguarda
-    if (!nome) return; // sem nick não há documento público
+    if (!nome || !uid) return; // sem nick/uid não há documento público
     const targetComp = competitiveOf(p);
     let competitive = targetComp;
     let compChanged = false;
@@ -178,11 +221,17 @@
       competitive = clampToStep(targetComp, state.lastComp);
       compChanged = JSON.stringify(competitive) !== JSON.stringify(state.lastComp);
     }
+    const email = profileEmail();
+    // Campos de identificação na RAIZ do documento: com eles o painel do
+    // Firebase mostra nome/e-mail/uid logo no topo, sem abrir subcampos.
     const payload = {
       nick: nome,
+      nome,
+      uid,
       avatar: p.avatar || '🐍',
       updatedAt: Date.now()
     };
+    if (email) payload.email = email;
     // Progresso competitivo viaja com rankedAt para as regras validarem o
     // incremento e o intervalo mínimo. Se já houve rejeição, o campo fica de
     // fora até a nova tentativa para não bloquear a economia/cosméticos.
@@ -208,8 +257,19 @@
     const prevSig = state.lastSavedSig;
     state.lastSavedSig = sig; // otimista: evita gravações duplicadas em voo
     try {
-      const ref = db.collection('users').doc(state.uid);
-      Promise.resolve(ref.set(payload, { merge: true })).then(() => {
+      const ref = db.collection('users').doc(uid);
+      const write = (data) => Promise.resolve(ref.set(data, { merge: true }));
+      // Regras antigas com hasOnly() podem não conhecer nome/email/uid: se a
+      // gravação for negada, repete sem os campos novos para não perder o
+      // perfil/economia (o nick continua sendo a identificação pública).
+      write(payload).catch(err => {
+        if ((err && err.code) === 'permission-denied') {
+          const legacy = Object.assign({}, payload);
+          delete legacy.nome; delete legacy.email; delete legacy.uid;
+          return write(legacy);
+        }
+        throw err;
+      }).then(() => {
         state.hasCloudDoc = true;
         if (compChanged) {
           state.lastComp = competitive;
@@ -408,6 +468,22 @@
       state.uid = auth.currentUser.uid;
       state.status = 'online';
       state.ready = true;
+      state.lastSavedSig = null;
+      // Troca de conta: relê o documento da conta Google antes de gravar por
+      // cima, para não misturar o progresso do convidado anterior.
+      try {
+        const doc = await db.collection('users').doc(state.uid).get();
+        if (doc && doc.exists) {
+          state.hasCloudDoc = true;
+          state.lastComp = compOfRaw((doc.data() || {}).competitive);
+          window.GameState.mergeRemoteProfile(doc.data());
+        } else {
+          state.hasCloudDoc = false;
+          state.lastComp = null;
+        }
+      } catch (e) {}
+      // Grava nome/email/uid na raiz de users/{uid} já no login.
+      saveProfileNow(true);
       return { ok: true, isGoogle: !auth.currentUser.isAnonymous, switched };
     } catch (e) {
       const code = (e && e.code) || 'auth';
@@ -430,7 +506,14 @@
     // Após signOut não há usuário anônimo: entra como anônimo de novo.
     try { await auth.signInAnonymously(); } catch (e) {}
     state.uid = auth.currentUser ? auth.currentUser.uid : null;
+    // Conta mudou: não reaproveita assinatura/competitivo da conta anterior.
+    state.lastSavedSig = null;
+    state.lastComp = null;
+    state.hasCloudDoc = false;
+    state.compLocked = false;
     socialRef = 0;
+    // Mantém o documento do modo convidado com nome/uid atualizados.
+    saveProfileNow(true);
   }
 
   /* ------------ AMIGOS & CHAT DE TEXTO (Firestore) ------------ */
@@ -617,11 +700,22 @@
   }
 
   // Aplica o resultado do ranking calculado NO SERVIDOR. O cliente só espelha
-  // no Firestore; nunca inventa delta.
+  // no Firestore; nunca inventa delta. Além de users/{uid}, mantém a coleção
+  // legível `ranking` para o painel do Firebase (nunca para bots).
   async function saveRankedNow(payload) {
-    if (!state.ready || !db || !state.uid || !payload || payload.eligible === false) return false;
-    // Só conta Google entra na Tabela Oficial.
-    if (!auth || !auth.currentUser || auth.currentUser.isAnonymous) return false;
+    if (!state.ready || !db || !payload || payload.eligible === false) return false;
+    // Só conta Google de verdade entra na Tabela Oficial.
+    const user = googleUser();
+    if (!user) return false;
+    const uid = String(user.uid || '');
+    if (!uid) return false;
+    // Defesa extra: o resultado do servidor não pode ser espelhado na conta
+    // de outro uid (troca de conta no meio da partida).
+    if (payload.uid && String(payload.uid) !== uid) return false;
+    state.uid = uid;
+    const nome = String(payload.nome || payload.name || profile().nick || '').trim().slice(0, 24);
+    // E-mail do token Google (fonte principal) ou o verificado pelo servidor.
+    const email = String(user.email || payload.email || '').trim().slice(0, 160);
     const comp = compOfRaw({
       leaguePoints: payload.points,
       rankedWins: payload.wins,
@@ -629,30 +723,112 @@
       rankedMatches: payload.matches,
       trophies: (window.GameState && GameState.state.profile.competitive.trophies) || 0
     });
-    const write = (c) => withTimeout(db.collection('users').doc(state.uid).set({
-      competitive: c,
-      rankedAt: firebase.firestore.FieldValue.serverTimestamp()
-    }, { merge: true }), 10000);
+    // Sync de entrada (login/fila): só regrava se o estado mudou ou se o
+    // documento do painel ainda não existe. Evita uma escrita por conexão.
+    const rankSig = `${comp.leaguePoints}|${comp.rankedWins}|${comp.rankedMatches}`;
+    const sigKey = 'blast-ranking-sig-' + uid;
+    let prevRankSig = null, prevRankDoc = null;
     try {
-      await write(comp);
-      state.lastComp = comp;
+      prevRankSig = localStorage.getItem(sigKey);
+      prevRankDoc = localStorage.getItem('blast-ranking-doc-' + uid);
+    } catch (e) {}
+    if (payload.sync && state.hasCloudDoc
+      && prevRankDoc === rankingDocId(nome, uid) && prevRankSig === rankSig) return true;
+    // Identificação na raiz do users/{uid} também nas atualizações de pontos.
+    const identity = { nome, uid };
+    if (email) identity.email = email;
+    const write = (c, withIdentity) => {
+      const data = {
+        competitive: c,
+        rankedAt: firebase.firestore.FieldValue.serverTimestamp()
+      };
+      if (withIdentity) Object.assign(data, identity);
+      return withTimeout(db.collection('users').doc(uid).set(data, { merge: true }), 10000);
+    };
+    let writtenComp = comp;
+    // Sync repetido (entrar/sair de sala com os mesmos pontos): a nuvem já
+    // está igual, então não gasta outra escrita em users/{uid}.
+    const cloudAlreadyCurrent = !!(payload.sync && state.hasCloudDoc && state.lastComp
+      && JSON.stringify(state.lastComp) === JSON.stringify(comp));
+    if (!cloudAlreadyCurrent) {
+      try {
+        try {
+          await write(comp, true);
+        } catch (e) {
+          // Regra antiga com hasOnly(): repete sem nome/email/uid.
+          if ((e && e.code) !== 'permission-denied') throw e;
+          await write(comp, false);
+        }
+      } catch (e) {
+        // Regra antiga (+3/gravação) pode rejeitar +4/-2: grava o passo aceito e
+        // o restante segue no próximo save. O servidor continua sendo a verdade.
+        try {
+          const base = compOfRaw(state.lastComp || {});
+          const stepped = clampToStep(comp, base);
+          try {
+            await write(stepped, true);
+          } catch (e2) {
+            if ((e2 && e2.code) !== 'permission-denied') throw e2;
+            await write(stepped, false);
+          }
+          state.lastComp = stepped;
+          state.hasCloudDoc = true;
+          state.compLocked = false;
+          writtenComp = stepped;
+        } catch (e2) {
+          state.lastError = 'ranked:' + (e2 && e2.code || 'error');
+          return false;
+        }
+      }
+      state.lastComp = writtenComp;
       state.hasCloudDoc = true;
       state.compLocked = false;
-      return true;
-    } catch (e) {
-      // Regra antiga (+3/gravação) pode rejeitar +4/-2: grava o passo aceito e
-      // o restante segue no próximo save. O servidor continua sendo a verdade.
+    }
+    // Espelho para o painel: melhor esforço. Se a regra da coleção ranking
+    // ainda não existir, o ranking oficial em users/{uid} já está salvo.
+    if (nome && Date.now() >= state.rankingDisabledUntil) {
       try {
-        const base = compOfRaw(state.lastComp || {});
-        const stepped = clampToStep(comp, base);
-        await write(stepped);
-        state.lastComp = stepped;
-        state.hasCloudDoc = true;
-        state.compLocked = false;
-        return true;
-      } catch (e2) {
-        state.lastError = 'ranked:' + (e2 && e2.code || 'error');
-        return false;
+        await writeRankingDoc(nome, email, comp);
+        try { localStorage.setItem(sigKey, rankSig); } catch (e) {}
+      } catch (e) {
+        const code = (e && e.code) || 'error';
+        state.lastError = 'ranking:' + code;
+        if (code === 'permission-denied') state.rankingDisabledUntil = Date.now() + 600000;
+        if (!state.rankingRuleWarned) {
+          state.rankingRuleWarned = true;
+          try {
+            console.warn('[ranking] Firestore recusou a coleção ranking. Libere a escrita para o dono do uid (ver regra de ranking).');
+          } catch (e2) {}
+        }
+      }
+    }
+    return true;
+  }
+
+  // Documento legível no painel: ranking/Silva_3Ztrvb.
+  async function writeRankingDoc(nome, email, comp) {
+    const uid = state.uid;
+    const docId = rankingDocId(nome, uid);
+    const data = {
+      nome,
+      email: email || '',
+      uid,
+      pontos: comp.leaguePoints,
+      vitorias: comp.rankedWins,
+      derrotas: comp.rankedLosses,
+      atualizadoEm: firebase.firestore.FieldValue.serverTimestamp()
+    };
+    await withTimeout(db.collection('ranking').doc(docId).set(data, { merge: true }), 10000);
+    // Nick mudou: remove o documento antigo do MESMO uid para não deixar
+    // jogador duplicado no painel.
+    const key = 'blast-ranking-doc-' + uid;
+    let prev = null;
+    try { prev = localStorage.getItem(key); } catch (e) {}
+    try { localStorage.setItem(key, docId); } catch (e) {}
+    if (prev && prev !== docId) {
+      const suffix = '_' + String(uid).replace(/[^A-Za-z0-9]/g, '').slice(0, 6);
+      if (prev.endsWith(suffix)) {
+        withTimeout(db.collection('ranking').doc(prev).delete(), 10000).catch(() => {});
       }
     }
   }
