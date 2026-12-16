@@ -284,7 +284,6 @@
   function leagueRowsFromSnapshot(snap) {
     const rows = [];
     snap.forEach(doc => {
-      if (doc.id === state.uid) return;
       const d = doc.data() || {};
       const c = d.competitive || {};
       const nome = String(d.nick || d.name || '').trim();
@@ -298,6 +297,9 @@
       const matches = Math.max(wins + losses, Math.floor(Number(c.rankedMatches) || 0));
       rows.push({
         id: doc.id, name: nome, avatar: d.avatar || '🐍',
+        // A própria linha também vem do Firestore (fonte única); assim o
+        // jogador nunca "some" da Tabela por causa de localStorage defasado.
+        isMe: doc.id === state.uid,
         points: Math.max(0, Math.floor(Number(c.leaguePoints) || 0)),
         wins,
         losses,

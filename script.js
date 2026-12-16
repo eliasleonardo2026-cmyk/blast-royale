@@ -1558,6 +1558,7 @@ const GameState = (() => {
       matches,
       winRate: matches > 0 ? Math.round((wins / matches) * 100) : 0,
       isBot: !!(b && b.isBot),
+      isMe: !!(b && (b.isMe || b.me)),
       trophies: Number.isFinite(Number(b && b.trophies))
         ? n(b.trophies)
         : Math.max(0, n(b && b.wins) * 30 - n(b && b.losses) * 10),
@@ -1960,11 +1961,15 @@ const GameState = (() => {
   }
   function leagueTable() {
     const comp = state.profile.competitive;
-    const rows = state.league.map(b => ({ ...b, me: false })).filter(b => !b.isBot);
-    // A linha local só existe depois de alguma partida ranqueada: a tabela
-    // vazia mostra a mensagem de estreia em vez de um jogador fantasma.
+    const rows = state.league.map(b => ({ ...b, me: !!b.isMe })).filter(b => !b.isBot);
+    const hasMe = rows.some(r => r.me);
+    // A linha local só entra se a linha da própria conta ainda não veio do
+    // Firestore (ex.: offline/local ou doc sem e-mail). Para visitante logado
+    // a Tabela oficial é só Google, então não inventa linha local.
     const active = comp.leaguePoints !== 0 || comp.rankedWins > 0 || comp.rankedLosses > 0 || (comp.rankedMatches || 0) > 0;
-    if (active) {
+    const fsReady = !!(window.FirebaseSync && window.FirebaseSync.ready);
+    const allowLocalRow = !fsReady || !!(window.FirebaseSync && window.FirebaseSync.isGoogle);
+    if (!hasMe && active && allowLocalRow) {
       const myMatches = Math.max(comp.rankedMatches || 0, comp.rankedWins + comp.rankedLosses);
       rows.push({
         id: 'me', me: true, name: state.profile.nick || (I18N[currentLang] || {}).nickFallback || 'JOGADOR', avatar: state.profile.avatar,
@@ -9292,11 +9297,18 @@ function bindUI() {
   document.querySelectorAll('.cheer-btn').forEach(btn => btn.addEventListener('click', () => cheer(btn.dataset.cheer)));
   onEl('btnExitSpectate', 'click', stopSpectate);
 
-  // Persistência central: qualquer troca de moedas/skins atualiza as telas
+  // Persistência central: qualquer troca de moedas/skins/pontos/liga atualiza
+  // as telas abertas na hora (inclusive a Tabela da Liga, que antes só era
+  // redesenhada ao recolher/abrir a seção).
   GameState.subscribe(() => {
     renderShop();
     const stats = document.getElementById('profileStats');
     if (stats && !stats.closest('.hidden')) renderProfile();
+    if (lobbyTab === 'league') renderLeague();
+    if (lobbyTab === 'bracket') { renderBracket(); renderCopa(); }
+    if (lobbyTab === 'hero') renderSkins();
+    if (lobbyTab === 'progress') renderProgress();
+    if (typeof refreshLobbyHeader === 'function' && document.getElementById('lobbyTopNick')) refreshLobbyHeader();
   });
 
   // PAUSA
