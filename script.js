@@ -7097,7 +7097,9 @@ function updateCombatHype() {
   match.lastKillsSeen = kills;
   if (match.killChain.length) match.killChain = match.killChain.filter(t => now - t <= 5000);
   const chain = match.killChain.length;
-  if (chain >= 2 && chain !== (match.lastAnnouncedChain || 0)) {
+  // Só anuncia quando a cadeia CRESCE (evita re-anunciar tiers menores
+  // quando a janela de 5 s expira e a cadeia decai: RAMPAGE → QUAD → ...).
+  if (chain >= 2 && chain > (match.lastAnnouncedChain || 0)) {
     match.lastAnnouncedChain = chain;
     const dict = I18N[currentLang] || I18N.pt;
     const label = chain >= 5 ? (dict.killRampage || 'RAMPAGE!')
