@@ -147,6 +147,7 @@ function netOnRanked(msg) {
     reason: msg.reason || 'match'
   };
   if (window.FirebaseSync && FirebaseSync.saveRankedNow) FirebaseSync.saveRankedNow(msg);
+  if (typeof renderLeague === 'function') renderLeague();
   const endModal = document.getElementById('endModal');
   if (endModal && !endModal.classList.contains('hidden') && typeof renderEndRankedLine === 'function') renderEndRankedLine(false);
   if (typeof updateSpectateCard === 'function') updateSpectateCard();
@@ -1152,6 +1153,7 @@ function netServerSocketFrame(data) {
 
   if (frame.tacping) { netOnTacPing(frame.tacping); }
   if (frame.ranked) { netOnRanked(frame.ranked); }
+  if (frame.type === 'rankingUpdated') { netOnRanked(frame); }
   if (frame.chat) { netOnChat(frame.chat); }
   if (frame.pings) {
     netServer.pings = frame.pings;

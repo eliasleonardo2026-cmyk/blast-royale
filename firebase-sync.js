@@ -286,12 +286,9 @@
     snap.forEach(doc => {
       const d = doc.data() || {};
       const c = d.competitive || {};
-      const nome = String(d.nick || d.name || '').trim();
+      const nome = String(d.nome || d.nick || '').trim();
       if (!nome) return;
-      // Tabela oficial: só contas Google (possuem e-mail). Convidados anônimos
-      // e bots ficam de fora mesmo que tenham nick.
-      const email = String(d.email || '').trim();
-      if (!email || d.isBot) return;
+      if (d.isBot) return;
       const wins = Math.max(0, Math.floor(Number(c.rankedWins) || 0));
       const losses = Math.max(0, Math.floor(Number(c.rankedLosses) || 0));
       const matches = Math.max(wins + losses, Math.floor(Number(c.rankedMatches) || 0));
@@ -305,22 +302,20 @@
         losses,
         matches,
         winRate: matches > 0 ? Math.round((wins / matches) * 100) : 0,
-        isBot: !!d.isBot,
+        isBot: false,
         trophies: Math.max(0, Math.floor(Number(c.trophies) || 0)),
         cosmeticRank: typeof d.cosmeticRank === 'string' ? d.cosmeticRank : ''
       });
     });
-    rows.sort((a, b) => b.points - a.points || b.wins - a.wins);
+    rows.sort((a, b) => b.points - a.points || b.wins - a.wins || a.losses - b.losses);
     return rows;
   }
 
   function watchLeague() {
     try {
-      // Limite menor: cada documento do listener conta leitura e re-lê quando
-      // qualquer jogador grava o perfil (a cota grátis de leitura é apertada).
-      // orderBy('email') ignora documentos sem e-mail (convidados) e traz só
-      // contas Google para a tabela oficial.
-      db.collection('users').orderBy('email').limit(40).onSnapshot(
+      // Limite direto em users (sem orderBy('email'), que descartava documentos sem o campo
+      // e causava dependência de índice composto no Firestore).
+      db.collection('users').limit(50).onSnapshot(
         snap => {
           try { window.GameState.setLeague(leagueRowsFromSnapshot(snap)); } catch (e) {}
         },
@@ -841,7 +836,7 @@
     if (!db) return;
     try {
       const snap = await withTimeout(
-        db.collection('users').orderBy('email').limit(40).get({ source: 'server' }), 10000
+        db.collection('users').limit(50).get({ source: 'server' }), 10000
       );
       if (window.GameState && GameState.setLeague) GameState.setLeague(leagueRowsFromSnapshot(snap));
     } catch (e) {

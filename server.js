@@ -326,13 +326,115 @@ const ROLE_ORDER = ['host', 'guest', 'M3', 'M4', 'M5', 'M6'];
 /* =========================================================================
    RANKING AUTORITATIVO (servidor)
    - Pontos calculados SOMENTE aqui; o cliente nunca envia delta.
-   - Persistido em data/ranked-points.json (fallback local) e espelhado no
-     Firestore pelo cliente autenticado.
+   - Persistido em data/ranked-points.json (fallback local) e gravado DIRETAMENTE
+     no Firestore pelo Admin SDK (fonte única autoritativa).
    - Só conta Google (verificada via Identity Toolkit) e fila pública.
    ========================================================================= */
 const FIREBASE_API_KEY = 'AIzaSyCH9HIOfvcsL5eoCBt0BmscW-cBQwF_Q9Q';
 const RANKED_FILE = path.join(__dirname, 'data', 'ranked-points.json');
 const RANKED_BAK = RANKED_FILE + '.bak';
+
+let adminDb = null;
+try {
+  let adminModule = null;
+  try { adminModule = require('firebase-admin'); }
+  catch (e) {
+    try { adminModule = require('/root/cleanup/node_modules/firebase-admin'); } catch (e2) {}
+  }
+  if (adminModule) {
+    const saPath = [
+      path.join(__dirname, 'sa.json'),
+      '/root/jogo/sa.json',
+      '/root/cleanup/sa.json'
+    ].find(p => fs.existsSync(p));
+    if (saPath) {
+      const sa = JSON.parse(fs.readFileSync(saPath, 'utf8'));
+      const adminApp = adminModule.apps && adminModule.apps.length
+        ? adminModule.app()
+        : adminModule.initializeApp({ credential: adminModule.credential.cert(sa) });
+      adminDb = adminApp.firestore();
+      console.log('  🔥 Firebase Admin conectado com sucesso ao Firestore (' + sa.project_id + ')');
+    } else {
+      console.warn('  ⚠️ Arquivo sa.json não encontrado para Firebase Admin');
+    }
+  } else {
+    console.warn('  ⚠️ Módulo firebase-admin não encontrado');
+  }
+} catch (err) {
+  console.error('  ⚠️ Falha ao inicializar Firebase Admin no servidor:', err.message);
+}
+
+function cleanNameForDocId(nome) {
+  let s = String(nome || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  s = s.replace(/[\\/]/g, ' ').replace(/[^\p{L}\p{N} _-]/gu, '');
+  s = s.replace(/\s+/g, ' ').trim().replace(/ /g, '_');
+  s = s.replace(/_+/g, '_').replace(/^[_.]+|[_.]+$/g, '');
+  return s.slice(0, 40) || 'jogador';
+}
+function serverRankingDocId(nome, uid) {
+  const base = cleanNameForDocId(nome);
+  const suffix = String(uid || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 6);
+  return suffix ? `${base}_${suffix}` : base;
+}
+
+async function serverSaveToFirestore(uid, meta, row) {
+  if (!adminDb) {
+    console.warn('[RANK_SKIP]', { roomId: meta.roomId, uid, nome: meta.nome, motivo: 'firebaseNotInitialized' });
+    return false;
+  }
+  const userRef = adminDb.collection('users').doc(uid);
+  const rankDocId = serverRankingDocId(meta.nome, uid);
+  const rankRef = adminDb.collection('ranking').doc(rankDocId);
+  const userData = {
+    nome: meta.nome,
+    email: meta.email || '',
+    uid,
+    competitive: {
+      leaguePoints: row.points,
+      rankedWins: row.wins,
+      rankedLosses: Math.max(0, row.matches - row.wins),
+      rankedMatches: row.matches
+    },
+    rankedAt: new Date()
+  };
+  const rankingData = {
+    nome: meta.nome,
+    email: meta.email || '',
+    uid,
+    pontos: row.points,
+    vitorias: row.wins,
+    derrotas: Math.max(0, row.matches - row.wins),
+    atualizadoEm: new Date()
+  };
+  try {
+    const batch = adminDb.batch();
+    batch.set(userRef, userData, { merge: true });
+    batch.set(rankRef, rankingData, { merge: true });
+    await batch.commit();
+    console.log('[RANK_SAVE_OK]', {
+      roomId: meta.roomId,
+      uid,
+      nome: meta.nome,
+      placement: meta.placement,
+      aliveAfterDeath: meta.aliveAfterDeath,
+      antes: meta.antes,
+      delta: meta.delta,
+      depois: row.points,
+      docPath: 'users/' + uid
+    });
+    return true;
+  } catch (err) {
+    console.error('[RANK_SAVE_ERROR]', {
+      roomId: meta.roomId,
+      uid,
+      docPath: 'users/' + uid,
+      error: err.message,
+      code: err.code || 'UNKNOWN'
+    });
+    return false;
+  }
+}
+
 // Idempotência dos resultados de partidas OFFLINE (contra bots): cada matchId
 // só pontua uma vez por uid, mesmo que o cliente reenvie após queda de rede.
 const offlineRankedSeen = new Map();
@@ -471,7 +573,14 @@ function sendRankedSync(room, role) {
   sendToPeer(room, role, { ranked: payload });
 }
 function applyRankedResults(room, snap) {
-  if (!room || !room.ranked || room.rankedApplied) return;
+  if (!room || !room.ranked) {
+    console.warn('[RANK_SKIP]', { roomId: room ? room.code : 'unknown', uid: null, nome: null, motivo: 'isPrivate' });
+    return;
+  }
+  if (room.rankedApplied) {
+    console.warn('[RANK_SKIP]', { roomId: room.code, uid: null, nome: null, motivo: 'alreadyApplied' });
+    return;
+  }
   room.rankedApplied = true;
   if (process.env.RANKED_DEBUG === '1') console.log('[ranked] apply', room.code, Object.keys(room.rankedPlayers || {}));
   const st = room.arena && room.arena.state;
@@ -484,13 +593,23 @@ function applyRankedResults(room, snap) {
   const winnerTeam = snap && snap.w;
   const humanCount = Object.keys(room.rankedPlayers).filter(role => {
     const rp = room.rankedPlayers[role];
-    return rp && rp.uid && rp.google && !rp.left;
+    return rp && rp.uid && rp.google;
   }).length;
   Object.keys(room.rankedPlayers).forEach(role => {
     const rp = room.rankedPlayers[role];
-    if (!rp || !rp.uid || !rp.google || rp.left) return;
-    // Anti-duplicidade: cada uid recebe no máximo UMA alteração por partida.
-    if (room.scoredUids.has(rp.uid)) return;
+    if (!rp) return;
+    if (!rp.uid) {
+      console.warn('[RANK_SKIP]', { roomId: room.code, uid: null, nome: rp.name, motivo: 'noUid' });
+      return;
+    }
+    if (!rp.google) {
+      console.warn('[RANK_SKIP]', { roomId: room.code, uid: rp.uid, nome: rp.name, motivo: 'isAnonymous' });
+      return;
+    }
+    if (room.scoredUids.has(rp.uid)) {
+      console.warn('[RANK_SKIP]', { roomId: room.code, uid: rp.uid, nome: rp.name, motivo: 'alreadyScored' });
+      return;
+    }
     const idx = indexByRole(role);
     const f = st.fighters[idx];
     if (!f) return;
@@ -505,35 +624,63 @@ function applyRankedResults(room, snap) {
     const row = applyRankedDelta(rp.uid, delta, { win: placement === 1, name: rp.name });
     if (!row) return;
     room.scoredUids.add(rp.uid);
-    console.log('[RANKING_UPDATE]', {
-      roomId: room.code, uid: rp.uid, nome: rp.name || row.name || '',
-      placement, aliveAfterDeath, motivo: 'match', antes, delta, depois: row.points
-    });
     rp.points = row.points;
     rp.delta = delta;
     rp.placement = placement;
-    sendToPeer(room, role, { ranked: {
-        t: 'ranked', delta, points: row.points, wins: row.wins, matches: row.matches,
-        placement, reason: 'match', eligible: true,
-        uid: rp.uid, nome: rp.name || row.name || '', email: String(rp.email || '').slice(0, 160)
-      }
+    const meta = {
+      roomId: room.code,
+      uid: rp.uid,
+      nome: rp.name || row.name || '',
+      email: String(rp.email || '').slice(0, 160),
+      placement,
+      aliveAfterDeath,
+      antes,
+      delta,
+      depois: row.points
+    };
+    serverSaveToFirestore(rp.uid, meta, row).catch(err => {
+      console.error('[RANK_SAVE_ERROR]', { roomId: room.code, uid: rp.uid, docPath: 'users/' + rp.uid, error: err && err.message, code: err && err.code });
     });
+    const payload = {
+      t: 'ranked', type: 'rankingUpdated', delta, points: row.points, wins: row.wins, matches: row.matches,
+      placement, reason: 'match', eligible: true,
+      uid: rp.uid, nome: rp.name || row.name || '', email: String(rp.email || '').slice(0, 160)
+    };
+    sendToPeer(room, role, { ranked: payload, ...payload });
+    broadcastSockets(room, { type: 'rankingUpdated', uid: rp.uid, pontos: row.points, delta, placement });
   });
 }
 function rankedQuit(room, role, reason) {
-  if (!room || !room.ranked || room.rankedApplied) return null;
-  // Só pune abandono depois que a partida realmente começou.
-  if (room.state !== 'playing') return null;
+  if (!room || !room.ranked) {
+    console.warn('[RANK_SKIP]', { roomId: room ? room.code : 'unknown', uid: null, nome: null, motivo: 'isPrivate' });
+    return null;
+  }
+  if (room.state !== 'playing') {
+    console.warn('[RANK_SKIP]', { roomId: room.code, uid: null, nome: null, motivo: 'notPlaying' });
+    return null;
+  }
   const rp = room.rankedPlayers ? room.rankedPlayers[role] : null;
-  if (!rp || !rp.uid || !rp.google || rp.left) return;
+  if (!rp || !rp.uid) {
+    console.warn('[RANK_SKIP]', { roomId: room.code, uid: null, nome: rp ? rp.name : null, motivo: 'noUid' });
+    return null;
+  }
+  if (!rp.google) {
+    console.warn('[RANK_SKIP]', { roomId: room.code, uid: rp.uid, nome: rp.name, motivo: 'isAnonymous' });
+    return null;
+  }
   if (!(room.scoredUids instanceof Set)) room.scoredUids = new Set();
-  // Anti-duplicidade: se o uid já pontuou nesta partida, não pune de novo.
-  if (room.scoredUids.has(rp.uid)) return null;
+  if (room.scoredUids.has(rp.uid)) {
+    console.warn('[RANK_SKIP]', { roomId: room.code, uid: rp.uid, nome: rp.name, motivo: 'alreadyScored' });
+    return null;
+  }
   const idx = indexByRole(role);
   const st = room.arena && room.arena.state ? room.arena.state : null;
   const f = st ? st.fighters[idx] : null;
   // Anti-quit SOMENTE se ainda está vivo. Já morto/espectador: zero extra.
-  if (!f || !f.alive || f.downed || f.eliminated) return null;
+  if (!f || !f.alive || f.downed || f.eliminated) {
+    console.warn('[RANK_SKIP]', { roomId: room.code, uid: rp.uid, nome: rp.name, motivo: 'alreadyEliminated' });
+    return null;
+  }
   rp.left = true;
   const antes = rankedRowOf(rp.uid).points;
   const delta = -2;
@@ -541,19 +688,29 @@ function rankedQuit(room, role, reason) {
   if (!row) return null;
   room.scoredUids.add(rp.uid);
   const aliveAfterDeath = st ? st.fighters.filter(x => x.alive && !x.downed && x.id !== f.id).length : null;
-  console.log('[RANKING_UPDATE]', {
-    roomId: room.code, uid: rp.uid, nome: rp.name || row.name || '',
-    placement: null, aliveAfterDeath, motivo: reason || 'quit',
-    antes, delta, depois: row.points
+  const meta = {
+    roomId: room.code,
+    uid: rp.uid,
+    nome: rp.name || row.name || '',
+    email: String(rp.email || '').slice(0, 160),
+    placement: null,
+    aliveAfterDeath,
+    antes,
+    delta,
+    depois: row.points
+  };
+  serverSaveToFirestore(rp.uid, meta, row).catch(err => {
+    console.error('[RANK_SAVE_ERROR]', { roomId: room.code, uid: rp.uid, docPath: 'users/' + rp.uid, error: err && err.message, code: err && err.code });
   });
   rp.points = row.points;
   rp.delta = delta;
   const payload = {
-    t: 'ranked', delta: -2, points: row.points, wins: row.wins, matches: row.matches,
+    t: 'ranked', type: 'rankingUpdated', delta: -2, points: row.points, wins: row.wins, matches: row.matches,
     placement: null, reason: reason || 'quit', eligible: true,
     uid: rp.uid, nome: rp.name || row.name || '', email: String(rp.email || '').slice(0, 160)
   };
-  sendToPeer(room, role, { ranked: payload });
+  sendToPeer(room, role, { ranked: payload, ...payload });
+  broadcastSockets(room, { type: 'rankingUpdated', uid: rp.uid, pontos: row.points, delta: -2, placement: null });
   return payload;
 }
 
@@ -1455,36 +1612,43 @@ async function handleApi(req, res, url) {
     if (!matchId) return sendJson(res, 400, { ok: false, error: 'missing-match-id' });
     const ident = await verifyIdentity(body);
     if (!ident.uid || !ident.google) {
+      console.warn('[RANK_SKIP]', { roomId: 'offline', uid: body.uid || null, nome: body.name || null, motivo: !ident.uid ? 'noUid' : 'isAnonymous' });
       return sendJson(res, 200, { ok: true, ranked: { t: 'ranked', eligible: false, reason: 'anonymous' } });
     }
     if (body.uid && String(body.uid) !== ident.uid) {
+      console.warn('[RANK_SKIP]', { roomId: 'offline', uid: ident.uid, nome: body.name, motivo: 'uidMismatch' });
       return sendJson(res, 403, { ok: false, error: 'uid-mismatch' });
     }
     const name = sanitizeName(body.name, ident.uid.slice(0, 6));
     const key = ident.uid + '|' + matchId;
     const prev = offlineRankedSeen.get(key);
-    if (prev) return sendJson(res, 200, { ok: true, duplicate: true, ranked: prev.ranked });
+    if (prev) {
+      console.warn('[RANK_SKIP]', { roomId: 'offline', uid: ident.uid, nome: name, motivo: 'alreadyScored' });
+      return sendJson(res, 200, { ok: true, duplicate: true, ranked: prev.ranked });
+    }
     const antes = rankedRowOf(ident.uid).points;
     const delta = rankedPointsForPlacement(placement, 1);
     const row = applyRankedDelta(ident.uid, delta, { win: placement === 1, name });
     if (!row) return sendJson(res, 500, { ok: false, error: 'ranked-failed' });
     const ranked = {
-      t: 'ranked', delta, points: row.points, wins: row.wins, matches: row.matches,
+      t: 'ranked', type: 'rankingUpdated', delta, points: row.points, wins: row.wins, matches: row.matches,
       placement, reason: 'bot', eligible: true,
       uid: ident.uid, nome: name, email: String(ident.email || body.email || '').slice(0, 160)
     };
     offlineRankedSeen.set(key, { ts: Date.now(), ranked });
-    if (offlineRankedSeen.size > 5000) {
-      const cutoff = Date.now() - 3600000;
-      for (const [k, v] of offlineRankedSeen) {
-        if (offlineRankedSeen.size <= 4000) break;
-        if (v.ts < cutoff || offlineRankedSeen.size > 4500) offlineRankedSeen.delete(k);
-      }
-    }
-    console.log('[RANKING_UPDATE]', {
-      roomId: 'offline', uid: ident.uid, nome: name, placement,
-      aliveAfterDeath: placement > 1 ? placement - 1 : 0, motivo: 'bot',
-      antes, delta, depois: row.points
+    const meta = {
+      roomId: 'offline',
+      uid: ident.uid,
+      nome: name,
+      email: String(ident.email || body.email || '').slice(0, 160),
+      placement,
+      aliveAfterDeath: placement > 1 ? placement - 1 : 0,
+      antes,
+      delta,
+      depois: row.points
+    };
+    serverSaveToFirestore(ident.uid, meta, row).catch(err => {
+      console.error('[RANK_SAVE_ERROR]', { roomId: 'offline', uid: ident.uid, docPath: 'users/' + ident.uid, error: err && err.message, code: err && err.code });
     });
     return sendJson(res, 200, { ok: true, ranked });
   }

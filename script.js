@@ -4402,6 +4402,11 @@ function eliminateFighter(victim, killer, isStorm = false, cause = null) {
       survivalTime: match.elapsedTime,
       coinsEarned: Math.max(0, Math.min(40, (placement <= 3 ? 15 : placement <= 8 ? 8 : 3) + (victim.kills || 0) * 2))
     });
+    // Ao morrer contra bots, calcula a pontuação imediatamente (não precisa
+    // esperar os bots terminarem a partida para gravar no servidor).
+    if (!match.netRole && match.mode !== 'TUTORIAL' && match.mode !== 'DUEL' && !match.demoMode) {
+      renderEndRankedLine(false);
+    }
   }
 }
 
@@ -6103,6 +6108,14 @@ function renderEndRankedLine(win) {
         Promise.resolve(FirebaseSync.saveRankedNow(r)).catch(() => {});
       }
       paint(Number(r.delta) || 0);
+      const elimRankedEl = document.getElementById('elimRanked');
+      if (elimRankedEl) {
+        const d = Number(r.delta) || 0;
+        elimRankedEl.textContent = d > 0 ? `+${d} PTS` : d === 0 ? '0 PTS' : `${d} PTS`;
+        elimRankedEl.style.color = d > 0 ? '#6ee7b7' : d === 0 ? '#cbd5e1' : '#fca5a5';
+        elimRankedEl.classList.remove('hidden');
+      }
+      if (typeof renderLeague === 'function') renderLeague();
       if (typeof updateEndLeagueLine === 'function') {
         const ls = document.getElementById('endLeagueLine');
         if (ls && !ls.classList.contains('hidden')) {
@@ -6362,6 +6375,11 @@ function resumeGame() {
 function leaveMatchToLobby() {
   if (window.VoiceChat) window.VoiceChat.setVisible(false);
   if (net.role) { netLeaveRoom(); return; }
+  // Se saiu da partida contra bots enquanto ainda estava vivo, conta como abandono (último lugar).
+  if (!match.netRole && match.mode !== 'TUTORIAL' && match.mode !== 'DUEL' && !match.demoMode && match.running && !match.rankedResult && !match.rankedPending) {
+    match.humanRank = fighters.length || 16;
+    renderEndRankedLine(false);
+  }
   applyEndButtons(false);
   tutorial.active = false; tutorial.finished = false; tutorial.busy = false;
   clearTimeout(tutorial.completeTimer);
@@ -7443,6 +7461,14 @@ function leagueNextDivision(points) {
 function renderLeague() {
   const dict = I18N[currentLang] || {};
   const table = GameState.leagueTable();
+  const rawDocs = (window.GameState && GameState.state && Array.isArray(GameState.state.league)) ? GameState.state.league : [];
+  console.log('[TABLE_LOAD]', {
+    totalDocs: rawDocs.length,
+    exibidos: table.length,
+    fonte: 'firestore',
+    erro: (window.FirebaseSync && FirebaseSync.lastError) || null,
+    amostra: table.slice(0, 3).map(r => ({ name: r.name, points: r.points, wins: r.wins, losses: r.losses, me: r.me }))
+  });
   const el = document.getElementById('leagueTable');
   if (!el) return;
   if (!table.length) {
