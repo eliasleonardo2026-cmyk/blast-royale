@@ -4,10 +4,10 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>Blast Royale — Tactical Bomb Arena</title>
-<link rel="stylesheet" href="tailwind.css?v=162" />
-<link rel="stylesheet" href="style.css?v=162" />
-<link rel="stylesheet" href="ui-extra.css?v=162" />
-<link rel="stylesheet" href="lobby-mobile.css?v=162" />
+<link rel="stylesheet" href="tailwind.css?v=163" />
+<link rel="stylesheet" href="style.css?v=163" />
+<link rel="stylesheet" href="ui-extra.css?v=163" />
+<link rel="stylesheet" href="lobby-mobile.css?v=163" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,600;0,700;1,700&family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
@@ -459,22 +459,23 @@
         <span id="lobbyTopAvatar" class="lobby-top-avatar">🐍</span>
         <span class="lobby-top-meta">
           <span id="lobbyTopNick" class="lobby-top-nick no-nick">Jogador (Sem Nick)</span>
-          <span id="lobbyTopLevel" class="lobby-top-level">Lv 1</span>
-          <span id="lobbyTopCoins" class="lobby-top-coins">💰 <b>0</b></span>
+          <span class="lobby-top-level"><b id="lobbyTopLevel">Lv 1</b><span class="lvl-xp"><i id="lobbyXpFill"></i></span></span>
+          <span id="lobbyTopCoins" class="lobby-top-coins"><b>0</b></span>
           <span id="lobbyTopStreak" class="lobby-top-streak hidden" title="Sequência de vitórias">🔥 <b>0</b></span>
         </span>
       </button>
       <div id="lobbyTopRight" class="flex items-center gap-2 shrink-0">
-        <!-- Ícones extras do celular deitado (som / tela cheia / conquistas / social / ajustes) -->
+        <!-- Ícones enxutos do celular deitado (Liga / Som / Chat / Ajustes / Tela cheia / PT) -->
         <div id="lobbyMobileIcons" class="lobby-mobile-icons">
+          <button id="btnLobbyLeague" type="button" class="lobby-icon-btn" title="Tabela da Liga" aria-label="Tabela da Liga"><i class="mi mi-league"></i><span id="lobbyLeaguePts">0</span></button>
           <button id="btnLobbySound" type="button" class="lobby-icon-btn" title="Som" aria-label="Som">🔊</button>
-          <button id="btnLobbyFullscreen" type="button" class="lobby-icon-btn" title="Tela cheia" aria-label="Tela cheia">⛶</button>
-          <button id="btnLobbyAchievements" type="button" class="lobby-icon-btn" title="Conquistas" aria-label="Conquistas">🏆</button>
-          <button id="btnLobbySocial" type="button" class="lobby-icon-btn" title="Mensagens e Amigos" aria-label="Mensagens e Amigos">💬</button>
+          <button id="btnLobbySocial" type="button" class="lobby-icon-btn" title="Chat" aria-label="Chat">💬</button>
           <button id="btnLobbySettings" type="button" class="lobby-icon-btn" title="Ajustes" aria-label="Ajustes">⚙️</button>
+          <button id="btnLobbyFullscreen" type="button" class="lobby-icon-btn" title="Tela cheia" aria-label="Tela cheia">⛶</button>
+          <button id="btnLobbyLang" type="button" class="lobby-icon-btn lobby-lang-btn" title="Idioma"><span id="lobbyLangLabel">PT</span></button>
         </div>
         <span id="lobbyTopTrophies" class="lobby-top-trophies" title="Troféus">🏆 <b>0</b></span>
-        <div class="flex items-center bg-slate-800 p-1 rounded-xl border border-slate-700 shrink-0">
+        <div id="lobbyLangGroup" class="flex items-center bg-slate-800 p-1 rounded-xl border border-slate-700 shrink-0">
           <button id="langPT" type="button" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-emerald-500 text-slate-950 transition">PT 🇧🇷</button>
           <button id="langEN" type="button" class="px-2.5 py-1 rounded-lg text-xs font-bold text-slate-300 hover:text-white transition">EN 🇺🇸</button>
         </div>
@@ -660,7 +661,7 @@
       <button type="button" class="lobby-section-head" data-lobby-tab="trophies" aria-expanded="false">
         <span class="lobby-section-emoji">🏆</span>
         <span class="lobby-section-text">
-          <span class="lobby-section-title" data-i18n="trophyRoadTitle">TRILHA DE TROFÉUS</span>
+          <span class="lobby-section-title"><span class="ttl-full" data-i18n="trophyRoadTitle">TRILHA DE TROFÉUS</span><span class="ttl-short" data-i18n="navShortTrophies">TROFÉUS</span></span>
           <span class="lobby-section-sub" data-i18n="trophyRoadSub">Recompensas por marcos de troféus</span>
         </span>
         <span id="trophyRoadBadge" class="lobby-head-badge hidden">1</span>
@@ -681,7 +682,7 @@
       <button type="button" class="lobby-section-head" data-lobby-tab="league" aria-expanded="false">
         <span class="lobby-section-emoji">📊</span>
         <span class="lobby-section-text">
-          <span class="lobby-section-title" data-i18n="tabLeague">TABELA DA LIGA</span>
+          <span class="lobby-section-title"><span class="ttl-full" data-i18n="tabLeague">TABELA DA LIGA</span><span class="ttl-short" data-i18n="navShortLeague">TABELA</span></span>
           <span class="lobby-section-sub" data-i18n="tabLeagueSub">Liga ONLINE • +3 PTS por vitória</span>
         </span>
         <span class="lobby-chevron">▾</span>
@@ -732,11 +733,15 @@
       </div>
     </section>
 
+    </div><!-- /#lobbyLeftCol -->
+
+    <!-- Rodapé central (paisagem mobile): LOJA / EVENTO / ONLINE / PROGRESSO -->
+    <div id="lobbyBottomNav">
     <section class="lobby-section" data-lobby-section="shop">
       <button type="button" class="lobby-section-head" data-lobby-tab="shop" aria-expanded="false">
         <span class="lobby-section-emoji">🛒</span>
         <span class="lobby-section-text">
-          <span class="lobby-section-title" data-i18n="tabShop">LOJA VISUAL</span>
+          <span class="lobby-section-title"><span class="ttl-full" data-i18n="tabShop">LOJA VISUAL</span><span class="ttl-short" data-i18n="navShortShop">LOJA</span></span>
           <span class="lobby-section-sub" data-i18n="tabShopSub">Skins de personagens, bombas e efeitos</span>
         </span>
         <span class="lobby-chevron">▾</span>
@@ -1023,7 +1028,7 @@
         </div>
       </div>
     </section>
-    </div><!-- /#lobbyLeftCol -->
+    </div><!-- /#lobbyBottomNav -->
 
     <!-- Coluna central: personagem em destaque (visível só em paisagem celular) -->
     <div id="lobbyCenterCol">
@@ -1497,11 +1502,11 @@
   </div>
 </div>
 
-<script src="characters.js?v=162"></script>
-    <script src="script.js?v=162"></script>
-<script src="script2.js?v=162"></script>
-<script src="firebase-sync.js?v=162"></script>
-<script src="social.js?v=162"></script>
+<script src="characters.js?v=163"></script>
+    <script src="script.js?v=163"></script>
+<script src="script2.js?v=163"></script>
+<script src="firebase-sync.js?v=163"></script>
+<script src="social.js?v=163"></script>
 <!-- Filtros SVG para simulação de daltonismo (acessibilidade) -->
 <svg width="0" height="0" style="position:absolute">
   <defs>

@@ -1,12 +1,13 @@
 /* =========================================================================
-   BLAST ROYALE — LOBBY MOBILE (PAISAGEM)
+   BLAST ROYALE — LOBBY MOBILE (PAISAGEM) — v163 "limpo e proporcional"
    Camada 100% aditiva: só entra em vigor em celular deitado por media query.
-   Não altera nenhuma regra da v152 (inclui style.css/ui-extra.css no desktop).
-   Breakpoint: paisagem e (altura <= 520px OU largura <= 960px).
+   Não altera nenhuma regra da v152 (style.css/ui-extra.css seguem intactos).
+   Breakpoint: paisagem e (altura <= 520px OU largura <= 960px com altura <= 620px).
    ========================================================================= */
 
-/* ---------- Estado padrão (desktop): nada muda, só escondemos o chrome novo ---------- */
+/* ---------- Estado padrão (desktop): nada muda; só escondemos o chrome novo ---------- */
 #lobbyLeftCol { display: contents; }
+#lobbyBottomNav { display: contents; }
 #lobbyCenterCol,
 .lobby-mobile-icons,
 .lobby-top-level,
@@ -14,7 +15,10 @@
 .lobby-char-name,
 .lobby-center-streak,
 .lobby-center-btn,
-.ms-head { display: none; }
+.ms-head,
+.ttl-short,
+.mi { display: none; }
+#lobbyTopRight { display: flex; align-items: center; gap: 0.5rem; }
 
 /* =========================================================================
    MOBILE DEITADO
@@ -22,7 +26,7 @@
 @media (orientation: landscape) and (max-height: 520px),
        (orientation: landscape) and (max-width: 960px) and (max-height: 620px) {
 
-  /* ---------- 1. Tela cheia real: sem faixas pretas, sem rolagem ---------- */
+  /* ---------- 1. Tela cheia real: raiz travada em 2 linhas ---------- */
   html, body { width: 100%; height: 100%; overflow: hidden; }
   #startScreen {
     width: 100vw;
@@ -30,9 +34,10 @@
     height: 100dvh;             /* altura real do celular */
     padding: 0;
     overflow: hidden;
-    align-items: stretch;       /* o card estica em vez de centralizar */
+    align-items: stretch;
   }
   #startScreen .hero-glow {
+    position: relative;
     width: 100%;
     height: 100%;
     max-width: none;
@@ -41,40 +46,53 @@
     border-radius: 0;
     box-shadow: none;
     display: grid;
-    grid-template-columns: minmax(104px, clamp(112px, 16vw, 180px)) minmax(0, 1fr) minmax(0, clamp(245px, 37vw, 350px));
-    grid-template-rows: auto minmax(0, 1fr);
-    gap: 6px;
+    grid-template-columns: clamp(118px, 17vw, 190px) minmax(0, 1fr) clamp(248px, 36vw, 340px);
+    grid-template-rows: 46px minmax(0, 1fr);   /* TRAVADO: barra + miolo */
+    gap: 8px;
     padding:
       max(4px, env(safe-area-inset-top))
       max(8px, env(safe-area-inset-right))
       max(6px, env(safe-area-inset-bottom))
       max(8px, env(safe-area-inset-left));
     overflow: hidden;
+    background: #0a0f1a;
   }
+  /* Luz suave atrás do herói (sem neon). */
+  #startScreen .hero-glow::before {
+    content: '';
+    position: absolute;
+    left: 0; right: 0; top: 46px; bottom: 0;
+    background: radial-gradient(46% 68% at 50% 52%, rgba(59, 130, 246, 0.10), rgba(2, 6, 23, 0) 70%);
+    pointer-events: none;
+    z-index: 0;
+  }
+  #startScreen .hero-glow > * { position: relative; z-index: 1; }
 
-  /* ---------- 2. Barra superior fina ---------- */
-  /* (especificidade com #startScreen vence o bloco compacto da ui-extra.css) */
+  /* Blocos antigos do desktop ficam fora do grid (sem duplicação). */
   #startScreen #lobbyHeaderRow,
   #startScreen #lobbyHero,
-  #startScreen #lobbyLiveBanner { display: none; }   /* logo/descrições ficam no desktop */
+  #startScreen #lobbyLiveBanner { display: none !important; }
 
+  /* ---------- 2. Barra superior limpa ---------- */
   #lobbyTopBar {
     grid-column: 1 / -1;
     grid-row: 1;
     position: static;
     margin: 0;
-    padding: 3px 8px;
-    min-height: 42px;
-    height: 44px;
+    padding: 0 10px;
+    height: 46px;
+    min-height: 46px;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     align-items: center;
-    gap: 6px;
-    border-radius: 12px;
-    border: 1px solid rgba(51, 65, 85, 0.7);
+    gap: 8px;
+    background: #0b1120;
+    border: none;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 0;
     box-shadow: none;
   }
-  /* Logo compacto no centro da barra (só texto, uma linha). */
+  /* Logo em uma linha, EXATAMENTE no centro da barra. */
   #lobbyTopBar::after {
     content: 'BLAST ROYALE';
     grid-column: 2;
@@ -82,64 +100,106 @@
     justify-self: center;
     font-family: 'Chakra Petch', sans-serif;
     font-weight: 800;
-    font-size: clamp(13px, 2.6vh, 17px);
-    letter-spacing: 0.1em;
+    font-size: clamp(13px, 2.6vh, 16px);
+    letter-spacing: 0.12em;
     white-space: nowrap;
-    background: linear-gradient(90deg, #ffffff, #fde68a 55%, #fb7185);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
+    color: #e8edf7;
+    opacity: 0.92;
     pointer-events: none;
   }
 
-  .lobby-top-id { grid-column: 1; min-width: 0; overflow: hidden; gap: 5px; }
-  .lobby-top-avatar { width: 26px; height: 26px; font-size: 0.85rem; border-radius: 8px; }
-  .lobby-top-meta { flex-direction: row; align-items: center; gap: 6px; line-height: 1; }
-  .lobby-top-nick { font-size: 0.68rem; max-width: 6.5rem; }
-  .lobby-top-streak { display: none; }     /* streak agora aparece na coluna central */
+  /* Esquerda: avatar + nick + Lv (barra de XP) + moedas. */
+  .lobby-top-id { grid-column: 1; min-width: 0; overflow: hidden; gap: 7px; }
+  .lobby-top-avatar { width: 26px; height: 26px; font-size: 0.85rem; border-radius: 8px; border-color: rgba(255,255,255,0.12); background: rgba(255,255,255,0.05); }
+  .lobby-top-meta { flex-direction: row; align-items: center; gap: 8px; line-height: 1; min-width: 0; }
+  .lobby-top-nick { font-size: 0.72rem; max-width: 8rem; color: #dbe4f3; }
+  .lobby-top-streak { display: none; }          /* streak vive na coluna central */
+  #lobbyTopTrophies { display: none; }          /* a Liga (103) já fica na barra */
+  #lobbyLangGroup { display: none; }            /* trocado pelo botão único PT/EN */
+
+  /* Chip de nível com barra fina de XP. */
   .lobby-top-level {
-    display: inline;
-    font-size: 0.52rem; font-weight: 800; color: #a7f3d0;
-    padding: 1px 5px; border-radius: 999px;
-    background: rgba(16, 185, 129, 0.14);
-    border: 1px solid rgba(16, 185, 129, 0.4);
-    white-space: nowrap;
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    min-width: 40px;
   }
-  .lobby-top-coins { display: inline; font-size: 0.55rem; white-space: nowrap; }
-  .lobby-top-coins b { font-size: 0.62rem; }
-  .lobby-top-trophies { font-size: 0.55rem; white-space: nowrap; }
-
-  #lobbyTopRight {
-    grid-column: 3;
-    justify-self: end;
-    gap: 4px !important;
+  .lobby-top-level b {
+    font-size: 0.58rem;
+    font-weight: 800;
+    color: #93c5fd;
+    letter-spacing: 0.03em;
   }
-  #lobbyTopRight > div { padding: 2px !important; }
-  #langPT, #langEN { padding: 0.2rem 0.42rem; font-size: 0.58rem; border-radius: 0.5rem; }
+  .lvl-xp {
+    display: block;
+    width: 100%;
+    height: 3px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.22);
+    overflow: hidden;
+  }
+  .lvl-xp i {
+    display: block;
+    height: 100%;
+    width: 0%;
+    border-radius: 999px;
+    background: #3b82f6;
+    transition: width 0.4s ease;
+  }
+  .lobby-top-coins { display: inline-flex; align-items: center; gap: 4px; font-size: 0.6rem; }
+  .lobby-top-coins b { font-size: 0.68rem; color: #fcd34d; }
+  .lobby-top-coins::before {
+    content: '';
+    width: 11px; height: 11px;
+    background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fcd34d' stroke-width='2' stroke-linecap='round'><circle cx='12' cy='12' r='8'/><path d='M9.5 9.8h5M9.5 14.2h5M12 8v8'/></svg>") center/contain no-repeat;
+  }
 
-  /* Ícones novos da barra (som / tela cheia / conquistas / social / ajustes). */
-  .lobby-mobile-icons { display: flex; align-items: center; gap: 4px; }
+  #lobbyTopRight { grid-column: 3; justify-self: end; gap: 5px; }
+
+  /* Ícones da barra (SVG de traço uniforme, sem emoji). */
+  .lobby-mobile-icons { display: flex; align-items: center; gap: 5px; }
   .lobby-icon-btn {
-    width: 34px; height: 32px;
-    display: grid; place-items: center;
+    width: 38px; height: 34px;
+    display: inline-flex; align-items: center; justify-content: center; gap: 4px;
     border-radius: 9px;
-    background: rgba(30, 41, 59, 0.85);
-    border: 1px solid #334155;
-    color: #e2e8f0;
+    background: rgba(255, 255, 255, 0.045);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    color: #cbd5e1;
     font-size: 14px;
-    cursor: pointer;
     padding: 0;
+    cursor: pointer;
     touch-action: manipulation;
   }
-  .lobby-icon-btn:active { transform: scale(0.92); }
+  .lobby-icon-btn:active { transform: scale(0.94); background: rgba(255, 255, 255, 0.09); }
+  #btnLobbySound, #btnLobbySocial, #btnLobbySettings, #btnLobbyFullscreen { font-size: 0; }
+  .lobby-icon-btn .mi { display: inline-block; width: 18px; height: 18px; background: center/contain no-repeat; }
+  #btnLobbySound .mi, #btnLobbySound { background-position: center; }
+  #btnLobbySound { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23cbd5e1' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M4 10v4h3l4 3.5v-11L7 10z'/><path d='M14.5 9.5a3.5 3.5 0 0 1 0 5M17 7.5a6.5 6.5 0 0 1 0 9'/></svg>"); background-size: 18px 18px; background-repeat: no-repeat; }
+  #btnLobbySound[data-muted="1"] { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M4 10v4h3l4 3.5v-11L7 10z'/><path d='M15 10l4 4M19 10l-4 4'/></svg>"); }
+  #btnLobbySocial { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23cbd5e1' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M4 6.5h16v9.5H9.5L5 20z'/></svg>"); background-size: 18px 18px; background-repeat: no-repeat; }
+  #btnLobbySettings { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23cbd5e1' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='3'/><path d='M12 3.5v2.6M12 17.9v2.6M3.5 12h2.6M17.9 12h2.6M6 6l1.9 1.9M16.1 16.1L18 18M18 6l-1.9 1.9M7.9 16.1L6 18'/></svg>"); background-size: 18px 18px; background-repeat: no-repeat; }
+  #btnLobbyFullscreen { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23cbd5e1' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5'/></svg>"); background-size: 18px 18px; background-repeat: no-repeat; }
+  #btnLobbyLeague { font-size: 0; padding: 0 9px 0 7px; gap: 4px; }
+  #btnLobbyLeague .mi-league {
+    display: inline-block; width: 15px; height: 15px;
+    background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2367e8f9' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M7 4h10l3 5-8 11L4 9z'/><path d='M4 9h16'/></svg>") center/contain no-repeat;
+  }
+  #lobbyLeaguePts {
+    font-size: 0.68rem; font-weight: 800; color: #a5f3fc;
+    font-family: 'Chakra Petch', sans-serif;
+    letter-spacing: 0.02em;
+  }
+  .lobby-lang-btn { width: 34px; }
+  #lobbyLangLabel { font-size: 0.62rem; font-weight: 800; color: #e2e8f0; letter-spacing: 0.04em; }
 
-  /* ---------- 3. Coluna esquerda: menu limpo ---------- */
+  /* ---------- 3. Coluna esquerda: 4 botões grandes, sem corte ---------- */
   #lobbyLeftCol {
     grid-column: 1;
     grid-row: 2;
     display: flex;
     flex-direction: column;
-    gap: 5px;
+    gap: 7px;
     min-height: 0;
     overflow: hidden;
   }
@@ -147,35 +207,52 @@
     flex: 1 1 0;
     min-height: 0;
     display: flex;
-    border-radius: 10px;
+    border-radius: 12px;
     overflow: hidden;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.10);
   }
+  #lobbyLeftCol .lobby-section.open { border-color: rgba(52, 211, 153, 0.45); }
   #lobbyLeftCol .lobby-section-head {
     flex: 1 1 auto;
     height: 100%;
-    padding: 0 8px;
-    gap: 6px;
-    border-radius: 10px;
+    padding: 0 10px;
+    gap: 9px;
+    border-radius: 12px;
   }
-  #lobbyLeftCol .lobby-section-emoji { font-size: 14px; }
-  #lobbyLeftCol .lobby-section-text { gap: 0; }
+  #lobbyLeftCol .lobby-section-head:active { background: rgba(255, 255, 255, 0.06); }
+  #lobbyLeftCol .lobby-section-emoji {
+    font-size: 0;
+    width: 20px; height: 20px; flex-shrink: 0;
+    background: center/contain no-repeat;
+  }
   #lobbyLeftCol .lobby-section-title {
-    font-size: clamp(8.5px, 2.1vh, 10px);
-    letter-spacing: 0.03em;
+    font-size: clamp(10.5px, 2.4vh, 12.5px);
+    letter-spacing: 0.05em;
     white-space: nowrap;
     overflow: hidden;
-    text-overflow: ellipsis;
   }
-  #lobbyLeftCol .lobby-section-sub { display: none; }
+  #lobbyLeftCol .lobby-section-sub,
   #lobbyLeftCol .lobby-chevron { display: none; }
+  #lobbyLeftCol .ttl-full { display: none; }
+  #lobbyLeftCol .ttl-short { display: inline; }
   #lobbyLeftCol .lobby-head-badge {
-    min-width: 14px; height: 14px;
-    font-size: 0.46rem; padding: 0 4px;
-    margin-left: auto; margin-right: 2px;
+    min-width: 15px; height: 15px; font-size: 0.5rem; padding: 0 4px;
+    margin-left: auto;
   }
+  /* Ícones (SVG) por seção. */
+  [data-lobby-section="profile"]  .lobby-section-emoji { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23cbd5e1' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='8' r='3.2'/><path d='M5.5 19c1.2-3 3.6-4.5 6.5-4.5s5.3 1.5 6.5 4.5'/></svg>"); }
+  [data-lobby-section="trophies"] .lobby-section-emoji { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fbbf24' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M8 4h8v5a4 4 0 0 1-8 0z'/><path d='M8 5H5.5a2.5 2.5 0 0 0 2.5 2.6M16 5h2.5a2.5 2.5 0 0 1-2.5 2.6'/><path d='M12 13v3M9.5 19h5M12 16h0'/></svg>"); }
+  [data-lobby-section="league"]   .lobby-section-emoji { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23cbd5e1' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M5 19v-7M12 19V5M19 19v-4M3.5 21h17'/></svg>"); }
+  [data-lobby-section="bracket"]  .lobby-section-emoji { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23cbd5e1' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M6 21V4'/><path d='M6 5h11l-2.5 3.5L17 12H6'/><path d='M3.5 21h5'/></svg>"); }
+  [data-lobby-section="shop"]     .lobby-section-emoji { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23cbd5e1' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M6 8h12l1.2 12H4.8z'/><path d='M9 8V6a3 3 0 0 1 6 0v2'/></svg>"); }
+  [data-lobby-section="event"]    .lobby-section-emoji { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23cbd5e1' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M12 4l1.9 4.7L18.5 10l-4.6 1.3L12 16l-1.9-4.7L5.5 10l4.6-1.3z'/><path d='M19 16l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z'/></svg>"); }
+  [data-lobby-section="online"]   .lobby-section-emoji { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23cbd5e1' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='8'/><path d='M4 12h16M12 4c2.4 2.7 2.4 13.3 0 16-2.4-2.7-2.4-13.3 0-16z'/></svg>"); }
+  [data-lobby-section="progress"] .lobby-section-emoji { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23cbd5e1' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M4 17l5-5 4 4 7-7'/><path d='M15 9h5v5'/></svg>"); }
 
   /* Painéis secundários viram modal centralizado com cabeçalho fixo. */
-  #lobbyLeftCol .lobby-section-body {
+  #lobbyLeftCol .lobby-section-body,
+  #lobbyBottomNav .lobby-section-body {
     position: fixed;
     inset: 0;
     margin: auto;
@@ -188,15 +265,19 @@
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
     overscroll-behavior: contain;
-    background: linear-gradient(180deg, #0d1526 0%, #070c16 100%);
-    border: 1px solid #24324a;
+    background: #0d1526;
+    border: 1px solid rgba(255, 255, 255, 0.12);
     border-radius: 14px;
-    box-shadow: 0 0 0 200vmax rgba(2, 6, 23, 0.72), 0 30px 80px rgba(0, 0, 0, 0.8);
+    box-shadow: 0 0 0 200vmax rgba(2, 6, 23, 0.74), 0 30px 80px rgba(0, 0, 0, 0.8);
   }
-  #lobbyLeftCol .lobby-section.open .lobby-section-body:not(.hidden) { display: flex; }
-  #lobbyLeftCol .lobby-section-body > *:not(.ms-head) { margin-left: 10px; margin-right: 10px; }
-  #lobbyLeftCol .lobby-section-body > *:not(.ms-head):first-child { margin-top: 4px; }
-  #lobbyLeftCol .lobby-section-body > *:last-child { margin-bottom: 10px; }
+  #lobbyLeftCol .lobby-section.open .lobby-section-body:not(.hidden),
+  #lobbyBottomNav .lobby-section.open .lobby-section-body:not(.hidden) { display: flex; }
+  #lobbyLeftCol .lobby-section-body > *:not(.ms-head),
+  #lobbyBottomNav .lobby-section-body > *:not(.ms-head) { margin-left: 10px; margin-right: 10px; }
+  #lobbyLeftCol .lobby-section-body > *:not(.ms-head):first-child,
+  #lobbyBottomNav .lobby-section-body > *:not(.ms-head):first-child { margin-top: 4px; }
+  #lobbyLeftCol .lobby-section-body > *:last-child,
+  #lobbyBottomNav .lobby-section-body > *:last-child { margin-bottom: 10px; }
 
   /* Cabeçalho dos painéis (título + X 40x40), injetado pelo JS. */
   .ms-head {
@@ -209,7 +290,7 @@
     top: 0;
     z-index: 2;
     background: #0d1526;
-    border-bottom: 1px solid #1e293b;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: 14px 14px 0 0;
   }
   .ms-head-title {
@@ -225,8 +306,8 @@
     flex-shrink: 0;
     display: grid; place-items: center;
     border-radius: 10px;
-    background: rgba(30, 41, 59, 0.8);
-    border: 1px solid #334155;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.12);
     color: #cbd5e1;
     font-size: 0.9rem;
     font-weight: 800;
@@ -235,7 +316,7 @@
   }
   .ms-head-close:active { transform: scale(0.92); }
 
-  /* ---------- 4. Coluna central: personagem em destaque ---------- */
+  /* ---------- 4. Coluna central: herói em destaque ---------- */
   #lobbyCenterCol {
     grid-column: 2;
     grid-row: 2;
@@ -243,17 +324,19 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 3px;
+    gap: 5px;
     min-height: 0;
     min-width: 0;
-    padding: 4px;
+    padding: 4px 4px 54px;     /* espaço para o rodapé LOJA/EVENTO/... */
+    pointer-events: none;      /* cliques vazios passam para o rodapé abaixo */
   }
+  #lobbyCenterCol > * { pointer-events: auto; }
   #lobbyCharPreview {
-    width: clamp(64px, 26vh, 116px);
+    width: clamp(76px, 30vh, 138px);
     height: auto;
     aspect-ratio: 1 / 1;
-    filter: drop-shadow(0 8px 18px rgba(2, 6, 23, 0.7));
-    animation: lobbyCharFloat 2.6s ease-in-out infinite alternate;
+    filter: drop-shadow(0 10px 22px rgba(2, 6, 23, 0.65));
+    animation: lobbyCharFloat 2.8s ease-in-out infinite alternate;
   }
   @keyframes lobbyCharFloat {
     from { transform: translateY(2px); }
@@ -263,8 +346,8 @@
     display: block;
     font-family: 'Chakra Petch', sans-serif;
     font-weight: 800;
-    font-size: clamp(12px, 2.6vh, 16px);
-    letter-spacing: 0.05em;
+    font-size: clamp(13px, 2.8vh, 17px);
+    letter-spacing: 0.06em;
     color: #f8fafc;
   }
   .lobby-center-streak {
@@ -276,30 +359,72 @@
     color: #fb923c;
     padding: 2px 8px;
     border-radius: 999px;
-    background: rgba(251, 146, 60, 0.12);
-    border: 1px solid rgba(251, 146, 60, 0.45);
+    background: rgba(251, 146, 60, 0.10);
+    border: 1px solid rgba(251, 146, 60, 0.35);
   }
   .lobby-center-streak.hidden { display: none; }
+  /* TROCAR HERÓI: neutro, sem competir com o botão de jogar. */
   .lobby-center-btn {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    min-height: 32px;
-    padding: 4px 12px;
-    border-radius: 999px;
-    background: rgba(139, 92, 246, 0.16);
-    border: 1px solid rgba(139, 92, 246, 0.55);
-    color: #ddd6fe;
+    gap: 6px;
+    min-height: 34px;
+    padding: 5px 14px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    color: #dbe4f3;
     font-family: 'Chakra Petch', sans-serif;
     font-weight: 700;
-    font-size: clamp(9px, 1.9vh, 11px);
+    font-size: clamp(10px, 2vh, 12px);
     letter-spacing: 0.05em;
     cursor: pointer;
     touch-action: manipulation;
+    font-size: 0;
   }
-  .lobby-center-btn:active { transform: scale(0.94); }
+  .lobby-center-btn::before {
+    content: '';
+    width: 15px; height: 15px; flex-shrink: 0;
+    background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23dbe4f3' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M8.5 4.5L12 6.2l3.5-1.7 4 2.8-2.4 3.2-1.6-1v10.3H8.5V9.5l-1.6 1L4.5 7.3z'/></svg>") center/contain no-repeat;
+  }
+  .lobby-center-btn > span { font-size: clamp(10px, 2vh, 12px); }
+  .lobby-center-btn:active { transform: scale(0.95); }
 
-  /* ---------- 5. Coluna direita: painel JOGAR enxuto ---------- */
+  /* Rodapé central: LOJA / EVENTO / ONLINE / PROGRESSO. */
+  #lobbyBottomNav {
+    grid-column: 2;
+    grid-row: 2;
+    align-self: end;
+    display: flex;
+    gap: 6px;
+    padding: 0 4px;
+    min-width: 0;
+  }
+  #lobbyBottomNav .lobby-section {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    overflow: hidden;
+  }
+  #lobbyBottomNav .lobby-section[data-lobby-section="hero"] { display: none !important; }
+  #lobbyBottomNav .lobby-section-head {
+    flex: 1 1 auto;
+    padding: 7px 8px;
+    gap: 6px;
+    justify-content: center;
+    border-radius: 10px;
+  }
+  #lobbyBottomNav .lobby-section-emoji { font-size: 0; width: 15px; height: 15px; flex-shrink: 0; background: center/contain no-repeat; }
+  #lobbyBottomNav .lobby-section-title { font-size: clamp(9px, 2vh, 11px); letter-spacing: 0.04em; white-space: nowrap; }
+  #lobbyBottomNav .lobby-section-sub,
+  #lobbyBottomNav .lobby-chevron { display: none; }
+  #lobbyBottomNav .ttl-full { display: none; }
+  #lobbyBottomNav .ttl-short { display: inline; }
+
+  /* ---------- 5. Coluna direita: painel JOGAR ---------- */
   .lobby-section[data-lobby-section="play"] {
     grid-column: 3;
     grid-row: 2;
@@ -308,6 +433,8 @@
     min-height: 0;
     border-radius: 12px;
     overflow: hidden;
+    background: rgba(255, 255, 255, 0.02);
+    border: 1px solid rgba(255, 255, 255, 0.08);
   }
   .lobby-section[data-lobby-section="play"] .lobby-section-head { display: none; }
   [data-lobby-body="play"],
@@ -315,43 +442,54 @@
     display: grid !important;
     flex: 1 1 auto;
     min-height: 0;
-    padding: 6px;
+    padding: 8px;
     gap: 6px;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    grid-template-rows: auto auto auto minmax(0, 1fr) auto auto;
+    grid-template-rows: auto auto auto auto auto auto;
+    align-content: space-between;   /* distribui sem buraco preto gigante */
     overflow: hidden;
   }
-  /* Os wrappers de 2 colunas do desktop desaparecem; os blocos viram itens do grid. */
   #playCols, #playColLeft, #playColRight { display: contents; }
   #modeWrap { grid-area: 1 / 1 / 2 / 2; min-width: 0; }
   #mapWrap { grid-area: 1 / 2 / 2 / 3; min-width: 0; }
   #tacticalWrap { grid-area: 2 / 1 / 3 / 3; min-width: 0; }
   #duelBestRow, #p2NameRow, #onlineTabHint { grid-area: 3 / 1 / 4 / 3; }
-  #featureStrip { display: none; }        /* descrições de features ficam no desktop */
+  #featureStrip { grid-area: 4 / 1 / 5 / 3; }
   #btnTutorial { grid-area: 5 / 1 / 6 / 3; }
   #btnStartMatch,
-  #btnStartMatch.hidden {                  /* sempre visível e fixo na base */
+  #btnStartMatch.hidden {
     display: flex !important;
     align-items: center;
     justify-content: center;
     grid-area: 6 / 1 / 7 / 3;
-    min-height: 46px;
-    font-size: clamp(13px, 2.9vh, 16px);
+    min-height: 54px;
+    font-size: clamp(14px, 3vh, 17px);
+    border-radius: 12px;
+    background: linear-gradient(180deg, #34d399 0%, #10b981 100%);
+    border: 1px solid #0d9488;
+    border-bottom: 3px solid #065f46;
+    box-shadow: none;
+    color: #052e16;
   }
+  #btnStartMatch:active { transform: translateY(1px); border-bottom-width: 1px; }
 
-  /* Cards de modo/mapa: o próprio card abre o seletor; "TROCAR" sai de cena. */
+  /* Cards de modo/mapa: maiores; o próprio card abre o seletor. */
   #modeWrap > label, #mapWrap > label { display: none; }
   #modeWrap .mode-select-btn, #mapWrap .mode-select-btn {
-    min-height: 44px;
+    min-height: 56px;
     height: 100%;
-    padding: 3px 7px;
-    gap: 6px;
-    border-radius: 10px;
+    padding: 4px 9px;
+    gap: 8px;
+    border-radius: 11px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    box-shadow: none;
   }
   #modeWrap .mode-select-change, #mapWrap .mode-select-change { display: none; }
-  #modeWrap .mode-select-icon, #mapWrap .mode-select-icon { font-size: 17px; width: 30px; height: 30px; border-radius: 8px; }
+  #modeWrap .mode-select-icon { font-size: 0; width: 26px; height: 26px; border-radius: 8px; background: center/contain no-repeat rgba(255,255,255,0.04); }
+  #mapWrap .mode-select-icon { width: 38px; height: 38px; }
   #modeWrap .mode-select-name, #mapWrap .mode-select-name {
-    font-size: clamp(10px, 2.2vh, 12px);
+    font-size: clamp(12px, 2.6vh, 14px);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -359,19 +497,63 @@
   #mapWrap .mode-select-sub { display: none; }
   .map-select-thumb { padding: 0 !important; }
 
-  /* Bomba tática: linha compacta só ícone + nome. */
+  /* Ícone do modo (SVG por data-mode, o JS marca o atributo). */
+  #modeSelectIcon[data-mode="SOLO"] { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23cbd5e1' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='8' r='3.2'/><path d='M5.5 19c1.2-3 3.6-4.5 6.5-4.5s5.3 1.5 6.5 4.5'/></svg>"); }
+  #modeSelectIcon[data-mode="DUEL"] { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23cbd5e1' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M7 4l10 10M17 4L7 14'/><circle cx='6.5' cy='16.5' r='1.5'/><circle cx='17.5' cy='16.5' r='1.5'/></svg>"); }
+  #modeSelectIcon[data-mode="TEAM2v2"], #modeSelectIcon[data-mode="TEAM3v3"], #modeSelectIcon[data-mode="TEAM4v4"], #modeSelectIcon[data-mode="LOCAL"] { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23cbd5e1' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><circle cx='9' cy='9' r='2.6'/><path d='M4 18c.9-2.4 2.8-3.6 5-3.6s4.1 1.2 5 3.6'/><circle cx='16.5' cy='8.5' r='2.2'/><path d='M15 14.6c2 .2 3.6 1.3 4.5 3.4'/></svg>"); }
+  #modeSelectIcon[data-mode="ONLINE"] { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2367e8f9' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='8'/><path d='M4 12h16M12 4c2.4 2.7 2.4 13.3 0 16-2.4-2.7-2.4-13.3 0-16z'/></svg>"); }
+
+  /* Bomba tática: 3 cards alinhados com SVG. */
   #tacticalWrap > label { display: none; }
-  #tacticalWrap .tactical-choice { padding: 3px 2px; gap: 0; border-radius: 10px; }
-  #tacticalWrap .tactical-choice > span:first-child { font-size: 0.95rem; margin-bottom: 0; }
+  #tacticalWrap .tactical-choice {
+    padding: 6px 4px;
+    gap: 3px;
+    border-radius: 11px;
+    background: rgba(15, 23, 42, 0.45);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    min-height: 52px;
+    box-shadow: none !important;
+  }
+  #tacticalWrap .tactical-choice > span:first-child { font-size: 0; width: 22px; height: 22px; margin-bottom: 1px; background: center/contain no-repeat; }
   #tacticalWrap .tactical-choice [data-i18n$="Desc"] { display: none; }
-  #tacticalWrap .tactical-choice .font-display { font-size: clamp(9px, 2vh, 11px); }
+  #tacticalWrap .tactical-choice .font-display { font-size: clamp(9.5px, 2.1vh, 11.5px); }
+  [data-tactical="SHOCK"] > span:first-child { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23e2e8f0' stroke-width='1.8' stroke-linecap='round'><path d='M12 4a8 8 0 1 1-8 8'/><path d='M12 8a4 4 0 1 1-4 4'/></svg>"); }
+  [data-tactical="CRYO"] > span:first-child { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2367e8f9' stroke-width='1.8' stroke-linecap='round'><path d='M12 3.5v17M4.6 7.8l14.8 8.4M19.4 7.8L4.6 16.2'/></svg>"); }
+  [data-tactical="C4"] > span:first-child { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fda4af' stroke-width='1.8' stroke-linecap='round'><circle cx='12' cy='13' r='2'/><path d='M8.2 9.6a5.5 5.5 0 0 0 0 6.8M15.8 9.6a5.5 5.5 0 0 1 0 6.8M10 20h4'/></svg>"); }
+  /* Seleção: borda âmbar sólida, sem halo néon. */
+  #tacticalWrap .tactical-choice.active {
+    background: rgba(245, 158, 11, 0.10) !important;
+    border: 2px solid #f59e0b !important;
+  }
+  #tacticalWrap .tactical-choice:not(.active) { opacity: 0.92; }
+
+  /* Modificadores: linha fina acima do botão jogar. */
+  #featureStrip {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    padding: 0;
+    background: none;
+    border: none;
+    font-size: clamp(8.5px, 1.8vh, 10px);
+    color: #8fa3bf;
+    text-align: center;
+  }
+  #featureStrip > div { flex-direction: row; justify-content: center; gap: 0; border: none !important; }
+  #featureStrip > div > span:first-child { display: none; }   /* sem emoji */
+  #featureStrip span.font-semibold { margin-top: 0 !important; }
 
   #btnTutorial {
-    min-height: 30px;
-    padding: 3px 8px;
-    font-size: clamp(9px, 1.9vh, 11px);
+    min-height: 32px;
+    padding: 4px 8px;
+    font-size: clamp(9.5px, 2vh, 11px);
     border-radius: 10px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    box-shadow: none !important;
   }
+  /* O destaque pulsante do tutorial (primeira vez) fica discreto no mobile. */
+  #btnTutorial.animate-pulse { animation: none; border-color: rgba(34, 211, 238, 0.5); }
 
   #duelBestRow { flex-direction: row !important; align-items: center; gap: 6px; }
   #duelBestRow.hidden, #p2NameRow.hidden, #onlineTabHint.hidden { display: none !important; }
@@ -405,7 +587,6 @@
   }
   .mode-sheet-list { gap: 0.35rem; }
   .mode-row { padding: 0.45rem 0.6rem; }
-  /* Mapas: grade 5 x 2 (9 mapas + Aleatório) cabendo quase inteira. */
   .map-chip-grid { grid-template-columns: repeat(5, minmax(0, 1fr)) !important; gap: 0.3rem; }
   .map-chip { padding: 0.35rem 0.15rem; border-radius: 0.65rem; }
   .map-chip-icon { font-size: 0.95rem; }
@@ -413,8 +594,9 @@
   .mode-sheet-done { margin-top: 0.45rem; padding: 0.55rem; min-height: 42px; }
 }
 
-/* ---------- Celulares bem estreitos (<= 740px de largura): menos ícones ---------- */
+/* ---------- Celulares bem estreitos (<= 740px de largura) ---------- */
 @media (orientation: landscape) and (max-width: 740px) and (max-height: 520px) {
-  #btnLobbyAchievements, #btnLobbySocial { display: none; }
-  #lobbyTopBar::after { font-size: 12px; letter-spacing: 0.06em; }
+  #lobbyTopBar::after { font-size: 11.5px; letter-spacing: 0.07em; }
+  .lobby-top-nick { max-width: 5.5rem; font-size: 0.66rem; }
+  #lobbyBottomNav .lobby-section-title { font-size: 8.5px; }
 }

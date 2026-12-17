@@ -80,7 +80,7 @@
     }
 
     var ids = ['lobbyTopBar', 'lobbyLeftCol', 'btnStartMatch', 'lobbyTopProfile', 'lobbyTopRight'];
-    if (c.strict) ids.push('lobbyCenterCol');
+    if (c.strict) { ids.push('lobbyCenterCol'); ids.push('lobbyBottomNav'); }
     for (var i = 0; i < ids.length; i++) {
       var el = doc.getElementById(ids[i]);
       if (!el) { res.issues.push('elemento ausente: ' + ids[i]); continue; }
@@ -113,23 +113,43 @@
         if (pb.scrollHeight > pb.clientHeight + 2) res.issues.push('painel JOGAR estoura: ' + pb.scrollHeight + ' > ' + pb.clientHeight);
         if (pb.scrollWidth > pb.clientWidth + 2) res.issues.push('painel JOGAR estoura na largura');
       }
-      // Ícones novos visíveis (som/tela cheia/ajustes) e com >= 30px.
-      ['btnLobbySound', 'btnLobbyFullscreen', 'btnLobbySettings'].forEach(function (id) {
+      // Ícones novos visíveis (Liga/som/tela cheia/chat/ajustes/PT) e com >= 30px.
+      ['btnLobbySound', 'btnLobbyFullscreen', 'btnLobbySettings', 'btnLobbyLeague', 'btnLobbyLang', 'btnLobbySocial'].forEach(function (id) {
         var b = doc.getElementById(id);
         if (!b) { res.issues.push('botao ausente: ' + id); return; }
         var br = rectOf(b);
         if (br.w < 30 || br.h < 30) res.issues.push(id + ' pequeno: ' + br.w + 'x' + br.h);
         if (br.b > vh + 2 || br.r > vw + 2) res.issues.push(id + ' fora da tela');
       });
-      // Menu esquerdo contém as seções e nenhuma estoura.
+      // Menu esquerdo: exatamente 4 seções grandes; sem estourar.
       var menuSections = doc.querySelectorAll('#lobbyLeftCol .lobby-section');
       res.menuCount = menuSections.length;
-      if (menuSections.length < 9) res.issues.push('menu esquerdo com ' + menuSections.length + ' secoes (<9)');
+      if (menuSections.length !== 4) res.issues.push('menu esquerdo com ' + menuSections.length + ' secoes (esperado 4)');
       menuSections.forEach(function (sec) {
         var sr = sec.getBoundingClientRect();
         if (sr.bottom > vh + 2) res.issues.push('secao do menu estoura embaixo: ' + (sec.dataset.lobbySection || '?'));
+        if (sr.height < 30) res.issues.push('secao do menu baixa demais: ' + (sec.dataset.lobbySection || '?') + ' h=' + Math.round(sr.height));
       });
-      // Tutorial + streak central existem.
+      // Rodapé central: LOJA/EVENTO/ONLINE/PROGRESSO visíveis (PERSONAGEM oculto).
+      var nav = doc.getElementById('lobbyBottomNav');
+      if (nav) {
+        var navR = rectOf(nav);
+        if (navR.b > vh + 2) res.issues.push('rodape central abaixo da tela (b=' + navR.b + ')');
+        var navVisible = 0;
+        nav.querySelectorAll('.lobby-section').forEach(function (s) {
+          if (win.getComputedStyle(s).display !== 'none') navVisible++;
+        });
+        res.navCount = navVisible;
+        if (navVisible !== 4) res.issues.push('rodape central com ' + navVisible + ' secoes visiveis (esperado 4)');
+      }
+      // Bloco antigo do logo (duplicado) precisa estar oculto.
+      var heroBlk = doc.getElementById('lobbyHero');
+      if (heroBlk && win.getComputedStyle(heroBlk).display !== 'none') res.issues.push('bloco do logo duplicado visivel');
+      // Nenhum texto cortado com "...".
+      doc.querySelectorAll('#lobbyLeftCol .lobby-section-title, #lobbyBottomNav .lobby-section-title, #lobbyTopNick, #lobbyLeaguePts').forEach(function (el) {
+        if (el.scrollWidth > el.clientWidth + 1) res.issues.push('texto cortado: ' + (el.id || (el.textContent || '').trim().slice(0, 16)));
+      });
+      if (!doc.getElementById('lobbyXpFill')) res.issues.push('barra de XP ausente');
       if (!doc.getElementById('lobbyCenterStreak')) res.issues.push('streak central ausente');
       if (!doc.getElementById('btnLobbyHero')) res.issues.push('botao TROCAR HEROI ausente');
     }

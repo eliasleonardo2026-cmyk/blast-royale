@@ -59,6 +59,9 @@ const I18N = {
     masteryLabel: "Nível",
     masteryLevelUp: "🎖️ {hero} — NÍVEL {n}! +{coins} 💰",
     trophyRoadTitle: "TRILHA DE TROFÉUS",
+    navShortTrophies: "TROFÉUS",
+    navShortLeague: "TABELA",
+    navShortShop: "LOJA",
     trophyRoadSub: "Recompensas por marcos de troféus",
     trophyRoadNext: "Próximo marco: {n} 🏆",
     trophyRoadMax: "Todos os marcos conquistados!",
@@ -363,6 +366,9 @@ const I18N = {
     masteryLabel: "Level",
     masteryLevelUp: "🎖️ {hero} — LEVEL {n}! +{coins} 💰",
     trophyRoadTitle: "TROPHY ROAD",
+    navShortTrophies: "TROPHIES",
+    navShortLeague: "LEAGUE",
+    navShortShop: "SHOP",
     trophyRoadSub: "Rewards for trophy milestones",
     trophyRoadNext: "Next milestone: {n} 🏆",
     trophyRoadMax: "All milestones conquered!",
@@ -3536,6 +3542,9 @@ function applyLanguage(lang) {
   if (document.getElementById('achievementsList')) renderAchievementsModal();
   if (document.getElementById('skinsGrid')) renderSkins();
   if (typeof refreshLobbyHeader === 'function' && document.getElementById('lobbyTopNick')) refreshLobbyHeader();
+  // Botão único de idioma da barra mobile acompanha a troca.
+  const lobbyLang = document.getElementById('lobbyLangLabel');
+  if (lobbyLang) lobbyLang.textContent = lang === 'en' ? 'EN' : 'PT';
   if (netServer.checked) netServerUI();
   if (window.FirebaseSync && window.FirebaseSync.refreshText) window.FirebaseSync.refreshText();
 }
@@ -8336,7 +8345,15 @@ function refreshLobbyHeader() {
     nick.textContent = hasNick ? p.nick : (dict.lobbyNoNick || 'Jogador (Sem Nick)');
     nick.classList.toggle('no-nick', !hasNick);
   }
-  if (coins) coins.innerHTML = `💰 <b>${GameState.state.coins || 0}</b>`;
+  if (coins) coins.innerHTML = `<b>${GameState.state.coins || 0}</b>`;
+  // Barra mobile: pontos da Liga (abre a Tabela) + barra fina de XP do nível.
+  const lpEl = document.getElementById('lobbyLeaguePts');
+  if (lpEl) lpEl.textContent = GameState.state.profile.competitive.leaguePoints || 0;
+  const xpFill = document.getElementById('lobbyXpFill');
+  if (xpFill) {
+    const lv = levelInfo();
+    xpFill.style.width = lv.maxed ? '100%' : Math.round((lv.into / Math.max(1, lv.need)) * 100) + '%';
+  }
   const streakEl = document.getElementById('lobbyTopStreak');
   if (streakEl) {
     const streak = Number(prefs.winStreak) || 0;
@@ -9173,13 +9190,14 @@ function setupMobileLobbyUI() {
     if (!body || body.dataset.lobbyBody === 'play') return;
     if (body.querySelector(':scope > .ms-head')) return;
     const headTitle = section.querySelector('.lobby-section-head .lobby-section-title');
+    const srcEl = (headTitle && headTitle.querySelector('.ttl-full')) || headTitle;
     const msHead = document.createElement('div');
     msHead.className = 'ms-head';
     const title = document.createElement('span');
     title.className = 'ms-head-title';
-    if (headTitle) {
-      title.textContent = headTitle.textContent || '';
-      const key = headTitle.getAttribute('data-i18n');
+    if (srcEl) {
+      title.textContent = srcEl.textContent || '';
+      const key = srcEl.getAttribute('data-i18n');
       if (key) title.setAttribute('data-i18n', key);
     }
     const close = document.createElement('button');
@@ -9194,22 +9212,37 @@ function setupMobileLobbyUI() {
   });
   const on = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener('click', fn); };
   // Som: mesmo comportamento do botão do HUD (SFX + música em conjunto).
+  const syncSoundIcon = () => {
+    const b = document.getElementById('btnLobbySound');
+    if (!b) return;
+    b.dataset.muted = SFX.muted ? '1' : '0';
+    b.setAttribute('aria-label', SFX.muted ? 'Som desligado' : 'Som ligado');
+  };
   on('btnLobbySound', () => {
     SFX.init();
     const muted = SFX.toggleMute();
     MUSIC.setMuted(muted);
-    const b = document.getElementById('btnLobbySound');
-    if (b) b.textContent = muted ? '🔇' : '🔊';
+    syncSoundIcon();
     const hud = document.getElementById('btnMuteHud');
     if (hud) hud.textContent = muted ? '🔇' : '🔊';
   });
   // Tela cheia (some a barra de endereço e trava em paisagem quando possível).
   on('btnLobbyFullscreen', () => { SFX.init(); requestGameFullscreen(); });
-  // Ícone de som reflete o estado real no boot.
-  const soundBtn = document.getElementById('btnLobbySound');
-  if (soundBtn) soundBtn.textContent = SFX.muted ? '🔇' : '🔊';
+  // Pontos da Liga no topo: abre a Tabela (mesma ação da seção).
+  on('btnLobbyLeague', () => switchLobbyTab('league'));
+  // Botão único PT/EN: reaproveita os botões de idioma existentes.
+  on('btnLobbyLang', () => {
+    const target = currentLang === 'en' ? 'langPT' : 'langEN';
+    const b = document.getElementById(target);
+    if (b) b.click();
+  });
+  const syncLangLabel = () => {
+    const el = document.getElementById('lobbyLangLabel');
+    if (el) el.textContent = currentLang === 'en' ? 'EN' : 'PT';
+  };
+  syncLangLabel();
+  syncSoundIcon();
   // Atalhos que reaproveitam os botões existentes (sem duplicar listeners).
-  on('btnLobbyAchievements', () => { const b = document.getElementById('btnAchievements'); if (b) b.click(); });
   on('btnLobbySocial', () => {
     const direct = document.getElementById('btnOpenSocial');
     if (direct) { direct.click(); return; }
@@ -9218,6 +9251,18 @@ function setupMobileLobbyUI() {
   on('btnLobbySettings', () => { const b = document.getElementById('btnOpenSettings'); if (b) b.click(); });
   // TROCAR HERÓI abre a seção PERSONAGEM (em paisagem, vira modal).
   on('btnLobbyHero', () => switchLobbyTab('hero'));
+  // O painel JOGAR fica sempre visível no mobile (mesmo com modal aberto), então
+  // o ENTRAR nunca é escondido por CSS. Mas em modo ONLINE ele precisa mandar
+  // para a aba ONLINE (comportamento original) em vez de iniciar partida local.
+  const enterBtn = document.getElementById('btnStartMatch');
+  if (enterBtn) {
+    enterBtn.addEventListener('click', e => {
+      if (selectedMode !== 'ONLINE') return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      switchLobbyTab('online');
+    }, true);
+  }
   paintLobbyCharPreview();
 }
 
@@ -9354,7 +9399,7 @@ function updateModeSelectBtn() {
   const row = document.querySelector(`.mode-choice[data-mode="${selectedMode}"]`);
   const icon = document.getElementById('modeSelectIcon');
   const name = document.getElementById('modeSelectName');
-  if (icon) icon.textContent = MODE_ICONS[selectedMode] || '🎮';
+  if (icon) { icon.textContent = MODE_ICONS[selectedMode] || '🎮'; icon.dataset.mode = selectedMode; }
   if (name && row) name.textContent = row.querySelector('.mode-row-name').textContent;
 }
 
