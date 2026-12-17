@@ -10845,6 +10845,8 @@ function populateEliminationCard(data) {
     }
   }
   drawEliminationPortrait(data, info);
+  // O botão de reiniciar só existe quando faz sentido (bots, solo, sem espectador).
+  syncDeathReplayButtons();
 }
 
 function startEliminationSequence(data) {
@@ -10893,6 +10895,46 @@ function stopEliminationFlow() {
   document.body.classList.remove('elimination-flow');
   const card = document.getElementById('eliminationSummary');
   if (card) card.classList.add('hidden');
+}
+
+/* 💀 JOGAR NOVAMENTE depois de morrer (partidas contra bots).
+   - Aparece na tela de morte e no modo espectador (canto superior direito).
+   - NUNCA interfere em quem só quer assistir: nenhum auto-início, nenhum
+     bloqueio da câmera — é apenas mais uma opção de botão.
+   - Antes de reiniciar, consolida a colocação da partida no servidor
+     (mesma regra do "sair para o lobby"), para o resultado não vazar
+     para a próxima partida. */
+function canReplayAfterDeath() {
+  return !!match.running && !match.ended && !match.demoMode && !match.netRole
+    && !net.role && match.mode === 'SOLO' && !spectate.active;
+}
+function syncDeathReplayButtons() {
+  const ok = canReplayAfterDeath();
+  const card = document.getElementById('btnElimReplay');
+  const spec = document.getElementById('btnSpectateReplay');
+  if (card) card.classList.toggle('hidden', !ok);
+  if (spec) spec.classList.toggle('hidden', !ok);
+}
+function deathReplayNow() {
+  if (!canReplayAfterDeath()) return;
+  SFX.init();
+  const go = () => {
+    stopEliminationFlow();
+    stopEliminationSpectate();
+    UI.endModal.classList.add('hidden');
+    pendingEventMatch = !!match.eventMode;
+    initArena(false, match.mode, match.mapId);
+  };
+  if (match.rankedResult || match.rankedPending) { go(); return; }
+  match.humanRank = match.humanRank || (fighters.filter(f => f.alive).length + 1);
+  renderEndRankedLine(false);
+  // Espera o servidor responder (até ~1,6 s) — sem isso, o resultado
+  // assíncrono cairia por cima da partida nova.
+  let waited = 0;
+  const t = setInterval(() => {
+    waited += 120;
+    if (!match.rankedPending || waited >= 1600) { clearInterval(t); go(); }
+  }, 120);
 }
 
 function updateEliminationFlow() {
@@ -11025,6 +11067,7 @@ function startEliminationSpectate() {
   const banner = document.getElementById('deathBanner');
   if (banner) { banner.textContent = '👁️ MODO ESPECTADOR'; banner.classList.remove('hidden'); }
   setEliminationTarget(firstSpectateTarget() || null);
+  syncDeathReplayButtons();
   if (typeof SFX !== 'undefined' && SFX.playHit) SFX.playHit();
 }
 
@@ -11101,6 +11144,11 @@ function bindEliminationSpectate() {
   if (watch) watch.addEventListener('click', () => finishEliminationFlow(true));
   const elimExit = document.getElementById('btnElimExit');
   if (elimExit) elimExit.addEventListener('click', () => { stopEliminationFlow(); stopEliminationSpectate(); leaveMatchToLobby(); });
+  // 💀 Reiniciar na hora (bots): na tela de morte e no modo espectador.
+  const elimReplay = document.getElementById('btnElimReplay');
+  if (elimReplay) elimReplay.addEventListener('click', deathReplayNow);
+  const specReplay = document.getElementById('btnSpectateReplay');
+  if (specReplay) specReplay.addEventListener('click', deathReplayNow);
   const prev = document.getElementById('btnSpectatePrev');
   const next = document.getElementById('btnSpectateNext');
   if (prev) prev.addEventListener('click', () => cycleEliminationTarget(-1));

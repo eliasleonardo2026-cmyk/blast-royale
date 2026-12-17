@@ -1149,6 +1149,15 @@ html[data-reduce-motion="1"] *, html[data-reduce-motion="1"] *::before, html[dat
   border-radius: 0.55rem; background: rgba(15, 23, 42, 0.92); border: 1px solid #475569;
   color: #cbd5e1; font-size: 0.5rem; font-weight: 900; letter-spacing: 0.05em; cursor: pointer;
 }
+/* 💀 Durante o modo espectador: canto superior direito, discreto e fora do
+   caminho da câmera — quem só quer assistir não é incomodado. */
+.death-replay {
+  position: absolute; top: 0.45rem; right: 0.45rem; padding: 0.3rem 0.6rem;
+  border-radius: 0.55rem; background: linear-gradient(180deg, #34d399, #10b981);
+  border: 1px solid #6ee7b7; color: #052e16;
+  font-size: 0.5rem; font-weight: 900; letter-spacing: 0.05em; cursor: pointer;
+}
+.death-replay.hidden { display: none; }
 .death-card {
   position: absolute; left: 50%; bottom: 0.6rem; transform: translateX(-50%);
   width: min(92vw, 22rem); display: flex; flex-direction: column; gap: 0.3rem;
@@ -1299,6 +1308,10 @@ body.countdown-lock #joystickBase { opacity: 0.35 !important; }
 }
 .elim-watch { background: linear-gradient(180deg, #38bdf8, #0ea5e9); color: #082f49; border-color: #7dd3fc; }
 .elim-exit { background: rgba(30,41,59,0.95); color: #cbd5e1; }
+/* 💀 Reinício pós-morte (só em partidas contra bots): verde arcade, mesma
+   família do ENTRAR NA ARENA. Nunca cobre o assistir — é só mais uma opção. */
+.elim-replay { background: linear-gradient(180deg, #34d399, #10b981); color: #052e16; border-color: #6ee7b7; }
+.elim-replay.hidden { display: none; }
 body.elimination-flow #hudActionBar,
 body.elimination-flow #hintText { display: none !important; }
 
