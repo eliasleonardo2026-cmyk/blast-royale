@@ -53,9 +53,10 @@
   }
 
   /* ---------- 2. Barra superior fina ---------- */
-  #lobbyHeaderRow,
-  #lobbyHero,
-  #lobbyLiveBanner { display: none; }      /* logo grande/descrições ficam no desktop */
+  /* (especificidade com #startScreen vence o bloco compacto da ui-extra.css) */
+  #startScreen #lobbyHeaderRow,
+  #startScreen #lobbyHero,
+  #startScreen #lobbyLiveBanner { display: none; }   /* logo/descrições ficam no desktop */
 
   #lobbyTopBar {
     grid-column: 1 / -1;

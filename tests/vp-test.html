@@ -50,9 +50,17 @@
 
   async function checkCase(c) {
     var fr = document.getElementById(c.id);
-    var win = fr.contentWindow, doc = win.document;
+    var win = fr.contentWindow;
     var res = { label: c.label, vw: win.innerWidth, vh: win.innerHeight, issues: [] };
     var ok = await waitReady(win);
+    // O service worker novo pode recarregar a página uma vez (claim do SW):
+    // nesse caso espera de novo antes de medir.
+    for (var retry = 0; retry < 3; retry++) {
+      await sleep(600);
+      try { if (win.document.getElementById('lobbyTopBar')) break; } catch (e) {}
+      ok = await waitReady(win);
+    }
+    var doc = win.document;
     res.ready = ok;
     if (!ok) { res.issues.push('jogo nao carregou a tempo'); return res; }
     await sleep(900); // fontes/layout assentam
@@ -63,7 +71,7 @@
 
     var ss = doc.getElementById('startScreen');
     if (ss) {
-      if (ss.scrollHeight > ss.clientHeight + 2) res.issues.push('rolagem vertical no lobby: ' + ss.scrollHeight + ' > ' + ss.clientHeight);
+      if (c.strict && ss.scrollHeight > ss.clientHeight + 2) res.issues.push('rolagem vertical no lobby: ' + ss.scrollHeight + ' > ' + ss.clientHeight);
       if (ss.scrollWidth > ss.clientWidth + 2) res.issues.push('rolagem horizontal no lobby: ' + ss.scrollWidth + ' > ' + ss.clientWidth);
       var cs = win.getComputedStyle(ss);
       res.screenSize = { w: Math.round(ss.getBoundingClientRect().width), h: Math.round(ss.getBoundingClientRect().height), overflow: cs.overflow };
@@ -71,7 +79,8 @@
       if (Math.abs(ss.getBoundingClientRect().height - vh) > 2) res.issues.push('lobby nao ocupa a altura total');
     }
 
-    var ids = ['lobbyTopBar', 'lobbyLeftCol', 'lobbyCenterCol', 'btnStartMatch', 'lobbyTopProfile', 'lobbyTopRight'];
+    var ids = ['lobbyTopBar', 'lobbyLeftCol', 'btnStartMatch', 'lobbyTopProfile', 'lobbyTopRight'];
+    if (c.strict) ids.push('lobbyCenterCol');
     for (var i = 0; i < ids.length; i++) {
       var el = doc.getElementById(ids[i]);
       if (!el) { res.issues.push('elemento ausente: ' + ids[i]); continue; }

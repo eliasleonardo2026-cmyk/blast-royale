@@ -9205,6 +9205,9 @@ function setupMobileLobbyUI() {
   });
   // Tela cheia (some a barra de endereço e trava em paisagem quando possível).
   on('btnLobbyFullscreen', () => { SFX.init(); requestGameFullscreen(); });
+  // Ícone de som reflete o estado real no boot.
+  const soundBtn = document.getElementById('btnLobbySound');
+  if (soundBtn) soundBtn.textContent = SFX.muted ? '🔇' : '🔊';
   // Atalhos que reaproveitam os botões existentes (sem duplicar listeners).
   on('btnLobbyAchievements', () => { const b = document.getElementById('btnAchievements'); if (b) b.click(); });
   on('btnLobbySocial', () => {
