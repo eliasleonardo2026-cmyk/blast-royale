@@ -145,8 +145,8 @@
       // Bloco antigo do logo (duplicado) precisa estar oculto.
       var heroBlk = doc.getElementById('lobbyHero');
       if (heroBlk && win.getComputedStyle(heroBlk).display !== 'none') res.issues.push('bloco do logo duplicado visivel');
-      // Nenhum texto cortado com "...".
-      doc.querySelectorAll('#lobbyLeftCol .lobby-section-title, #lobbyBottomNav .lobby-section-title, #lobbyTopNick, #lobbyLeaguePts').forEach(function (el) {
+      // Nenhum texto cortado com "..." (menu, rodapé, nick, liga, modo e mapa).
+      doc.querySelectorAll('#lobbyLeftCol .lobby-section-title, #lobbyBottomNav .lobby-section-title, #lobbyTopNick, #lobbyLeaguePts, #modeSelectName, #mapPreviewName').forEach(function (el) {
         if (el.scrollWidth > el.clientWidth + 1) res.issues.push('texto cortado: ' + (el.id || (el.textContent || '').trim().slice(0, 16)));
       });
       if (!doc.getElementById('lobbyXpFill')) res.issues.push('barra de XP ausente');
