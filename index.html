@@ -4,9 +4,9 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>Blast Royale — Tactical Bomb Arena</title>
-<link rel="stylesheet" href="tailwind.css?v=153" />
-<link rel="stylesheet" href="style.css?v=153" />
-<link rel="stylesheet" href="ui-extra.css?v=153" />
+<link rel="stylesheet" href="tailwind.css?v=154" />
+<link rel="stylesheet" href="style.css?v=154" />
+<link rel="stylesheet" href="ui-extra.css?v=154" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,600;0,700;1,700&family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
@@ -67,6 +67,8 @@
 </div>
 
 <div id="hudLayer" class="hidden fixed inset-0 pointer-events-none z-20 flex flex-col justify-between px-2.5 sm:px-4 safe-top safe-bottom">
+  <!-- Fase 2: anúncios de combate (DOUBLE KILL, FINAL 2...) -->
+  <div id="killBanner" class="kill-banner hidden"><span id="killBannerText"></span></div>
   <div class="flex items-start justify-between gap-1.5 w-full">
     <div class="flex flex-col gap-1 pointer-events-auto max-w-[62%]">
       <div id="eventHudChip" class="event-hud-chip hidden self-start">🎪 <b id="eventHudName">EVENTO</b></div>
@@ -1448,11 +1450,11 @@
   </div>
 </div>
 
-<script src="characters.js?v=153"></script>
-    <script src="script.js?v=153"></script>
-<script src="script2.js?v=153"></script>
-<script src="firebase-sync.js?v=153"></script>
-<script src="social.js?v=153"></script>
+<script src="characters.js?v=154"></script>
+    <script src="script.js?v=154"></script>
+<script src="script2.js?v=154"></script>
+<script src="firebase-sync.js?v=154"></script>
+<script src="social.js?v=154"></script>
 <!-- Filtros SVG para simulação de daltonismo (acessibilidade) -->
 <svg width="0" height="0" style="position:absolute">
   <defs>

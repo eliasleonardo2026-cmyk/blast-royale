@@ -49,6 +49,11 @@ const I18N = {
     nextMatchIn: "PRÓXIMA PARTIDA EM {n}s",
     nextMatchNow: "PRÓXIMA PARTIDA!",
     streakEnd: "🔥 SEQUÊNCIA: {n} VITÓRIAS",
+    killDouble: "DOUBLE KILL!",
+    killTriple: "TRIPLE KILL!",
+    killQuad: "QUAD KILL!",
+    killRampage: "RAMPAGE!",
+    finalTwo: "FINAL 2!",
     streakBonus: "+15% moedas e XP",
     streakBest: "Melhor sequência: {n}",
     lobbyStreakTitle: "Sequência de vitórias",
@@ -335,6 +340,11 @@ const I18N = {
     nextMatchIn: "NEXT MATCH IN {n}s",
     nextMatchNow: "NEXT MATCH!",
     streakEnd: "🔥 STREAK: {n} WINS",
+    killDouble: "DOUBLE KILL!",
+    killTriple: "TRIPLE KILL!",
+    killQuad: "QUAD KILL!",
+    killRampage: "RAMPAGE!",
+    finalTwo: "FINAL 2!",
     streakBonus: "+15% coins and XP",
     streakBest: "Best streak: {n}",
     lobbyStreakTitle: "Win streak",
@@ -853,6 +863,21 @@ class SoundFX {
     if (this.muted || !this.ctx) return;
     if (AUDIO_POOL.play('win', 0.7)) return;
     [523.25, 659.25, 783.99, 1046.5].forEach((f) => this._tone('triangle', f, 0.47, 0.14));
+  }
+  /* Fase 2 — anúncios de combate: multi-kill e FINAL 2. */
+  playKillAnnounce(chain) {
+    if (this.muted || !this.ctx || this._menuDemo()) return;
+    const base = chain >= 5 ? 392 : chain === 4 ? 440 : chain === 3 ? 493.88 : 523.25;
+    const steps = chain >= 5 ? [0, 3, 5, 7, 12] : chain === 4 ? [0, 4, 7, 12] : chain === 3 ? [0, 4, 7] : [0, 7];
+    steps.forEach((semi, i) => {
+      const f = base * Math.pow(2, semi / 12);
+      setTimeout(() => this._tone('square', f, 0.16, 0.12), i * 70);
+    });
+  }
+  playFinalTwo() {
+    if (this.muted || !this.ctx || this._menuDemo()) return;
+    this._tone('sawtooth', 220, 0.5, 0.13, 110);
+    setTimeout(() => this._tone('sawtooth', 246.94, 0.62, 0.13, 123.47), 170);
   }
   playUnlock() {
     if (this.muted || !this.ctx) return;
@@ -3406,6 +3431,9 @@ const match = {
   elapsedTime: 0, safeRing: 1, stormInterval: 25, stormTimer: 25, stormTick: 0,
   stormWarning: false, warningDuration: 4.5, airdropTimer: 20,
   shake: 0, shakeEnabled: true, humanRank: 12, demoRestart: 0, hitFlash: 0, hitStop: 0, lastDeath: null,
+  // Fase 2 (hype de combate): cadeia de abates recentes, punch de câmera e
+  // controle dos anúncios de FINAL 2.
+  killChain: [], lastKillsSeen: 0, lastAnnouncedChain: 0, zoomPunch: 0, finalTwoShown: false, lastAliveSeen: 16,
   controlsLocked: false, serverCounting: false, localCountdownEndsAt: 0,
   aliveCount: null, totalPlayers: null, totalCollapse: false, timeLimit: 210, rankedResult: null, rankedPending: false, matchId: '',
   humanSurvived: null, eventMode: false, eventGoldSpawned: false, suddenDeath: false
@@ -3931,6 +3959,13 @@ function initArena(isDemo = false, modeId = null, mapId = null) {
   }
   
   match.humanRank = fighters.length;
+  // Fase 2: zera os controladores de hype a cada partida nova.
+  match.killChain = [];
+  match.lastKillsSeen = 0;
+  match.lastAnnouncedChain = 0;
+  match.zoomPunch = 0;
+  match.finalTwoShown = false;
+  match.lastAliveSeen = fighters.length;
   // Caça ao Ouro: 5 moedas douradas espalhadas pela arena a cada partida.
   if (match.eventMods && match.eventMods.gold) spawnGoldPickups(5);
   if (!isDemo) fighters.forEach(f => { f.invulnTimer = 2; });
@@ -7022,6 +7057,66 @@ function updateHUD() {
     }
   }
   if (match.mode === 'DUEL') updateDuelHUD();
+  updateCombatHype();
+}
+
+/* =========================================================================
+   FASE 2 — HYPE DE COMBATE
+   Anúncios de multi-kill (DOUBLE/TRIPLE/QUAD/RAMPAGE), aviso de FINAL 2 e o
+   "punch" de câmera a cada abate do jogador local. É o tempero que faz o
+   combate parecer um jogo de verdade.
+   ========================================================================= */
+function showKillBanner(text, kind = '') {
+  const el = document.getElementById('killBanner');
+  const txt = document.getElementById('killBannerText');
+  if (!el || !txt) return;
+  txt.textContent = text;
+  el.classList.remove('hidden', 'show', 'final2', 'rampage');
+  void el.offsetWidth; // reinicia a animação CSS
+  if (kind) el.classList.add(kind);
+  el.classList.add('show');
+  clearTimeout(showKillBanner._timer);
+  showKillBanner._timer = setTimeout(() => el.classList.add('hidden'), 1500);
+}
+
+function updateCombatHype() {
+  if (match.demoMode || !match.running || match.ended || match.mode === 'TUTORIAL') return;
+  const human = getHuman();
+  if (!human) return;
+  const now = performance.now();
+  if (!Array.isArray(match.killChain)) match.killChain = [];
+  // ── Multi-kill: abates do jogador local numa janela de 5 s ──
+  const kills = Math.max(0, human.kills || 0);
+  if (kills > (match.lastKillsSeen || 0)) {
+    const gained = kills - (match.lastKillsSeen || 0);
+    for (let i = 0; i < gained; i++) match.killChain.push(now);
+    match.zoomPunch = 1;
+    if (!match.netRole) match.hitStop = Math.max(match.hitStop || 0, 0.07);
+    if (typeof haptic === 'function') haptic(24);
+  }
+  match.lastKillsSeen = kills;
+  if (match.killChain.length) match.killChain = match.killChain.filter(t => now - t <= 5000);
+  const chain = match.killChain.length;
+  if (chain >= 2 && chain !== (match.lastAnnouncedChain || 0)) {
+    match.lastAnnouncedChain = chain;
+    const dict = I18N[currentLang] || I18N.pt;
+    const label = chain >= 5 ? (dict.killRampage || 'RAMPAGE!')
+      : chain === 4 ? (dict.killQuad || 'QUAD KILL!')
+        : chain === 3 ? (dict.killTriple || 'TRIPLE KILL!')
+          : (dict.killDouble || 'DOUBLE KILL!');
+    showKillBanner('💥 ' + label, chain >= 4 ? 'rampage' : '');
+    if (SFX.playKillAnnounce) SFX.playKillAnnounce(chain);
+  }
+  if (chain < 2 && match.lastAnnouncedChain) match.lastAnnouncedChain = 0;
+  // ── FINAL 2: primeira vez que a partida chega a 2 vivos ──
+  const aliveNow = (match.netRole && match.aliveCount != null) ? match.aliveCount : fighters.filter(f => f.alive).length;
+  if (!match.finalTwoShown && match.lastAliveSeen > 2 && aliveNow <= 2 && aliveNow >= 1 && human.alive) {
+    match.finalTwoShown = true;
+    const dict = I18N[currentLang] || I18N.pt;
+    showKillBanner('⚔️ ' + (dict.finalTwo || 'FINAL 2!'), 'final2');
+    if (SFX.playFinalTwo) SFX.playFinalTwo();
+  }
+  match.lastAliveSeen = aliveNow;
 }
 
 /* ========================================================================
@@ -10696,10 +10791,25 @@ function updateCamera(dt) {
     if (alive.length) { tx = alive.reduce((s, f) => s + f.x, 0) / alive.length; ty = alive.reduce((s, f) => s + f.y, 0) / alive.length; }
     else { tx = WORLD_PX / 2; ty = WORLD_PX / 2; }
   }
-  const wantZoom = match.mode === 'DUEL'
+  const baseZoom = match.mode === 'DUEL'
     ? clamp(Math.min(viewW, viewH) / (16 * TILE_SIZE), 0.72, 2.1)
     : clamp(Math.max(viewW, viewH) / (17 * TILE_SIZE), 0.72, 2.1) * (match.mode === 'LOCAL' ? 0.84 : 1) * (Math.min(viewW, viewH) < 430 ? 0.94 : 1);
+  // Fase 2: drama do fim de partida — a câmera fecha quando restam poucos
+  // vivos (com o jogador em campo) e dá um "punch" a cada abate dele.
+  const hypeHuman = getHuman();
+  const hypeAlive = (match.netRole && match.aliveCount != null) ? match.aliveCount : fighters.filter(f => f.alive).length;
+  const dramaZoom = (!match.demoMode && hypeHuman && hypeHuman.alive)
+    ? (hypeAlive <= 2 && hypeAlive >= 1 ? 1.14 : hypeAlive <= 4 ? 1.07 : 1)
+    : 1;
+  const wantZoom = baseZoom * dramaZoom;
   cam.zoom += (wantZoom - cam.zoom) * k;
+  if (match.zoomPunch > 0) {
+    cam.zoom *= 1 + 0.055 * match.zoomPunch;
+    match.zoomPunch = Math.max(0, match.zoomPunch - dt * 3.2);
+  } else if (match.zoomPunch !== 0) {
+    match.zoomPunch = 0;
+  }
+  cam.zoom = Math.min(cam.zoom, 2.3);
   // Segue o lutador local com filtro passa-baixa (sem deadzone: uma zona
   // morta fazia a câmera andar em "degraus" e parecer que tudo tremia).
   cam.x += (tx - cam.x) * k;
