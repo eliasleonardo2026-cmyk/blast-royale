@@ -152,6 +152,56 @@
       if (!doc.getElementById('lobbyXpFill')) res.issues.push('barra de XP ausente');
       if (!doc.getElementById('lobbyCenterStreak')) res.issues.push('streak central ausente');
       if (!doc.getElementById('btnLobbyHero')) res.issues.push('botao TROCAR HEROI ausente');
+
+      // Ícones da barra: centro vertical exato e sem colar no topo.
+      var barEl = doc.getElementById('lobbyTopBar');
+      var barR = barEl.getBoundingClientRect();
+      ['btnLobbySound', 'btnLobbySocial', 'btnLobbySettings', 'btnLobbyFullscreen', 'btnLobbyLang'].forEach(function (id) {
+        var b = doc.getElementById(id);
+        if (!b) { res.issues.push('botao ausente: ' + id); return; }
+        var r = b.getBoundingClientRect();
+        var cy = r.top + r.height / 2, bary = barR.top + barR.height / 2;
+        if (Math.abs(cy - bary) > 2) res.issues.push(id + ' desalinhado na barra (' + Math.round(cy - bary) + 'px)');
+        if (r.top < barR.top + 2) res.issues.push(id + ' colado no topo da barra');
+      });
+      // Cards táticos: layout idêntico nos 3 (ícone centralizado em cima).
+      var tactCards = doc.querySelectorAll('#tacticalWrap [data-tactical]');
+      var tOffsets = [];
+      tactCards.forEach(function (card) {
+        var icon = card.querySelector('span:first-child');
+        var ir = icon.getBoundingClientRect();
+        var crd = card.getBoundingClientRect();
+        if (ir.width < 12 || ir.height < 12) res.issues.push('card tatico sem icone: ' + card.dataset.tactical);
+        tOffsets.push([Math.round(ir.left - crd.left), Math.round(ir.top - crd.top)]);
+      });
+      if (tOffsets.length === 3) {
+        for (var tk = 1; tk < 3; tk++) {
+          if (Math.abs(tOffsets[tk][0] - tOffsets[0][0]) > 2 || Math.abs(tOffsets[tk][1] - tOffsets[0][1]) > 2) {
+            res.issues.push('cards taticos com layout diferente');
+          }
+        }
+      }
+      // Modificadores: 3 pílulas com indicador de estado (check verde).
+      var mods = doc.querySelectorAll('#featureStrip > div');
+      res.modCount = mods.length;
+      if (mods.length !== 3) res.issues.push('modificadores: ' + mods.length + ' (esperado 3)');
+      mods.forEach(function (m) {
+        var pcs = win.getComputedStyle(m, '::before');
+        if (!pcs || !pcs.backgroundImage || pcs.backgroundImage === 'none') res.issues.push('modificador sem indicador de estado');
+        if (!(m.textContent || '').trim()) res.issues.push('modificador sem texto');
+      });
+      // Rodapé central: grid de exatamente 4 colunas + rótulos dentro das pílulas.
+      if (nav) {
+        var navCs = win.getComputedStyle(nav);
+        if (navCs.display !== 'grid') res.issues.push('rodape nao usa grid');
+        var colsN = (navCs.gridTemplateColumns || '').trim().split(/\s+/).length;
+        if (colsN !== 4) res.issues.push('rodape com ' + colsN + ' colunas (esperado 4)');
+        doc.querySelectorAll('#lobbyBottomNav .lobby-section-title').forEach(function (t) {
+          var tr = t.getBoundingClientRect();
+          var pr3 = t.closest('.lobby-section').getBoundingClientRect();
+          if (tr.right > pr3.right + 1 || tr.left < pr3.left - 1) res.issues.push('rotulo vaza da pilula: ' + t.textContent.trim());
+        });
+      }
     }
 
     // Abre um modal de painel e confere que ele cabe na tela.
@@ -167,6 +217,24 @@
         if (csb.display === 'none') res.issues.push('modal PERFIL nao abriu');
         if (br2.top < -2) res.issues.push('modal PERFIL acima da tela');
         if (br2.bottom > vh + 2) res.issues.push('modal PERFIL abaixo da tela (b=' + Math.round(br2.bottom) + ' > ' + vh + ')');
+        // VAZAMENTO: nenhum ponto DENTRO do modal pode ter o lobby por cima.
+        [[0.5, 0.35], [0.25, 0.6], [0.75, 0.85], [0.5, 0.95]].forEach(function (frac, fi) {
+          var px = br2.left + br2.width * frac[0];
+          var py = br2.top + br2.height * frac[1];
+          if (py < 2 || py > vh - 2 || px < 2 || px > vw - 2) return;
+          var top = doc.elementFromPoint(px, py);
+          if (!top || !body.contains(top)) {
+            var who = top ? (top.id || (top.className || '').toString().split(' ')[0] || top.tagName) : 'nada';
+            res.issues.push('vazamento sobre PERFIL no ponto ' + (fi + 1) + ' (topo: ' + who + ')');
+          }
+        });
+        // O sprite/TROCAR HERÓI não pode pintar acima do modal.
+        var cvEl = doc.getElementById('lobbyCharPreview');
+        var cvR = cvEl.getBoundingClientRect();
+        if (cvR.width > 0) {
+          var topSprite = doc.elementFromPoint(cvR.left + cvR.width / 2, cvR.top + cvR.height / 2);
+          if (topSprite && topSprite.closest && topSprite.closest('#lobbyCenterCol')) res.issues.push('sprite aparece sobre o modal');
+        }
         var closeBtn = body.querySelector('.ms-head-close');
         if (!closeBtn) res.issues.push('modal sem botao fechar');
         else {
@@ -174,6 +242,33 @@
           if (cr.w < 40 || cr.h < 40) res.issues.push('botao fechar pequeno: ' + cr.w + 'x' + cr.h);
           closeBtn.click();
           await sleep(200);
+        }
+        // LOJA: mesmo teste de vazamento.
+        var shopHead = doc.querySelector('.lobby-section[data-lobby-section="shop"] .lobby-section-head');
+        if (shopHead) {
+          shopHead.click();
+          await sleep(350);
+          var sbody = doc.querySelector('[data-lobby-body="shop"]');
+          var sr2 = sbody.getBoundingClientRect();
+          if (sr2.top < -2 || sr2.bottom > vh + 2) res.issues.push('modal LOJA fora da tela');
+          [[0.5, 0.5], [0.3, 0.75], [0.7, 0.25]].forEach(function (frac, fi) {
+            var px = sr2.left + sr2.width * frac[0];
+            var py = sr2.top + sr2.height * frac[1];
+            if (py < 2 || py > vh - 2 || px < 2 || px > vw - 2) return;
+            var top = doc.elementFromPoint(px, py);
+            if (!top || !sbody.contains(top)) {
+              var who = top ? (top.id || (top.className || '').toString().split(' ')[0] || top.tagName) : 'nada';
+              res.issues.push('vazamento sobre LOJA no ponto ' + (fi + 1) + ' (topo: ' + who + ')');
+            }
+          });
+          // Botão de compra com ícone de moeda (sem emoji).
+          var buyBtn = sbody.querySelector('.skin-card-btn.buy');
+          if (buyBtn) {
+            if (buyBtn.textContent.indexOf('💰') >= 0) res.issues.push('botao comprar ainda com emoji');
+            if (!buyBtn.querySelector('.mi-coin')) res.issues.push('botao comprar sem icone de moeda');
+          }
+          var sclose = sbody.querySelector('.ms-head-close');
+          if (sclose) { sclose.click(); await sleep(200); }
         }
       } catch (e) { res.issues.push('teste do modal falhou: ' + e.message); }
     }

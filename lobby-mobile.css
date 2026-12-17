@@ -20,6 +20,14 @@
 .mi { display: none; }
 #lobbyTopRight { display: flex; align-items: center; gap: 0.5rem; }
 
+/* 🪙 Ícone de moeda inline (substitui o emoji 💰 nos botões de compra). */
+.mi-coin {
+  display: inline-block;
+  width: 1em; height: 1em;
+  vertical-align: -0.12em;
+  background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fcd34d' stroke-width='2' stroke-linecap='round'><circle cx='12' cy='12' r='8'/><path d='M9.5 9.8h5M9.5 14.2h5M12 8v8'/></svg>") center/contain no-repeat;
+}
+
 /* =========================================================================
    MOBILE DEITADO
    ========================================================================= */
@@ -38,6 +46,8 @@
   }
   #startScreen .hero-glow {
     position: relative;
+    z-index: 1;
+    isolation: isolate;         /* todo o lobby num contexto próprio */
     width: 100%;
     height: 100%;
     max-width: none;
@@ -46,7 +56,7 @@
     border-radius: 0;
     box-shadow: none;
     display: grid;
-    grid-template-columns: clamp(118px, 17vw, 190px) minmax(0, 1fr) clamp(248px, 36vw, 340px);
+    grid-template-columns: clamp(116px, 15.5vw, 168px) minmax(0, 1fr) clamp(248px, 36vw, 340px);
     grid-template-rows: 46px minmax(0, 1fr);   /* TRAVADO: barra + miolo */
     gap: 8px;
     padding:
@@ -66,7 +76,9 @@
     pointer-events: none;
     z-index: 0;
   }
-  #startScreen .hero-glow > * { position: relative; z-index: 1; }
+  /* Colunas não criam contexto de empilhamento próprio: os modais (z 9000)
+     sempre ficam ACIMA do sprite, do TROCAR HERÓI e do rodapé central. */
+  #startScreen .hero-glow > * { position: relative; }
 
   /* Blocos antigos do desktop ficam fora do grid (sem duplicação). */
   #startScreen #lobbyHeaderRow,
@@ -156,43 +168,48 @@
     background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fcd34d' stroke-width='2' stroke-linecap='round'><circle cx='12' cy='12' r='8'/><path d='M9.5 9.8h5M9.5 14.2h5M12 8v8'/></svg>") center/contain no-repeat;
   }
 
-  #lobbyTopRight { grid-column: 3; justify-self: end; gap: 5px; }
+  #lobbyTopRight { grid-column: 3; justify-self: end; gap: 6px; height: 100%; align-items: center; }
 
-  /* Ícones da barra (SVG de traço uniforme, sem emoji). */
-  .lobby-mobile-icons { display: flex; align-items: center; gap: 5px; }
+  /* Ícones da barra (SVG de traço uniforme, sem emoji) — centro vertical exato. */
+  .lobby-mobile-icons { display: flex; align-items: center; gap: 6px; height: 100%; }
   .lobby-icon-btn {
-    width: 38px; height: 34px;
-    display: inline-flex; align-items: center; justify-content: center; gap: 4px;
-    border-radius: 9px;
-    background: rgba(255, 255, 255, 0.045);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px; height: 32px;
+    padding: 0; margin: 0; line-height: 0;
+    border-radius: 8px;
+    flex-shrink: 0;
+    background-color: rgba(255, 255, 255, 0.045);
     border: 1px solid rgba(255, 255, 255, 0.10);
     color: #cbd5e1;
-    font-size: 14px;
-    padding: 0;
+    font-size: 0;
     cursor: pointer;
     touch-action: manipulation;
+    vertical-align: middle;
   }
-  .lobby-icon-btn:active { transform: scale(0.94); background: rgba(255, 255, 255, 0.09); }
-  #btnLobbySound, #btnLobbySocial, #btnLobbySettings, #btnLobbyFullscreen { font-size: 0; background-position: center; }
+  .lobby-icon-btn:active { transform: scale(0.94); background-color: rgba(255, 255, 255, 0.09); }
+  #btnLobbySound, #btnLobbySocial, #btnLobbySettings, #btnLobbyFullscreen { font-size: 0; background-position: center center; }
   .lobby-icon-btn .mi { display: inline-block; width: 18px; height: 18px; background-position: center; background-size: contain; background-repeat: no-repeat; }
   #btnLobbySound .mi, #btnLobbySound { background-position: center; }
-  #btnLobbySound { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23cbd5e1' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M4 10v4h3l4 3.5v-11L7 10z'/><path d='M14.5 9.5a3.5 3.5 0 0 1 0 5M17 7.5a6.5 6.5 0 0 1 0 9'/></svg>"); background-size: 18px 18px; background-repeat: no-repeat; }
+  #btnLobbySound { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23cbd5e1' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M4 10v4h3l4 3.5v-11L7 10z'/><path d='M14.5 9.5a3.5 3.5 0 0 1 0 5M17 7.5a6.5 6.5 0 0 1 0 9'/></svg>"); background-size: 17px 17px; background-repeat: no-repeat; }
   #btnLobbySound[data-muted="1"] { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M4 10v4h3l4 3.5v-11L7 10z'/><path d='M15 10l4 4M19 10l-4 4'/></svg>"); }
-  #btnLobbySocial { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23cbd5e1' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M4 6.5h16v9.5H9.5L5 20z'/></svg>"); background-size: 18px 18px; background-repeat: no-repeat; }
-  #btnLobbySettings { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23cbd5e1' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='3'/><path d='M12 3.5v2.6M12 17.9v2.6M3.5 12h2.6M17.9 12h2.6M6 6l1.9 1.9M16.1 16.1L18 18M18 6l-1.9 1.9M7.9 16.1L6 18'/></svg>"); background-size: 18px 18px; background-repeat: no-repeat; }
-  #btnLobbyFullscreen { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23cbd5e1' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5'/></svg>"); background-size: 18px 18px; background-repeat: no-repeat; }
-  #btnLobbyLeague { font-size: 0; padding: 0 9px 0 7px; gap: 4px; }
+  #btnLobbySocial { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23cbd5e1' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M4 6.5h16v9.5H9.5L5 20z'/></svg>"); background-size: 17px 17px; background-repeat: no-repeat; }
+  #btnLobbySettings { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23cbd5e1' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='3'/><path d='M12 3.5v2.6M12 17.9v2.6M3.5 12h2.6M17.9 12h2.6M6 6l1.9 1.9M16.1 16.1L18 18M18 6l-1.9 1.9M7.9 16.1L6 18'/></svg>"); background-size: 17px 17px; background-repeat: no-repeat; }
+  #btnLobbyFullscreen { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23cbd5e1' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5'/></svg>"); background-size: 17px 17px; background-repeat: no-repeat; }
+  #btnLobbyLeague { width: auto; min-width: 32px; height: 32px; padding: 0 8px 0 6px; gap: 4px; font-size: 0; }
   #btnLobbyLeague .mi-league {
-    display: inline-block; width: 15px; height: 15px;
-    background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2367e8f9' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M7 4h10l3 5-8 11L4 9z'/><path d='M4 9h16'/></svg>") center/contain no-repeat;
+    display: inline-block; width: 16px; height: 16px; flex-shrink: 0;
+    background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2367e8f9' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M8 4h8v5a4 4 0 0 1-8 0z'/><path d='M8 5H5.5a2.5 2.5 0 0 0 2.5 2.6M16 5h2.5a2.5 2.5 0 0 1-2.5 2.6'/><path d='M12 13v3M9.5 19h5'/></svg>") center/contain no-repeat;
   }
   #lobbyLeaguePts {
     font-size: 0.68rem; font-weight: 800; color: #a5f3fc;
     font-family: 'Chakra Petch', sans-serif;
     letter-spacing: 0.02em;
+    line-height: 1;
   }
-  .lobby-lang-btn { width: 34px; }
-  #lobbyLangLabel { font-size: 0.62rem; font-weight: 800; color: #e2e8f0; letter-spacing: 0.04em; }
+  .lobby-lang-btn { width: 32px; }
+  #lobbyLangLabel { font-size: 0.62rem; font-weight: 800; color: #e2e8f0; letter-spacing: 0.04em; line-height: 1; }
 
   /* ---------- 3. Coluna esquerda: 4 botões grandes, sem corte ---------- */
   #lobbyLeftCol {
@@ -218,13 +235,13 @@
     flex: 1 1 auto;
     height: 100%;
     padding: 0 10px;
-    gap: 9px;
+    gap: 10px;
     border-radius: 12px;
   }
   #lobbyLeftCol .lobby-section-head:active { background: rgba(255, 255, 255, 0.06); }
   #lobbyLeftCol .lobby-section-emoji {
     font-size: 0;
-    width: 20px; height: 20px; flex-shrink: 0;
+    width: 18px; height: 18px; flex-shrink: 0;
     background-position: center;
     background-size: contain;
     background-repeat: no-repeat;
@@ -259,9 +276,9 @@
     position: fixed;
     inset: 0;
     margin: auto;
-    z-index: 62;
+    z-index: 9000;               /* camada de topo: nada do lobby passa por cima */
     width: min(94vw, 1080px);
-    max-height: 90dvh;
+    max-height: 92dvh;
     display: none;
     flex-direction: column;
     padding: 0;
@@ -393,18 +410,21 @@
   .lobby-center-btn > span { font-size: clamp(10px, 2vh, 12px); }
   .lobby-center-btn:active { transform: scale(0.95); }
 
-  /* Rodapé central: LOJA / EVENTO / ONLINE / PROGRESSO. */
+  /* Rodapé central: LOJA / EVENTO / ONLINE / PROGRESSO em grid exato de 4. */
   #lobbyBottomNav {
     grid-column: 2;
     grid-row: 2;
     align-self: end;
-    display: flex;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 6px;
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
     padding: 0 4px;
     min-width: 0;
   }
   #lobbyBottomNav .lobby-section {
-    flex: 1 1 0;
     min-width: 0;
     display: flex;
     border-radius: 10px;
@@ -415,16 +435,23 @@
   #lobbyBottomNav .lobby-section[data-lobby-section="hero"] { display: none !important; }
   #lobbyBottomNav .lobby-section-head {
     flex: 1 1 auto;
-    padding: 5px 4px;
+    padding: 4px 2px;
     gap: 2px;
     justify-content: center;
     align-items: center;
     flex-direction: column;   /* ícone em cima do rótulo: sobra largura p/ o texto */
     border-radius: 10px;
+    min-width: 0;
   }
   #lobbyBottomNav .lobby-section-emoji { font-size: 0; width: 14px; height: 14px; flex-shrink: 0; background-position: center; background-size: contain; background-repeat: no-repeat; }
-  #lobbyBottomNav .lobby-section-text { flex: 0 0 auto; align-items: center; }
-  #lobbyBottomNav .lobby-section-title { font-size: clamp(8.5px, 1.9vh, 10.5px); letter-spacing: 0.03em; white-space: nowrap; }
+  #lobbyBottomNav .lobby-section-text { flex: 0 0 auto; align-items: center; min-width: 0; max-width: 100%; }
+  #lobbyBottomNav .lobby-section-title {
+    font-size: clamp(9.5px, 1.35vw, 12px);
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-align: center;
+  }
   #lobbyBottomNav .lobby-section-sub,
   #lobbyBottomNav .lobby-chevron { display: none; }
   #lobbyBottomNav .ttl-full { display: none; }
@@ -509,18 +536,32 @@
   #modeSelectIcon[data-mode="TEAM2v2"], #modeSelectIcon[data-mode="TEAM3v3"], #modeSelectIcon[data-mode="TEAM4v4"], #modeSelectIcon[data-mode="LOCAL"] { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23cbd5e1' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><circle cx='9' cy='9' r='2.6'/><path d='M4 18c.9-2.4 2.8-3.6 5-3.6s4.1 1.2 5 3.6'/><circle cx='16.5' cy='8.5' r='2.2'/><path d='M15 14.6c2 .2 3.6 1.3 4.5 3.4'/></svg>"); }
   #modeSelectIcon[data-mode="ONLINE"] { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2367e8f9' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='8'/><path d='M4 12h16M12 4c2.4 2.7 2.4 13.3 0 16-2.4-2.7-2.4-13.3 0-16z'/></svg>"); }
 
-  /* Bomba tática: 3 cards alinhados com SVG. */
+  /* Bomba tática: 3 cards idênticos (ícone em cima, texto embaixo). */
   #tacticalWrap > label { display: none; }
   #tacticalWrap .tactical-choice {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
     padding: 6px 4px;
-    gap: 3px;
     border-radius: 11px;
     background: rgba(15, 23, 42, 0.45);
     border: 1px solid rgba(255, 255, 255, 0.10);
     min-height: 52px;
     box-shadow: none !important;
+    text-align: center;
   }
-  #tacticalWrap .tactical-choice > span:first-child { font-size: 0; width: 22px; height: 22px; margin-bottom: 1px; background-position: center; background-size: contain; background-repeat: no-repeat; }
+  #tacticalWrap .tactical-choice > span:first-child {
+    display: block;
+    width: 22px; height: 22px;
+    margin: 0;
+    flex-shrink: 0;
+    font-size: 0;
+    background-position: center;
+    background-size: contain;
+    background-repeat: no-repeat;
+  }
   #tacticalWrap .tactical-choice [data-i18n$="Desc"] { display: none; }
   #tacticalWrap .tactical-choice .font-display { font-size: clamp(9.5px, 2.1vh, 11.5px); }
   [data-tactical="SHOCK"] > span:first-child { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23e2e8f0' stroke-width='1.8' stroke-linecap='round'><path d='M12 4a8 8 0 1 1-8 8'/><path d='M12 8a4 4 0 1 1-4 4'/></svg>"); }
@@ -533,21 +574,46 @@
   }
   #tacticalWrap .tactical-choice:not(.active) { opacity: 0.92; }
 
-  /* Modificadores: linha fina acima do botão jogar. */
+  /* Modificadores: 3 pílulas compactas com indicador de ativo (sempre ligados
+     na arena — o check verde mostra o estado). */
   #featureStrip {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 4px;
+    gap: 5px;
     padding: 0;
     background: none;
     border: none;
     font-size: clamp(8.5px, 1.8vh, 10px);
-    color: #8fa3bf;
+    color: #a7f3d0;
     text-align: center;
   }
-  #featureStrip > div { flex-direction: row; justify-content: center; gap: 0; border: none !important; }
+  #featureStrip > div {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    padding: 4px 5px;
+    border-radius: 999px;
+    background: rgba(16, 185, 129, 0.08);
+    border: 1px solid rgba(52, 211, 153, 0.35) !important;
+    color: #a7f3d0;
+    min-width: 0;
+  }
+  #featureStrip > div::before {
+    content: '';
+    width: 11px; height: 11px;
+    flex-shrink: 0;
+    background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2334d399' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='9'/><path d='M8.5 12.5l2.4 2.4 4.8-5.4'/></svg>") center/contain no-repeat;
+  }
   #featureStrip > div > span:first-child { display: none; }   /* sem emoji */
-  #featureStrip span.font-semibold { margin-top: 0 !important; }
+  #featureStrip span.font-semibold {
+    margin-top: 0 !important;
+    white-space: nowrap;
+    overflow: hidden;
+    font-size: inherit !important;
+    color: inherit;
+  }
 
   #btnTutorial {
     min-height: 32px;
@@ -581,6 +647,31 @@
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
   }
+
+  /* LOJA no mobile: cards compactos e compra com ícone de moeda. */
+  #lobbyBottomNav .skin-shop-card {
+    max-height: 500px;
+    padding: 8px 8px 10px;
+    gap: 4px;
+  }
+  #lobbyBottomNav .skin-card-preview { padding: 2px 0; }
+  #lobbyBottomNav .skin-card-preview canvas { width: 76px; height: 76px; }
+  #lobbyBottomNav .skin-card-name { font-size: 0.72rem; }
+  #lobbyBottomNav .skin-card-btn { min-height: 34px; padding: 5px 8px; font-size: 11px; }
+  #lobbyBottomNav .skin-card-btn.buy .mi-coin { margin-left: 3px; }
+
+  /* PERFIL no mobile: blocos mais próximos — nada corta no fundo do modal. */
+  #lobbyLeftCol .profile-panel { gap: 0.45rem; padding: 0.6rem; }
+  #lobbyLeftCol .profile-head { gap: 0.55rem; }
+  #lobbyLeftCol .profile-avatar { width: 42px; height: 42px; font-size: 1.25rem; border-radius: 0.7rem; }
+  #lobbyLeftCol .profile-avatars { gap: 4px; }
+  #lobbyLeftCol .profile-avatar-choice { width: 32px; height: 32px; font-size: 0.95rem; }
+  #lobbyLeftCol .profile-stat-groups { gap: 8px; }
+  #lobbyLeftCol .profile-stat-group { gap: 4px; }
+  #lobbyLeftCol .profile-stat { padding: 5px 6px; }
+  #lobbyLeftCol .profile-stat b { font-size: 0.82rem; }
+  #lobbyLeftCol .profile-stat span { font-size: 0.46rem; }
+  #lobbyLeftCol .profile-div-next { margin-top: 2px; font-size: 0.58rem; }
   #modeSheet { align-items: center !important; padding: 6px !important; }
   #modeSheet .mode-sheet-panel {
     max-width: min(94vw, 980px);
@@ -614,5 +705,4 @@
 @media (orientation: landscape) and (max-width: 740px) and (max-height: 520px) {
   #lobbyTopBar::after { font-size: 11.5px; letter-spacing: 0.07em; }
   .lobby-top-nick { max-width: 6.4rem; font-size: 0.66rem; }
-  #lobbyBottomNav .lobby-section-title { font-size: 8.5px; }
 }

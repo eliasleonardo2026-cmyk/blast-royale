@@ -8667,7 +8667,7 @@ function shopItemHtml(kind, item, dict) {
     } else if (owned || item.rarity === 'starter') {
       btn = `<button type="button" class="skin-card-btn equip" data-shop-kind="skins" data-shop-id="${item.id}" data-shop-act="equip">${dict.shopEquip || 'EQUIPAR'}</button>`;
     } else {
-      btn = `<button type="button" class="skin-card-btn buy" data-shop-kind="skins" data-shop-id="${item.id}" data-shop-act="buy">${(dict.shopBuy || 'COMPRAR {n} 💰').replace('{n}', item.price)}</button>`;
+      btn = `<button type="button" class="skin-card-btn buy" data-shop-kind="skins" data-shop-id="${item.id}" data-shop-act="buy">${(dict.shopBuy || 'COMPRAR {n} 💰').replace('{n}', item.price).replace('💰', '<i class="mi-coin" aria-hidden="true"></i>')}</button>`;
     }
     return `<div class="skin-shop-card${equipped ? ' equipped' : ''}" data-shop-kind="skins" data-shop-id="${item.id}" style="--rarity:${meta.color}">
       <div class="skin-card-head">
@@ -8693,7 +8693,7 @@ function shopItemHtml(kind, item, dict) {
   if (equipped) btn = `<button type="button" class="shop-buy equip" disabled>${dict.shopEquipped || '✓ EQUIPADO'}</button>`;
   else if (owned) btn = `<button type="button" class="shop-buy equip" data-shop-kind="${kind}" data-shop-id="${item.id}" data-shop-act="equip">${dict.shopEquip || 'EQUIPAR'}</button>`;
   else if (item.rarity === 'starter') btn = `<button type="button" class="shop-buy equip" data-shop-kind="${kind}" data-shop-id="${item.id}" data-shop-act="equip">${dict.shopDefault || 'PADRÃO'}</button>`;
-  else btn = `<button type="button" class="shop-buy buy" data-shop-kind="${kind}" data-shop-id="${item.id}" data-shop-act="buy">${(dict.shopBuy || 'COMPRAR {n} 💰').replace('{n}', item.price)}</button>`;
+  else btn = `<button type="button" class="shop-buy buy" data-shop-kind="${kind}" data-shop-id="${item.id}" data-shop-act="buy">${(dict.shopBuy || 'COMPRAR {n} 💰').replace('{n}', item.price).replace('💰', '<i class="mi-coin" aria-hidden="true"></i>')}</button>`;
   const rarityLabel = currentLang === 'en' ? meta.labelEn : meta.label;
   return `<div class="shop-item${equipped ? ' equipped' : ''}${item.rarity === 'starter' ? ' starter' : ''}" data-shop-kind="${kind}" data-shop-id="${item.id}" style="--rarity:${meta.color}">
     ${equipped ? `<span class="shop-owned">${dict.shopInUse || 'EM USO'}</span>` : ''}
