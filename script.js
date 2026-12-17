@@ -55,9 +55,9 @@ const I18N = {
     streakBonus: "+15% moedas e XP",
     streakBest: "Melhor sequência: {n}",
     lobbyStreakTitle: "Sequência de vitórias",
-    masteryEndLine: "🎖️ MAESTRIA {hero} +{xp} XP",
-    masteryLabel: "Maestria",
-    masteryLevelUp: "🎖️ MAESTRIA {hero} — NÍVEL {n}! +{coins} 💰",
+    masteryEndLine: "🎖️ {hero} +{xp} XP",
+    masteryLabel: "Nível",
+    masteryLevelUp: "🎖️ {hero} — NÍVEL {n}! +{coins} 💰",
     trophyRoadTitle: "TRILHA DE TROFÉUS",
     trophyRoadSub: "Recompensas por marcos de troféus",
     trophyRoadNext: "Próximo marco: {n} 🏆",
@@ -358,9 +358,9 @@ const I18N = {
     streakBonus: "+15% coins and XP",
     streakBest: "Best streak: {n}",
     lobbyStreakTitle: "Win streak",
-    masteryEndLine: "🎖️ {hero} MASTERY +{xp} XP",
-    masteryLabel: "Mastery",
-    masteryLevelUp: "🎖️ {hero} MASTERY — LEVEL {n}! +{coins} 💰",
+    masteryEndLine: "🎖️ {hero} +{xp} XP",
+    masteryLabel: "Level",
+    masteryLevelUp: "🎖️ {hero} — LEVEL {n}! +{coins} 💰",
     trophyRoadTitle: "TROPHY ROAD",
     trophyRoadSub: "Rewards for trophy milestones",
     trophyRoadNext: "Next milestone: {n} 🏆",
@@ -4544,7 +4544,9 @@ function damageFighter(f, amount, killer, isStorm = false, cause = null) {
   }
 
   if (match.mode === 'TUTORIAL' && tutorial.active) {
-    if (f.ai && f.ai.tutorialDormant) return;
+    // Bot "dormante" é intocável nos passos de aprendizado; no último passo
+    // ele vira ALVO DE TREINO: continua parado, mas pode ser destruído.
+    if (f.ai && f.ai.tutorialDormant && !f.ai.tutorialPractice) return;
     if (f === getHuman() && f.hp - amount <= 0) {
       f.hp = 1; f.invulnTimer = 2.2;
       spawnParticles(f.x, f.y, '#22d3ee', 14, 140, 0.4);
@@ -6451,12 +6453,12 @@ function renderEndMasteryLine(summary) {
     ? CHARACTER_MAP[m.charId].name : m.charId;
   el.className = 'end-mastery';
   if (m.leveledUp) {
-    el.textContent = (dict.masteryLevelUp || '🎖️ MAESTRIA {hero} — NÍVEL {n}! +{coins} 💰')
+    el.textContent = (dict.masteryLevelUp || '🎖️ {hero} — NÍVEL {n}! +{coins} 💰')
       .replace('{hero}', hero).replace('{n}', m.after.level).replace('{coins}', m.coins);
     el.classList.add('levelup');
     if (typeof SFX !== 'undefined' && SFX.playUnlock) SFX.playUnlock();
   } else {
-    el.textContent = (dict.masteryEndLine || '🎖️ MAESTRIA {hero} +{xp} XP')
+    el.textContent = (dict.masteryEndLine || '🎖️ {hero} +{xp} XP')
       .replace('{hero}', hero).replace('{xp}', m.gain) + ' · Nv ' + m.after.level;
   }
   el.classList.remove('hidden');
@@ -6816,8 +6818,8 @@ const TUTORIAL_STEPS = [
     keys: ['TUDO'],
     title: { pt: '7. ÚLTIMO DESAFIO', en: '7. FINAL CHALLENGE' },
     text: {
-      pt: 'Os rivais acordaram! Use bombas, dash e tática para eliminar os dois e concluir o treinamento.',
-      en: 'The rivals are awake! Use bombs, dash and tacticals to take both of them down and finish training.'
+      pt: 'Os rivais ficam parados esperando você treinar. Solte bombas ao lado dos dois para eliminá-los e concluir o treinamento!',
+      en: 'The rivals stand still while you practice. Drop bombs next to them to take both down and finish training!'
     }
   }
 ];
@@ -6866,6 +6868,7 @@ function setupTutorialArena() {
       f.ai.lastX = spot.x; f.ai.lastY = spot.y;
     }
     f.ai.tutorialDormant = true;
+    f.ai.tutorialPractice = false;
   });
   updateHUD();
 }
@@ -6954,12 +6957,12 @@ function tutorialSetStep(i) {
   } else if (step.id === 'fight') {
     fighters.forEach(f => {
       if (f.isHuman) return;
-      f.ai.tutorialDormant = false;
-      // Tutorial: bot mais fraco e menos agressivo
-      f.ai.aggression = Math.min(f.ai.aggression, 0.5);
-      f.ai.reaction = [0.5, 0.8]; // reação mais lenta
-      f.maxHp = 1; f.hp = 1;      // só 1 HP
-      f.maxBombs = 1; f.bombRange = 2;
+      // Tutorial é para APRENDER: o rival fica PARADO como alvo de treino
+      // (sem andar e sem soltar bombas), mas agora pode ser destruído.
+      // 1 HP para cair com uma única bomba.
+      f.ai.tutorialDormant = true;
+      f.ai.tutorialPractice = true;
+      f.maxHp = 1; f.hp = 1;
       f.invulnTimer = Math.max(f.invulnTimer, 0.6);
     });
     const h = getHuman();
@@ -8775,7 +8778,7 @@ function renderShop() {
       // FASE 3: selo de maestria no card do herói.
       const mi = (typeof GameState.masteryInfo === 'function') ? GameState.masteryInfo(c.id) : null;
       const mastery = mi
-        ? `<span class="char-pick-mastery" title="${dict.masteryLabel || 'Maestria'} ${mi.level}${mi.maxed ? ' (MAX)' : ` · ${mi.into}/${mi.need} XP`}">🎖️${mi.level}</span>`
+        ? `<span class="char-pick-mastery" title="${dict.masteryLabel || 'Nível'} ${mi.level}${mi.maxed ? ' (MAX)' : ` · ${mi.into}/${mi.need} XP`}">🎖️${mi.level}</span>`
         : '';
       return `<button type="button" class="char-pick${c.id === mine ? ' active' : ''}" data-char-pick="${c.id}">
         <span class="char-pick-dot" style="background:${swatch}"></span>${c.emoji} ${c.name}${mastery}
