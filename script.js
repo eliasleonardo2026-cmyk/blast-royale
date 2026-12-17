@@ -6818,8 +6818,8 @@ const TUTORIAL_STEPS = [
     keys: ['TUDO'],
     title: { pt: '7. ÚLTIMO DESAFIO', en: '7. FINAL CHALLENGE' },
     text: {
-      pt: 'Os rivais ficam parados esperando você treinar. Solte bombas ao lado dos dois para eliminá-los e concluir o treinamento!',
-      en: 'The rivals stand still while you practice. Drop bombs next to them to take both down and finish training!'
+      pt: 'O rival fica parado esperando você treinar. Solte uma bomba ao lado dele para concluir o treinamento!',
+      en: 'The rival stands still while you practice. Drop a bomb next to him to finish training!'
     }
   }
 ];
@@ -6963,7 +6963,8 @@ function tutorialSetStep(i) {
       f.ai.tutorialDormant = true;
       f.ai.tutorialPractice = true;
       f.maxHp = 1; f.hp = 1;
-      f.invulnTimer = Math.max(f.invulnTimer, 0.6);
+      // Alvo imediatamente destrutível: sem invulnerabilidade de spawn.
+      f.invulnTimer = 0;
     });
     const h = getHuman();
     if (h) { h.hp = h.maxHp = 3; h.invulnTimer = Math.max(h.invulnTimer, 1.0); } // jogador com 3 HP e invuln maior
