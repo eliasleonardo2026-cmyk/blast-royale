@@ -46,8 +46,6 @@ const I18N = {
     lavaEliminated: "foi queimado pela lava",
     statKillsLabel: "Eliminações", statTimeLabel: "Sobrevivência",
     playAgainBtn: "JOGAR NOVAMENTE",
-    nextMatchIn: "PRÓXIMA PARTIDA EM {n}s",
-    nextMatchNow: "PRÓXIMA PARTIDA!",
     streakEnd: "🔥 SEQUÊNCIA: {n} VITÓRIAS",
     killDouble: "DOUBLE KILL!",
     killTriple: "TRIPLE KILL!",
@@ -337,8 +335,6 @@ const I18N = {
     lavaEliminated: "was burned by the lava",
     statKillsLabel: "Eliminations", statTimeLabel: "Survival Time",
     playAgainBtn: "PLAY AGAIN",
-    nextMatchIn: "NEXT MATCH IN {n}s",
-    nextMatchNow: "NEXT MATCH!",
     streakEnd: "🔥 STREAK: {n} WINS",
     killDouble: "DOUBLE KILL!",
     killTriple: "TRIPLE KILL!",
@@ -6240,48 +6236,9 @@ function renderEndStreakLine() {
   }
 }
 
-/* ⏭️ "Só mais uma": contagem automática para a próxima partida contra bots.
-   O jogador pode cancelar clicando em qualquer outro botão (voltar ao lobby,
-   abrir loja etc.) ou simplesmente assistindo a contagem. */
-let nextMatchCountdownTimer = null;
-function cancelNextMatchCountdown() {
-  if (nextMatchCountdownTimer) {
-    clearInterval(nextMatchCountdownTimer);
-    nextMatchCountdownTimer = null;
-  }
-  if (UI.btnPlayAgain) {
-    const label = UI.btnPlayAgain.querySelector('span');
-    const dict = I18N[currentLang] || I18N.pt;
-    if (label) label.textContent = (net.role ? dict.rematchBtn : dict.playAgainBtn) || label.textContent;
-  }
-}
-function maybeAutoNextMatch() {
-  // Só partidas locais contra bots (e eventos) entram no fluxo automático.
-  if (net.role || isOnlineMode(match.mode)) return;
-  if (match.mode === 'TUTORIAL' || match.mode === 'DUEL' || match.mode === 'LOCAL') return;
-  if (!UI.endModal || UI.endModal.classList.contains('hidden')) return;
-  if (!UI.btnPlayAgain) return;
-  const label = UI.btnPlayAgain.querySelector('span');
-  if (!label) return;
-  cancelNextMatchCountdown();
-  const dict = I18N[currentLang] || I18N.pt;
-  let left = 5;
-  const tick = () => {
-    if (!UI.endModal || UI.endModal.classList.contains('hidden')) {
-      cancelNextMatchCountdown();
-      return;
-    }
-    if (left <= 0) {
-      cancelNextMatchCountdown();
-      UI.btnPlayAgain.click();
-      return;
-    }
-    label.textContent = (dict.nextMatchIn || 'PRÓXIMA PARTIDA EM {n}s').replace('{n}', left);
-    left -= 1;
-  };
-  tick();
-  nextMatchCountdownTimer = setInterval(tick, 1000);
-}
+/* A próxima partida é SEMPRE manual: o fim de partida mostra o botão
+   "JOGAR NOVAMENTE" e nada inicia sozinho — o jogador decide quando
+   entrar na próxima rodada. (Sem contagem automática.) */
 
 function endMatch(win, isTeamMode = false, opts = {}) {
   if (typeof stopEliminationFlow === 'function') stopEliminationFlow();
@@ -6299,9 +6256,6 @@ function endMatch(win, isTeamMode = false, opts = {}) {
     telemetryMatchEnded(Math.round(match.elapsedTime), w ? w.id : 'none', match.mode);
   }, 0);
   resetJoystick();
-  // Qualquer fim novo cancela uma contagem "próxima partida" que ainda esteja
-  // rodando do fim anterior (evita clique duplo entrando em fila errada).
-  cancelNextMatchCountdown();
   const endDoubleBtn = document.getElementById('btnDoubleReward');
   if (endDoubleBtn) endDoubleBtn.classList.add('hidden');
   const endEventEl = document.getElementById('endEventLine');
@@ -6379,7 +6333,6 @@ function endMatch(win, isTeamMode = false, opts = {}) {
     applyEndButtons(false);
     updateEndXpLine();
     renderEndStreakLine();
-    maybeAutoNextMatch();
     MUSIC.play('menu');
     return;
   }
@@ -6487,7 +6440,6 @@ function endMatch(win, isTeamMode = false, opts = {}) {
   }
   updateEndLeagueLine(leagueSummary);
   renderEndStreakLine();
-  maybeAutoNextMatch();
   // Revanche não existe em confronto eliminatório: repetir a partida não
   // pode reabrir a chave já confirmada.
   applyEndButtons(competitive, competitive && isOnlineMode(match.mode) && !!net.role && !match.bracketSlot);
@@ -6534,7 +6486,6 @@ function resumeGame() {
 
 function leaveMatchToLobby() {
   if (window.VoiceChat) window.VoiceChat.setVisible(false);
-  cancelNextMatchCountdown();
   if (net.role) { netLeaveRoom(); return; }
   // Se saiu da partida contra bots enquanto ainda estava vivo, conta como abandono (último lugar).
   if (!match.netRole && match.mode !== 'TUTORIAL' && match.mode !== 'DUEL' && !match.demoMode && match.running && !match.rankedResult && !match.rankedPending) {
@@ -9251,7 +9202,6 @@ function bindUI() {
   // Microfone no LOBBY (pede permissão só no toque)
   onX('btnLobbyMic', 'click', () => { SFX.init(); if (window.VoiceChat) window.VoiceChat.toggleMic(); });
   document.getElementById('btnPlayAgain').addEventListener('click', () => {
-    cancelNextMatchCountdown();
     if (tutorial.finished) {
       tutorial.finished = false;
       SFX.init();
