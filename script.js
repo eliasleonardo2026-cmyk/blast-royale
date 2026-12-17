@@ -55,6 +55,20 @@ const I18N = {
     streakBonus: "+15% moedas e XP",
     streakBest: "Melhor sequência: {n}",
     lobbyStreakTitle: "Sequência de vitórias",
+    masteryEndLine: "🎖️ MAESTRIA {hero} +{xp} XP",
+    masteryLabel: "Maestria",
+    masteryLevelUp: "🎖️ MAESTRIA {hero} — NÍVEL {n}! +{coins} 💰",
+    trophyRoadTitle: "TRILHA DE TROFÉUS",
+    trophyRoadSub: "Recompensas por marcos de troféus",
+    trophyRoadNext: "Próximo marco: {n} 🏆",
+    trophyRoadMax: "Todos os marcos conquistados!",
+    roadClaim: "RESGATAR",
+    roadClaimed: "RESGATADO",
+    roadRewardCoins: "{n} 💰",
+    roadRewardSkin: "Skin: {name}",
+    roadToastCoins: "🏆 Recompensa da trilha: +{n} moedas!",
+    roadToastSkin: "🏆 Recompensa da trilha: skin {name}!",
+    roadBadgeTitle: "Recompensas para resgatar",
     endLeaguePts: "{n} PTS NA LIGA", endTrophyBonus: "Bônus de desempenho",
     eliminatedBy: "eliminou", stormEliminated: "foi esmagado pela Zona",
     selfEliminated: "explodiu a si mesmo",
@@ -344,6 +358,20 @@ const I18N = {
     streakBonus: "+15% coins and XP",
     streakBest: "Best streak: {n}",
     lobbyStreakTitle: "Win streak",
+    masteryEndLine: "🎖️ {hero} MASTERY +{xp} XP",
+    masteryLabel: "Mastery",
+    masteryLevelUp: "🎖️ {hero} MASTERY — LEVEL {n}! +{coins} 💰",
+    trophyRoadTitle: "TROPHY ROAD",
+    trophyRoadSub: "Rewards for trophy milestones",
+    trophyRoadNext: "Next milestone: {n} 🏆",
+    trophyRoadMax: "All milestones conquered!",
+    roadClaim: "CLAIM",
+    roadClaimed: "CLAIMED",
+    roadRewardCoins: "{n} 💰",
+    roadRewardSkin: "Skin: {name}",
+    roadToastCoins: "🏆 Trophy road reward: +{n} coins!",
+    roadToastSkin: "🏆 Trophy road reward: {name} skin!",
+    roadBadgeTitle: "Rewards to claim",
     endLeaguePts: "{n} LEAGUE PTS", endTrophyBonus: "Performance bonus",
     eliminatedBy: "eliminated", stormEliminated: "was crushed by the Zone",
     selfEliminated: "blew themselves up",
@@ -1552,6 +1580,21 @@ const GameState = (() => {
     { id: 'diamond', min: 900, max: 1399, win: 20, loss: 20, color: '#67e8f9', label: { pt: 'Diamante', en: 'Diamond' } },
     { id: 'master', min: 1400, max: Infinity, win: 18, loss: 22, color: '#c084fc', label: { pt: 'Mestre', en: 'Master' } }
   ];
+  // FASE 3 — TRILHA DE TROFÉUS: marcos de recompensa (moedas + skins bônus).
+  // O jogador resgata manualmente quando alcança o marco (dopamina do clique).
+  const TROPHY_ROAD = [
+    { at: 10, coins: 50 }, { at: 25, coins: 75 }, { at: 50, coins: 100 },
+    { at: 100, coins: 150 }, { at: 150, coins: 200, skin: 'volt_nuclear' },
+    { at: 250, coins: 300 }, { at: 350, coins: 400 },
+    { at: 500, coins: 500, skin: 'rex_corsair' },
+    { at: 700, coins: 600 }, { at: 1000, coins: 1000, skin: 'kuro_spectral' },
+    { at: 1500, coins: 1500 }, { at: 2000, coins: 2000 }, { at: 3000, coins: 3000 }
+  ];
+  // FASE 3 — MAESTRIA POR HERÓI: XP acumulado por personagem para cada nível
+  // (índice 0 = nível 1, ou seja, todo herói começa no nível 1) e a recompensa
+  // em moedas concedida automaticamente ao alcançar cada nível.
+  const MASTERY_THRESHOLDS = [0, 50, 150, 300, 500, 800, 1200, 1700, 2400, 3300];
+  const MASTERY_COINS = [0, 50, 75, 100, 125, 150, 200, 250, 350, 500];
   // A tabela oficial começa vazia: só jogadores reais gravados no
   // Firestore (coleção users) ou resultados ONLINE entram nela.
   // Contas antigas carregavam uma liga fictícia salva no localStorage;
@@ -1581,7 +1624,11 @@ const GameState = (() => {
     bracket: { schedules: {}, live: {}, results: {}, month: '' },
     champSeeds: { month: '', seeds: [] },
     copa: { week: '', field: [], round: 0, status: 'active', rewardClaimed: false },
-    meta: { lastDaily: '' }
+    meta: { lastDaily: '' },
+    // FASE 3: maestria por herói ({ kuro: { xp, wins, matches, kills } }) e
+    // marcos resgatados da trilha de troféus ({ claimed: { índice: true } }).
+    mastery: {},
+    trophyRoad: { claimed: {} }
   };
   const listeners = new Set();
   let ready = false;
@@ -1758,6 +1805,28 @@ const GameState = (() => {
     if (!Number.isFinite(Number(state.copa.round))) state.copa.round = 0;
     if (state.copa.status !== 'champion' && state.copa.status !== 'eliminated') state.copa.status = 'active';
     if (!state.meta || typeof state.meta !== 'object') state.meta = { lastDaily: '' };
+    // FASE 3: maestria por herói — só heróis existentes, números válidos.
+    if (!state.mastery || typeof state.mastery !== 'object') state.mastery = {};
+    Object.keys(state.mastery).forEach(k => {
+      const m = state.mastery[k];
+      if (!m || typeof m !== 'object' || (typeof CHARACTER_MAP !== 'undefined' && !CHARACTER_MAP[k])) {
+        delete state.mastery[k];
+        return;
+      }
+      ['xp', 'wins', 'matches', 'kills'].forEach(f => {
+        const n = Math.floor(Number(m[f]) || 0);
+        m[f] = n > 0 ? n : 0;
+      });
+    });
+    // FASE 3: trilha de troféus — só índices existentes e valores true.
+    if (!state.trophyRoad || typeof state.trophyRoad !== 'object' || Array.isArray(state.trophyRoad)) {
+      state.trophyRoad = { claimed: {} };
+    }
+    if (!state.trophyRoad.claimed || typeof state.trophyRoad.claimed !== 'object') state.trophyRoad.claimed = {};
+    Object.keys(state.trophyRoad.claimed).forEach(k => {
+      const i = parseInt(k, 10);
+      if (!Number.isInteger(i) || i < 0 || i >= TROPHY_ROAD.length) delete state.trophyRoad.claimed[k];
+    });
     if (typeof state.coins !== 'number' || !isFinite(state.coins)) state.coins = 300;
   }
   function load() {
@@ -1862,6 +1931,32 @@ const GameState = (() => {
     if (remote.cosmetics && typeof remote.cosmetics === 'object') {
       ['explosions', 'trails', 'avatars'].forEach(kind => mergeBucket(kind, remote.cosmetics[kind]));
     }
+    // FASE 3: maestria por herói — cada campo fica no maior valor entre a
+    // nuvem e o aparelho (jogar em outro lugar nunca regride a maestria).
+    if (remote.mastery && typeof remote.mastery === 'object') {
+      if (!state.mastery) state.mastery = {};
+      Object.keys(remote.mastery).forEach(k => {
+        if (typeof CHARACTER_MAP !== 'undefined' && !CHARACTER_MAP[k]) return;
+        const rm = remote.mastery[k] || {};
+        const lm = state.mastery[k] || (state.mastery[k] = { xp: 0, wins: 0, matches: 0, kills: 0 });
+        ['xp', 'wins', 'matches', 'kills'].forEach(f => {
+          const v = Math.max(0, Math.floor(Number(rm[f]) || 0));
+          lm[f] = Math.max(Math.floor(Number(lm[f]) || 0), v);
+        });
+      });
+    }
+    // FASE 3: trilha de troféus — marcos resgatados são união dos aparelhos
+    // (resgatar no celular nunca reabre a recompensa no PC e vice-versa).
+    if (remote.trophyRoad && typeof remote.trophyRoad === 'object' && remote.trophyRoad.claimed) {
+      if (!state.trophyRoad) state.trophyRoad = { claimed: {} };
+      if (!state.trophyRoad.claimed) state.trophyRoad.claimed = {};
+      Object.keys(remote.trophyRoad.claimed).forEach(k => {
+        const i = parseInt(k, 10);
+        if (Number.isInteger(i) && i >= 0 && i < TROPHY_ROAD.length && remote.trophyRoad.claimed[k]) {
+          state.trophyRoad.claimed[i] = true;
+        }
+      });
+    }
     // Contadores diários do evento/anúncios: mescla só quando o ciclo é o
     // mesmo, sempre pelo maior valor (outro aparelho não "reseta" limites).
     const re = remote.economy;
@@ -1895,6 +1990,85 @@ const GameState = (() => {
     const v = Math.max(0, Number(value == null ? state.profile.competitive.trophies : value) || 0);
     return TROPHY_TIERS.find(t => v >= t.min && v <= t.max) || TROPHY_TIERS[TROPHY_TIERS.length - 1];
   }
+
+  /* ===================== FASE 3 — MAESTRIA POR HERÓI ===================== */
+  function masteryInfo(charId) {
+    const id = (charId && (typeof CHARACTER_MAP === 'undefined' || CHARACTER_MAP[charId]))
+      ? charId : (state.profile.character || 'kuro');
+    const m = (state.mastery && state.mastery[id]) || { xp: 0, wins: 0, matches: 0, kills: 0 };
+    const xp = Math.max(0, Math.floor(Number(m.xp) || 0));
+    let level = 1;
+    for (let i = MASTERY_THRESHOLDS.length - 1; i >= 0; i--) {
+      if (xp >= MASTERY_THRESHOLDS[i]) { level = i + 1; break; }
+    }
+    const maxed = level >= MASTERY_THRESHOLDS.length;
+    const into = xp - MASTERY_THRESHOLDS[level - 1];
+    const need = maxed ? 0 : MASTERY_THRESHOLDS[level] - MASTERY_THRESHOLDS[level - 1];
+    return {
+      id, xp, level, into, need, maxed,
+      wins: Math.max(0, Math.floor(Number(m.wins) || 0)),
+      matches: Math.max(0, Math.floor(Number(m.matches) || 0)),
+      kills: Math.max(0, Math.floor(Number(m.kills) || 0))
+    };
+  }
+  // Soma XP de maestria e concede automaticamente as moedas dos níveis
+  // alcançados. Retorna o antes/depois para o fim de partida mostrar o ganho.
+  function addMastery(charId, gain, stats = {}) {
+    const id = (charId && (typeof CHARACTER_MAP === 'undefined' || CHARACTER_MAP[charId]))
+      ? charId : (state.profile.character || 'kuro');
+    const before = masteryInfo(id);
+    if (!state.mastery) state.mastery = {};
+    const m = state.mastery[id] || (state.mastery[id] = { xp: 0, wins: 0, matches: 0, kills: 0 });
+    m.xp = Math.max(0, Math.floor(Number(m.xp) || 0) + Math.max(0, Math.floor(Number(gain) || 0)));
+    m.matches = Math.max(0, Math.floor(Number(m.matches) || 0) + 1);
+    if (stats.win) m.wins = Math.max(0, Math.floor(Number(m.wins) || 0) + 1);
+    m.kills = Math.max(0, Math.floor(Number(m.kills) || 0) + Math.max(0, Math.floor(Number(stats.kills) || 0)));
+    const after = masteryInfo(id);
+    let coins = 0;
+    for (let lv = before.level + 1; lv <= after.level; lv++) coins += MASTERY_COINS[lv - 1] || 0;
+    if (coins > 0) state.coins += coins;
+    save();
+    return {
+      charId: id, gain: after.xp - before.xp, coins,
+      leveledUp: after.level > before.level,
+      before: { level: before.level, xp: before.xp },
+      after: { level: after.level, xp: after.xp, into: after.into, need: after.need, maxed: after.maxed }
+    };
+  }
+
+  /* ===================== FASE 3 — TRILHA DE TROFÉUS ===================== */
+  function trophyRoadList() {
+    const tr = Math.max(0, Math.floor(Number(state.profile.competitive.trophies) || 0));
+    return TROPHY_ROAD.map((milestone, index) => ({
+      index,
+      at: milestone.at,
+      coins: Math.max(0, Number(milestone.coins) || 0),
+      skin: milestone.skin || '',
+      claimed: !!(state.trophyRoad && state.trophyRoad.claimed && state.trophyRoad.claimed[index]),
+      reached: tr >= milestone.at,
+      claimable: !(state.trophyRoad && state.trophyRoad.claimed && state.trophyRoad.claimed[index]) && tr >= milestone.at
+    }));
+  }
+  function trophyRoadClaimable() {
+    return trophyRoadList().filter(item => item.claimable).length;
+  }
+  // Resgata um marco alcançado. Skin de marco já possuída vira bônus em
+  // moedas — nunca frustra o jogador que comprou antes.
+  function claimTrophyRoad(index) {
+    const item = trophyRoadList()[index];
+    if (!item || !item.claimable) return null;
+    state.trophyRoad.claimed[index] = true;
+    let coins = item.coins;
+    let skin = '';
+    if (item.skin) {
+      if (grant('skins', item.skin)) skin = item.skin;
+      else coins += 300;
+    }
+    state.coins += coins;
+    save();
+    return { index, coins, skin, at: item.at };
+  }
+
   // Contadores diários (vitórias contra bots, anúncios) zera na virada do dia.
   function rollEconomyDay() {
     const day = today();
@@ -2114,6 +2288,14 @@ const GameState = (() => {
         avatars: { owned: state.cosmetics.avatars.owned.slice(), equipped: state.cosmetics.avatars.equipped }
       },
       cosmeticRank: cosmeticRarity('skins', state.skins.equipped),
+      // FASE 3: maestria por herói e marcos resgatados da trilha de troféus
+      // também sobrevivem à troca de aparelho.
+      mastery: Object.keys(state.mastery || {}).reduce((acc, k) => {
+        const m = state.mastery[k] || {};
+        acc[k] = { xp: m.xp || 0, wins: m.wins || 0, matches: m.matches || 0, kills: m.kills || 0 };
+        return acc;
+      }, {}),
+      trophyRoad: { claimed: { ...((state.trophyRoad && state.trophyRoad.claimed) || {}) } },
       economy: {
         botDay: state.economy.botDay, botWins: state.economy.botWins,
         adDay: state.economy.adDay, ads: state.economy.ads,
@@ -2296,6 +2478,7 @@ const GameState = (() => {
     addCoins, setProfile, addResult, leagueTable, isOwned, buy, equip, grant, equipped, defaultIdFor, skinForCharacter, activeSkinId, setActiveCharacter, applyRanked,
     validateNick, setLeague, mergeRemoteProfile, cloudPayload,
     trophyRank, ensureCopa, claimCopaReward, weekKey, monthKey,
+    masteryInfo, addMastery, trophyRoadList, trophyRoadClaimable, claimTrophyRoad,
     claimDaily, getSchedule, proposeSchedule, acceptSchedule, nextOccurrence,
     isLive, setLive, countdownText,
     getBracketResult, setBracketResult,
@@ -2721,11 +2904,28 @@ function recordCareer(result) {
   });
   // A moeda/XP da partida agora vêm da economia rebalanceada, então o
   // resumo é calculado antes para o XP respeitar o limite diário de bots.
-  const summary = GameState.addResult({ ...result, kills, time, win, draw });
+  const normalized = { ...result, kills, time, win, draw };
+  const summary = GameState.addResult(normalized);
+  // FASE 3: maestria do herói usado na partida (XP, nível e moedas de nível).
+  if (summary && typeof awardMastery === 'function') summary.mastery = awardMastery(normalized);
   awardMatchProgress(result, summary);
   checkAchievements();
   updateCareerUI();
   return summary;
+}
+
+/* =========================================================================
+   FASE 3 — MAESTRIA: XP do herói usado na partida.
+   Fórmula: +10 por partida, +15 pela vitória (+30 ONLINE), +3 por abate
+   (até 15 abates). O tutorial não conta.
+   ========================================================================= */
+function awardMastery(result) {
+  if (!result || result.mode === 'TUTORIAL') return null;
+  const charId = (GameState.state.profile && GameState.state.profile.character) || 'kuro';
+  const kills = Math.max(0, Math.min(15, Math.floor(Number(result.kills) || 0)));
+  const online = isOnlineMode(result.mode);
+  const gain = 10 + (result.win ? (online ? 30 : 15) : 0) + kills * 3;
+  return GameState.addMastery(charId, gain, { win: !!result.win, kills });
 }
 
 function updateCareerUI() {
@@ -6236,6 +6436,32 @@ function renderEndStreakLine() {
   }
 }
 
+/* 🎖️ Fim de partida: XP de maestria do herói usado (e nível novo, se subiu). */
+function renderEndMasteryLine(summary) {
+  const el = document.getElementById('endMasteryLine');
+  if (!el) return;
+  const m = summary && summary.mastery;
+  if (!m) {
+    el.textContent = '';
+    el.classList.add('hidden');
+    return;
+  }
+  const dict = I18N[currentLang] || I18N.pt;
+  const hero = (typeof CHARACTER_MAP !== 'undefined' && CHARACTER_MAP[m.charId])
+    ? CHARACTER_MAP[m.charId].name : m.charId;
+  el.className = 'end-mastery';
+  if (m.leveledUp) {
+    el.textContent = (dict.masteryLevelUp || '🎖️ MAESTRIA {hero} — NÍVEL {n}! +{coins} 💰')
+      .replace('{hero}', hero).replace('{n}', m.after.level).replace('{coins}', m.coins);
+    el.classList.add('levelup');
+    if (typeof SFX !== 'undefined' && SFX.playUnlock) SFX.playUnlock();
+  } else {
+    el.textContent = (dict.masteryEndLine || '🎖️ MAESTRIA {hero} +{xp} XP')
+      .replace('{hero}', hero).replace('{xp}', m.gain) + ' · Nv ' + m.after.level;
+  }
+  el.classList.remove('hidden');
+}
+
 /* A próxima partida é SEMPRE manual: o fim de partida mostra o botão
    "JOGAR NOVAMENTE" e nada inicia sozinho — o jogador decide quando
    entrar na próxima rodada. (Sem contagem automática.) */
@@ -6311,6 +6537,7 @@ function endMatch(win, isTeamMode = false, opts = {}) {
     applyEndButtons(false);
     updateEndXpLine();
     renderEndStreakLine();
+    renderEndMasteryLine(localSummary);
     MUSIC.play('menu');
     return;
   }
@@ -6328,11 +6555,14 @@ function endMatch(win, isTeamMode = false, opts = {}) {
     UI.endModal.classList.remove('hidden');
     renderEndRankedLine(false);
     SFX.playHit();
-    if (opts.record !== false) recordCareer({ win: false, draw: true, kills: human ? human.kills : 0, mode: match.mode, time: match.elapsedTime, competitive: false, league: false });
+    const drawSummary = opts.record !== false
+      ? recordCareer({ win: false, draw: true, kills: human ? human.kills : 0, mode: match.mode, time: match.elapsedTime, competitive: false, league: false })
+      : null;
     updateEndLeagueLine(null);
     applyEndButtons(false);
     updateEndXpLine();
     renderEndStreakLine();
+    renderEndMasteryLine(drawSummary);
     MUSIC.play('menu');
     return;
   }
@@ -6440,6 +6670,7 @@ function endMatch(win, isTeamMode = false, opts = {}) {
   }
   updateEndLeagueLine(leagueSummary);
   renderEndStreakLine();
+  renderEndMasteryLine(leagueSummary);
   // Revanche não existe em confronto eliminatório: repetir a partida não
   // pode reabrir a chave já confirmada.
   applyEndButtons(competitive, competitive && isOnlineMode(match.mode) && !!net.role && !match.bracketSlot);
@@ -6879,6 +7110,8 @@ function finishTutorial() {
   UI.endTime.textContent = formatTime(match.elapsedTime);
   const label = UI.btnPlayAgain && UI.btnPlayAgain.querySelector('span');
   if (label) label.textContent = dict.tutorialPlayNow;
+  // Tutorial não conta maestria: garante que a linha não fique com texto antigo.
+  if (typeof renderEndMasteryLine === 'function') renderEndMasteryLine(null);
   UI.endModal.classList.remove('hidden');
   SFX.playVictory();
   MUSIC.play('menu');
@@ -8102,7 +8335,60 @@ function refreshLobbyHeader() {
     streakEl.innerHTML = `🔥 <b>${streak}</b>`;
     streakEl.title = (dict.lobbyStreakTitle || 'Sequência de vitórias') + ': ' + streak;
   }
+  const trophyEl = document.getElementById('lobbyTopTrophies');
+  if (trophyEl) {
+    trophyEl.innerHTML = `🏆 <b>${GameState.state.profile.competitive.trophies || 0}</b>`;
+    trophyEl.title = dict.profileTrophies || 'Troféus';
+  }
   renderLobbyLiveBanner();
+}
+
+/* =========================================================================
+   FASE 3 — TRILHA DE TROFÉUS (lobby)
+   Cada marco alcançado fica com o botão RESGATAR brilhando; o badge no
+   cabeçalho da seção avisa quantas recompensas estão esperando.
+   ========================================================================= */
+function renderTrophyRoad() {
+  const dict = I18N[currentLang] || I18N.pt;
+  const list = (typeof GameState.trophyRoadList === 'function') ? GameState.trophyRoadList() : [];
+  const trophies = GameState.state.profile.competitive.trophies || 0;
+  const trophiesEl = document.getElementById('roadTrophies');
+  if (trophiesEl) trophiesEl.textContent = trophies;
+  const nextEl = document.getElementById('roadNext');
+  const next = list.find(item => !item.reached);
+  if (nextEl) {
+    nextEl.textContent = next
+      ? (dict.trophyRoadNext || 'Próximo marco: {n} 🏆').replace('{n}', next.at)
+      : (dict.trophyRoadMax || 'Todos os marcos conquistados!');
+  }
+  const listEl = document.getElementById('roadList');
+  if (listEl) {
+    listEl.innerHTML = list.map(item => {
+      let reward = (dict.roadRewardCoins || '{n} 💰').replace('{n}', item.coins);
+      if (item.skin) {
+        const sk = CHARACTER_SKINS.find(s => s.id === item.skin);
+        reward += ' + ' + (dict.roadRewardSkin || 'Skin: {name}').replace('{name}', sk ? sk.shortName : item.skin);
+      }
+      const cls = item.claimed ? 'claimed' : item.claimable ? 'claimable' : (item.reached ? 'reached' : 'locked');
+      const status = item.claimed
+        ? `<span class="road-status done">✅ ${dict.roadClaimed || 'RESGATADO'}</span>`
+        : item.claimable
+          ? `<button type="button" class="road-status claim" data-road-claim="${item.index}">${dict.roadClaim || 'RESGATAR'}</button>`
+          : '<span class="road-status lock">🔒</span>';
+      return `<div class="road-item ${cls}">
+        <span class="road-mark">${item.reached ? '🏆' : '🔒'}<b>${item.at}</b></span>
+        <span class="road-reward">${reward}</span>
+        ${status}
+      </div>`;
+    }).join('');
+  }
+  const badge = document.getElementById('trophyRoadBadge');
+  if (badge) {
+    const n = (typeof GameState.trophyRoadClaimable === 'function') ? GameState.trophyRoadClaimable() : 0;
+    badge.classList.toggle('hidden', n <= 0);
+    badge.textContent = n;
+    badge.title = dict.roadBadgeTitle || 'Recompensas para resgatar';
+  }
 }
 
 async function startBracketMatch(id) {
@@ -8486,8 +8772,13 @@ function renderShop() {
       const skinId = GameState.skinForCharacter(c.id);
       const def = (typeof CharacterSkinRenderer !== 'undefined') ? CharacterSkinRenderer.def(c.id, skinId) : null;
       const swatch = (def && def.body) || c.color;
+      // FASE 3: selo de maestria no card do herói.
+      const mi = (typeof GameState.masteryInfo === 'function') ? GameState.masteryInfo(c.id) : null;
+      const mastery = mi
+        ? `<span class="char-pick-mastery" title="${dict.masteryLabel || 'Maestria'} ${mi.level}${mi.maxed ? ' (MAX)' : ` · ${mi.into}/${mi.need} XP`}">🎖️${mi.level}</span>`
+        : '';
       return `<button type="button" class="char-pick${c.id === mine ? ' active' : ''}" data-char-pick="${c.id}">
-        <span class="char-pick-dot" style="background:${swatch}"></span>${c.emoji} ${c.name}
+        <span class="char-pick-dot" style="background:${swatch}"></span>${c.emoji} ${c.name}${mastery}
       </button>`;
     }).join('');
   }
@@ -8856,6 +9147,7 @@ function refreshLobbyScreens() {
   renderCopa();
   renderShop();
   renderEventLobby();
+  renderTrophyRoad();
   refreshLobbyHeader();
 }
 
@@ -8863,6 +9155,7 @@ function refreshLobbyScreens() {
 // atualizam a tela aberta sem exigir re-render de tudo.
 function onGameStateChanged() {
   refreshLobbyHeader();
+  renderTrophyRoad();
   if (lobbyTab === 'league') renderLeague();
   if (lobbyTab === 'bracket') { renderBracket(); renderCopa(); }
   if (lobbyTab === 'profile') renderProfile();
@@ -9074,6 +9367,25 @@ function bindUI() {
   if (skinBox) skinBox.addEventListener('click', e => {
     const btn = e.target.closest('[data-skin]');
     if (btn) equipSkin(btn.dataset.skin);
+  });
+  // FASE 3: resgatar recompensa da trilha de troféus.
+  const roadBox = document.getElementById('roadList');
+  if (roadBox) roadBox.addEventListener('click', e => {
+    const btn = e.target.closest('[data-road-claim]');
+    if (!btn) return;
+    const res = GameState.claimTrophyRoad(parseInt(btn.dataset.roadClaim, 10));
+    if (!res) return;
+    const dict = I18N[currentLang] || {};
+    if (res.skin) {
+      const sk = CHARACTER_SKINS.find(s => s.id === res.skin);
+      showToast((dict.roadToastSkin || '🏆 Recompensa da trilha: skin {name}!').replace('{name}', sk ? sk.shortName : res.skin));
+    } else {
+      showToast((dict.roadToastCoins || '🏆 Recompensa da trilha: +{n} moedas!').replace('{n}', res.coins));
+    }
+    if (SFX.playUnlock) SFX.playUnlock();
+    haptic(30);
+    renderTrophyRoad();
+    renderShop();
   });
   const name2El = document.getElementById('player2NameInput');
   if (name2El) name2El.addEventListener('input', () => savePrefs({ name2: name2El.value.trim() || 'Viper-02' }));

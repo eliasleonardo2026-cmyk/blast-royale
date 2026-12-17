@@ -4,9 +4,9 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>Blast Royale — Tactical Bomb Arena</title>
-<link rel="stylesheet" href="tailwind.css?v=157" />
-<link rel="stylesheet" href="style.css?v=157" />
-<link rel="stylesheet" href="ui-extra.css?v=157" />
+<link rel="stylesheet" href="tailwind.css?v=158" />
+<link rel="stylesheet" href="style.css?v=158" />
+<link rel="stylesheet" href="ui-extra.css?v=158" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,600;0,700;1,700&family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
@@ -461,9 +461,12 @@
           <span id="lobbyTopStreak" class="lobby-top-streak hidden" title="Sequência de vitórias">🔥 <b>0</b></span>
         </span>
       </button>
-      <div class="flex items-center bg-slate-800 p-1 rounded-xl border border-slate-700 shrink-0">
-        <button id="langPT" type="button" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-emerald-500 text-slate-950 transition">PT 🇧🇷</button>
-        <button id="langEN" type="button" class="px-2.5 py-1 rounded-lg text-xs font-bold text-slate-300 hover:text-white transition">EN 🇺🇸</button>
+      <div class="flex items-center gap-2 shrink-0">
+        <span id="lobbyTopTrophies" class="lobby-top-trophies" title="Troféus">🏆 <b>0</b></span>
+        <div class="flex items-center bg-slate-800 p-1 rounded-xl border border-slate-700 shrink-0">
+          <button id="langPT" type="button" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-emerald-500 text-slate-950 transition">PT 🇧🇷</button>
+          <button id="langEN" type="button" class="px-2.5 py-1 rounded-lg text-xs font-bold text-slate-300 hover:text-white transition">EN 🇺🇸</button>
+        </div>
       </div>
     </div>
 
@@ -636,6 +639,27 @@
           <div id="profileRank" class="profile-rank"></div>
           <p id="profileSync" class="profile-sync">📴 Modo local — entre na internet para sincronizar</p>
           <button id="btnProfileGoogle" type="button" class="profile-google hidden">G Entrar com Google — salve seu progresso</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="lobby-section" data-lobby-section="trophies">
+      <button type="button" class="lobby-section-head" data-lobby-tab="trophies" aria-expanded="false">
+        <span class="lobby-section-emoji">🏆</span>
+        <span class="lobby-section-text">
+          <span class="lobby-section-title" data-i18n="trophyRoadTitle">TRILHA DE TROFÉUS</span>
+          <span class="lobby-section-sub" data-i18n="trophyRoadSub">Recompensas por marcos de troféus</span>
+        </span>
+        <span id="trophyRoadBadge" class="lobby-head-badge hidden">1</span>
+        <span class="lobby-chevron">▾</span>
+      </button>
+      <div class="lobby-section-body hidden" data-lobby-body="trophies">
+        <div class="road-panel">
+          <div class="road-top">
+            <span class="road-trophy-chip">🏆 <b id="roadTrophies">0</b></span>
+            <span id="roadNext" class="road-next">Próximo marco: 10 🏆</span>
+          </div>
+          <div id="roadList" class="road-list"></div>
         </div>
       </div>
     </section>
@@ -1222,6 +1246,7 @@
       </div>
     </div>
     <div id="endXpLine" class="end-xp">⭐ +0 XP</div>
+    <div id="endMasteryLine" class="end-mastery hidden"></div>
     <div id="endStreakLine" class="end-streak hidden"></div>
     <div id="endLeagueLine" class="end-league hidden"></div>
     <div id="endRankedLine" class="end-ranked hidden"></div>
@@ -1450,11 +1475,11 @@
   </div>
 </div>
 
-<script src="characters.js?v=157"></script>
-    <script src="script.js?v=157"></script>
-<script src="script2.js?v=157"></script>
-<script src="firebase-sync.js?v=157"></script>
-<script src="social.js?v=157"></script>
+<script src="characters.js?v=158"></script>
+    <script src="script.js?v=158"></script>
+<script src="script2.js?v=158"></script>
+<script src="firebase-sync.js?v=158"></script>
+<script src="social.js?v=158"></script>
 <!-- Filtros SVG para simulação de daltonismo (acessibilidade) -->
 <svg width="0" height="0" style="position:absolute">
   <defs>
