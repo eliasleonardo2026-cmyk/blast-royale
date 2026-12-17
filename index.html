@@ -4,9 +4,9 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>Blast Royale — Tactical Bomb Arena</title>
-<link rel="stylesheet" href="tailwind.css?v=152" />
-<link rel="stylesheet" href="style.css?v=152" />
-<link rel="stylesheet" href="ui-extra.css?v=152" />
+<link rel="stylesheet" href="tailwind.css?v=153" />
+<link rel="stylesheet" href="style.css?v=153" />
+<link rel="stylesheet" href="ui-extra.css?v=153" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,600;0,700;1,700&family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
@@ -456,6 +456,7 @@
         <span id="lobbyTopAvatar" class="lobby-top-avatar">🐍</span>
         <span class="lobby-top-meta">
           <span id="lobbyTopNick" class="lobby-top-nick no-nick">Jogador (Sem Nick)</span>
+          <span id="lobbyTopStreak" class="lobby-top-streak hidden" title="Sequência de vitórias">🔥 <b>0</b></span>
         </span>
       </button>
       <div class="flex items-center bg-slate-800 p-1 rounded-xl border border-slate-700 shrink-0">
@@ -1219,6 +1220,7 @@
       </div>
     </div>
     <div id="endXpLine" class="end-xp">⭐ +0 XP</div>
+    <div id="endStreakLine" class="end-streak hidden"></div>
     <div id="endLeagueLine" class="end-league hidden"></div>
     <div id="endRankedLine" class="end-ranked hidden"></div>
     <div id="endTrainingLine" class="end-training hidden"></div>
@@ -1446,11 +1448,11 @@
   </div>
 </div>
 
-<script src="characters.js?v=152"></script>
-    <script src="script.js?v=152"></script>
-<script src="script2.js?v=152"></script>
-<script src="firebase-sync.js?v=152"></script>
-<script src="social.js?v=152"></script>
+<script src="characters.js?v=153"></script>
+    <script src="script.js?v=153"></script>
+<script src="script2.js?v=153"></script>
+<script src="firebase-sync.js?v=153"></script>
+<script src="social.js?v=153"></script>
 <!-- Filtros SVG para simulação de daltonismo (acessibilidade) -->
 <svg width="0" height="0" style="position:absolute">
   <defs>

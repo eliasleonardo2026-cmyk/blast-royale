@@ -46,6 +46,12 @@ const I18N = {
     lavaEliminated: "foi queimado pela lava",
     statKillsLabel: "Eliminações", statTimeLabel: "Sobrevivência",
     playAgainBtn: "JOGAR NOVAMENTE",
+    nextMatchIn: "PRÓXIMA PARTIDA EM {n}s",
+    nextMatchNow: "PRÓXIMA PARTIDA!",
+    streakEnd: "🔥 SEQUÊNCIA: {n} VITÓRIAS",
+    streakBonus: "+15% moedas e XP",
+    streakBest: "Melhor sequência: {n}",
+    lobbyStreakTitle: "Sequência de vitórias",
     endLeaguePts: "{n} PTS NA LIGA", endTrophyBonus: "Bônus de desempenho",
     eliminatedBy: "eliminou", stormEliminated: "foi esmagado pela Zona",
     selfEliminated: "explodiu a si mesmo",
@@ -326,6 +332,12 @@ const I18N = {
     lavaEliminated: "was burned by the lava",
     statKillsLabel: "Eliminations", statTimeLabel: "Survival Time",
     playAgainBtn: "PLAY AGAIN",
+    nextMatchIn: "NEXT MATCH IN {n}s",
+    nextMatchNow: "NEXT MATCH!",
+    streakEnd: "🔥 STREAK: {n} WINS",
+    streakBonus: "+15% coins and XP",
+    streakBest: "Best streak: {n}",
+    lobbyStreakTitle: "Win streak",
     endLeaguePts: "{n} LEAGUE PTS", endTrophyBonus: "Performance bonus",
     eliminatedBy: "eliminated", stormEliminated: "was crushed by the Zone",
     selfEliminated: "blew themselves up",
@@ -1385,6 +1397,9 @@ function storageSave(key, obj) {
 const prefs = {
   name: '', name2: 'Viper-02', lang: 'pt', tactical: 'SHOCK', mode: 'SOLO', map: 'NEON', duelBest: 3,
   wins: 0, kills: 0, matches: 0, maxKillsInMatch: 0, maxSurvivalTime: 0,
+  // 🔥 Sequência de vitórias: alimenta o "só mais uma partida" (bônus a partir
+  // da 2ª vitória seguida) e dá o número para exibir no fim de partida/lobby.
+  winStreak: 0, bestStreak: 0,
   achievements: {},
   xp: 0, skin: 'VIPER', ownedSkins: { VIPER: true },
   season: { claimed: {} },
@@ -1932,6 +1947,19 @@ const GameState = (() => {
       } else {
         summary.botCapped = true;
       }
+    }
+    // 🔥 SEQUÊNCIA DE VITÓRIAS: vitória soma, derrota/empate zera. A partir da
+    // 2ª vitória seguida, moedas e XP ganham +15% — o "só mais uma partida".
+    const prevStreak = Number(prefs.winStreak) || 0;
+    const streak = result.win ? prevStreak + 1 : 0;
+    const bestStreak = Math.max(Number(prefs.bestStreak) || 0, streak);
+    savePrefs({ winStreak: streak, bestStreak });
+    summary.streak = streak;
+    summary.bestStreak = bestStreak;
+    if (result.win && streak >= 2 && (summary.coins > 0 || summary.xp > 0)) {
+      summary.streakBonus = true;
+      summary.coins = Math.round(summary.coins * 1.15);
+      summary.xp = Math.round(summary.xp * 1.15);
     }
     state.coins += summary.coins;
     // Estatísticas competitivas contam apenas ONLINE (PvP real) ou MATA-MATA/COPA.
@@ -6046,9 +6074,39 @@ function renderPodium(win) {
 function renderEndRankedLine(win) {
   const el = document.getElementById('endRankedLine');
   if (!el) return;
-  const paint = (delta) => {
-    el.textContent = delta > 0 ? `+${delta} PTS` : delta === 0 ? '0 PTS' : `${delta} PTS`;
-    el.className = 'end-ranked ' + (delta > 0 ? 'up' : delta === 0 ? 'neutral' : 'down');
+  let paintRaf = null;
+  // 🪙 Animação de pontos: o número "conta" de 0 até o delta com efeito de
+  // pop (verde para ganho, vermelho para perda) e mostra o antes → depois.
+  const paint = (delta, animate = true) => {
+    const d = Number(delta) || 0;
+    const after = (match.rankedResult && Number.isFinite(Number(match.rankedResult.points)))
+      ? Number(match.rankedResult.points) : null;
+    const before = after != null ? after - d : null;
+    const arrow = (before != null && d !== 0) ? ` · ${before} → ${after}` : '';
+    const tone = d > 0 ? 'up' : d === 0 ? 'neutral' : 'down';
+    el.className = 'end-ranked ' + tone;
+    void el.offsetWidth;
+    if (d !== 0) el.classList.add(d > 0 ? 'pop-up' : 'pop-down');
+    if (!animate || d === 0) {
+      el.textContent = (d > 0 ? `+${d} PTS` : d === 0 ? '0 PTS' : `${d} PTS`) + arrow;
+      return;
+    }
+    if (paintRaf) cancelAnimationFrame(paintRaf);
+    const started = performance.now();
+    const dur = 650;
+    const step = (now) => {
+      const k = Math.min(1, (now - started) / dur);
+      const eased = 1 - Math.pow(1 - k, 3);
+      const shown = Math.round(d * eased);
+      el.textContent = (shown > 0 ? `+${shown}` : `${shown}`) + ' PTS';
+      if (k < 1) {
+        paintRaf = requestAnimationFrame(step);
+      } else {
+        el.textContent = (d > 0 ? `+${d} PTS` : `${d} PTS`) + arrow;
+        paintRaf = null;
+      }
+    };
+    paintRaf = requestAnimationFrame(step);
   };
   if (match.rankedResult) {
     if (match.rankedResult.eligible === false) {
@@ -6131,6 +6189,65 @@ function renderEndRankedLine(win) {
   })();
 }
 
+/* 🔥 Fim de partida: mostra a sequência de vitórias ativa. */
+function renderEndStreakLine() {
+  const el = document.getElementById('endStreakLine');
+  if (!el) return;
+  const dict = I18N[currentLang] || I18N.pt;
+  const streak = Number(prefs.winStreak) || 0;
+  if (streak >= 2) {
+    el.textContent = (dict.streakEnd || '🔥 SEQUÊNCIA: {n} VITÓRIAS').replace('{n}', streak)
+      + ' · ' + (dict.streakBonus || '+15% moedas e XP');
+    el.classList.remove('hidden');
+  } else {
+    el.textContent = '';
+    el.classList.add('hidden');
+  }
+}
+
+/* ⏭️ "Só mais uma": contagem automática para a próxima partida contra bots.
+   O jogador pode cancelar clicando em qualquer outro botão (voltar ao lobby,
+   abrir loja etc.) ou simplesmente assistindo a contagem. */
+let nextMatchCountdownTimer = null;
+function cancelNextMatchCountdown() {
+  if (nextMatchCountdownTimer) {
+    clearInterval(nextMatchCountdownTimer);
+    nextMatchCountdownTimer = null;
+  }
+  if (UI.btnPlayAgain) {
+    const label = UI.btnPlayAgain.querySelector('span');
+    const dict = I18N[currentLang] || I18N.pt;
+    if (label) label.textContent = (net.role ? dict.rematchBtn : dict.playAgainBtn) || label.textContent;
+  }
+}
+function maybeAutoNextMatch() {
+  // Só partidas locais contra bots (e eventos) entram no fluxo automático.
+  if (net.role || isOnlineMode(match.mode)) return;
+  if (match.mode === 'TUTORIAL' || match.mode === 'DUEL' || match.mode === 'LOCAL') return;
+  if (!UI.endModal || UI.endModal.classList.contains('hidden')) return;
+  if (!UI.btnPlayAgain) return;
+  const label = UI.btnPlayAgain.querySelector('span');
+  if (!label) return;
+  cancelNextMatchCountdown();
+  const dict = I18N[currentLang] || I18N.pt;
+  let left = 5;
+  const tick = () => {
+    if (!UI.endModal || UI.endModal.classList.contains('hidden')) {
+      cancelNextMatchCountdown();
+      return;
+    }
+    if (left <= 0) {
+      cancelNextMatchCountdown();
+      UI.btnPlayAgain.click();
+      return;
+    }
+    label.textContent = (dict.nextMatchIn || 'PRÓXIMA PARTIDA EM {n}s').replace('{n}', left);
+    left -= 1;
+  };
+  tick();
+  nextMatchCountdownTimer = setInterval(tick, 1000);
+}
+
 function endMatch(win, isTeamMode = false, opts = {}) {
   if (typeof stopEliminationFlow === 'function') stopEliminationFlow();
   if (typeof stopEliminationSpectate === 'function') stopEliminationSpectate();
@@ -6147,6 +6264,9 @@ function endMatch(win, isTeamMode = false, opts = {}) {
     telemetryMatchEnded(Math.round(match.elapsedTime), w ? w.id : 'none', match.mode);
   }, 0);
   resetJoystick();
+  // Qualquer fim novo cancela uma contagem "próxima partida" que ainda esteja
+  // rodando do fim anterior (evita clique duplo entrando em fila errada).
+  cancelNextMatchCountdown();
   const endDoubleBtn = document.getElementById('btnDoubleReward');
   if (endDoubleBtn) endDoubleBtn.classList.add('hidden');
   const endEventEl = document.getElementById('endEventLine');
@@ -6201,6 +6321,7 @@ function endMatch(win, isTeamMode = false, opts = {}) {
     updateEndLeagueLine(localSummary);
     applyEndButtons(false);
     updateEndXpLine();
+    renderEndStreakLine();
     MUSIC.play('menu');
     return;
   }
@@ -6222,6 +6343,8 @@ function endMatch(win, isTeamMode = false, opts = {}) {
     updateEndLeagueLine(null);
     applyEndButtons(false);
     updateEndXpLine();
+    renderEndStreakLine();
+    maybeAutoNextMatch();
     MUSIC.play('menu');
     return;
   }
@@ -6328,6 +6451,8 @@ function endMatch(win, isTeamMode = false, opts = {}) {
     updateEndXpLine();
   }
   updateEndLeagueLine(leagueSummary);
+  renderEndStreakLine();
+  maybeAutoNextMatch();
   // Revanche não existe em confronto eliminatório: repetir a partida não
   // pode reabrir a chave já confirmada.
   applyEndButtons(competitive, competitive && isOnlineMode(match.mode) && !!net.role && !match.bracketSlot);
@@ -6374,6 +6499,7 @@ function resumeGame() {
 
 function leaveMatchToLobby() {
   if (window.VoiceChat) window.VoiceChat.setVisible(false);
+  cancelNextMatchCountdown();
   if (net.role) { netLeaveRoom(); return; }
   // Se saiu da partida contra bots enquanto ainda estava vivo, conta como abandono (último lugar).
   if (!match.netRole && match.mode !== 'TUTORIAL' && match.mode !== 'DUEL' && !match.demoMode && match.running && !match.rankedResult && !match.rankedPending) {
@@ -7921,6 +8047,13 @@ function refreshLobbyHeader() {
     nick.classList.toggle('no-nick', !hasNick);
   }
   if (coins) coins.innerHTML = `💰 <b>${GameState.state.coins || 0}</b>`;
+  const streakEl = document.getElementById('lobbyTopStreak');
+  if (streakEl) {
+    const streak = Number(prefs.winStreak) || 0;
+    streakEl.classList.toggle('hidden', streak < 2);
+    streakEl.innerHTML = `🔥 <b>${streak}</b>`;
+    streakEl.title = (dict.lobbyStreakTitle || 'Sequência de vitórias') + ': ' + streak;
+  }
   renderLobbyLiveBanner();
 }
 
@@ -9021,6 +9154,7 @@ function bindUI() {
   // Microfone no LOBBY (pede permissão só no toque)
   onX('btnLobbyMic', 'click', () => { SFX.init(); if (window.VoiceChat) window.VoiceChat.toggleMic(); });
   document.getElementById('btnPlayAgain').addEventListener('click', () => {
+    cancelNextMatchCountdown();
     if (tutorial.finished) {
       tutorial.finished = false;
       SFX.init();
