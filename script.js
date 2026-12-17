@@ -10798,9 +10798,12 @@ function updateCamera(dt) {
     : clamp(Math.max(viewW, viewH) / (17 * TILE_SIZE), 0.72, 2.1) * (match.mode === 'LOCAL' ? 0.84 : 1) * (Math.min(viewW, viewH) < 430 ? 0.94 : 1);
   // Fase 2: drama do fim de partida — a câmera fecha quando restam poucos
   // vivos (com o jogador em campo) e dá um "punch" a cada abate dele.
+  // Só em modos battle royale: em DUEL/LOCAL a partida já começa com 2 e o
+  // zoom dramático anularia o enquadramento desses modos.
+  const brMode = match.mode === 'SOLO' || (typeof isOnlineMode === 'function' && isOnlineMode(match.mode));
   const hypeHuman = getHuman();
   const hypeAlive = (match.netRole && match.aliveCount != null) ? match.aliveCount : fighters.filter(f => f.alive).length;
-  const dramaZoom = (!match.demoMode && hypeHuman && hypeHuman.alive)
+  const dramaZoom = (!match.demoMode && brMode && hypeHuman && hypeHuman.alive)
     ? (hypeAlive <= 2 && hypeAlive >= 1 ? 1.14 : hypeAlive <= 4 ? 1.07 : 1)
     : 1;
   const wantZoom = baseZoom * dramaZoom;
