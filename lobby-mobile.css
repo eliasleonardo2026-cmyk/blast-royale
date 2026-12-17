@@ -1,0 +1,419 @@
+/* =========================================================================
+   BLAST ROYALE — LOBBY MOBILE (PAISAGEM)
+   Camada 100% aditiva: só entra em vigor em celular deitado por media query.
+   Não altera nenhuma regra da v152 (inclui style.css/ui-extra.css no desktop).
+   Breakpoint: paisagem e (altura <= 520px OU largura <= 960px).
+   ========================================================================= */
+
+/* ---------- Estado padrão (desktop): nada muda, só escondemos o chrome novo ---------- */
+#lobbyLeftCol { display: contents; }
+#lobbyCenterCol,
+.lobby-mobile-icons,
+.lobby-top-level,
+.lobby-top-coins,
+.lobby-char-name,
+.lobby-center-streak,
+.lobby-center-btn,
+.ms-head { display: none; }
+
+/* =========================================================================
+   MOBILE DEITADO
+   ========================================================================= */
+@media (orientation: landscape) and (max-height: 520px),
+       (orientation: landscape) and (max-width: 960px) and (max-height: 620px) {
+
+  /* ---------- 1. Tela cheia real: sem faixas pretas, sem rolagem ---------- */
+  html, body { width: 100%; height: 100%; overflow: hidden; }
+  #startScreen {
+    width: 100vw;
+    height: 100vh;              /* fallback */
+    height: 100dvh;             /* altura real do celular */
+    padding: 0;
+    overflow: hidden;
+    align-items: stretch;       /* o card estica em vez de centralizar */
+  }
+  #startScreen .hero-glow {
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    display: grid;
+    grid-template-columns: minmax(104px, clamp(112px, 16vw, 180px)) minmax(0, 1fr) minmax(0, clamp(245px, 37vw, 350px));
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 6px;
+    padding:
+      max(4px, env(safe-area-inset-top))
+      max(8px, env(safe-area-inset-right))
+      max(6px, env(safe-area-inset-bottom))
+      max(8px, env(safe-area-inset-left));
+    overflow: hidden;
+  }
+
+  /* ---------- 2. Barra superior fina ---------- */
+  #lobbyHeaderRow,
+  #lobbyHero,
+  #lobbyLiveBanner { display: none; }      /* logo grande/descrições ficam no desktop */
+
+  #lobbyTopBar {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    position: static;
+    margin: 0;
+    padding: 3px 8px;
+    min-height: 42px;
+    height: 44px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    gap: 6px;
+    border-radius: 12px;
+    border: 1px solid rgba(51, 65, 85, 0.7);
+    box-shadow: none;
+  }
+  /* Logo compacto no centro da barra (só texto, uma linha). */
+  #lobbyTopBar::after {
+    content: 'BLAST ROYALE';
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: center;
+    font-family: 'Chakra Petch', sans-serif;
+    font-weight: 800;
+    font-size: clamp(13px, 2.6vh, 17px);
+    letter-spacing: 0.1em;
+    white-space: nowrap;
+    background: linear-gradient(90deg, #ffffff, #fde68a 55%, #fb7185);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    pointer-events: none;
+  }
+
+  .lobby-top-id { grid-column: 1; min-width: 0; overflow: hidden; gap: 5px; }
+  .lobby-top-avatar { width: 26px; height: 26px; font-size: 0.85rem; border-radius: 8px; }
+  .lobby-top-meta { flex-direction: row; align-items: center; gap: 6px; line-height: 1; }
+  .lobby-top-nick { font-size: 0.68rem; max-width: 6.5rem; }
+  .lobby-top-streak { display: none; }     /* streak agora aparece na coluna central */
+  .lobby-top-level {
+    display: inline;
+    font-size: 0.52rem; font-weight: 800; color: #a7f3d0;
+    padding: 1px 5px; border-radius: 999px;
+    background: rgba(16, 185, 129, 0.14);
+    border: 1px solid rgba(16, 185, 129, 0.4);
+    white-space: nowrap;
+  }
+  .lobby-top-coins { display: inline; font-size: 0.55rem; white-space: nowrap; }
+  .lobby-top-coins b { font-size: 0.62rem; }
+  .lobby-top-trophies { font-size: 0.55rem; white-space: nowrap; }
+
+  #lobbyTopRight {
+    grid-column: 3;
+    justify-self: end;
+    gap: 4px !important;
+  }
+  #lobbyTopRight > div { padding: 2px !important; }
+  #langPT, #langEN { padding: 0.2rem 0.42rem; font-size: 0.58rem; border-radius: 0.5rem; }
+
+  /* Ícones novos da barra (som / tela cheia / conquistas / social / ajustes). */
+  .lobby-mobile-icons { display: flex; align-items: center; gap: 4px; }
+  .lobby-icon-btn {
+    width: 34px; height: 32px;
+    display: grid; place-items: center;
+    border-radius: 9px;
+    background: rgba(30, 41, 59, 0.85);
+    border: 1px solid #334155;
+    color: #e2e8f0;
+    font-size: 14px;
+    cursor: pointer;
+    padding: 0;
+    touch-action: manipulation;
+  }
+  .lobby-icon-btn:active { transform: scale(0.92); }
+
+  /* ---------- 3. Coluna esquerda: menu limpo ---------- */
+  #lobbyLeftCol {
+    grid-column: 1;
+    grid-row: 2;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-height: 0;
+    overflow: hidden;
+  }
+  #lobbyLeftCol .lobby-section {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    border-radius: 10px;
+    overflow: hidden;
+  }
+  #lobbyLeftCol .lobby-section-head {
+    flex: 1 1 auto;
+    height: 100%;
+    padding: 0 8px;
+    gap: 6px;
+    border-radius: 10px;
+  }
+  #lobbyLeftCol .lobby-section-emoji { font-size: 14px; }
+  #lobbyLeftCol .lobby-section-text { gap: 0; }
+  #lobbyLeftCol .lobby-section-title {
+    font-size: clamp(8.5px, 2.1vh, 10px);
+    letter-spacing: 0.03em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #lobbyLeftCol .lobby-section-sub { display: none; }
+  #lobbyLeftCol .lobby-chevron { display: none; }
+  #lobbyLeftCol .lobby-head-badge {
+    min-width: 14px; height: 14px;
+    font-size: 0.46rem; padding: 0 4px;
+    margin-left: auto; margin-right: 2px;
+  }
+
+  /* Painéis secundários viram modal centralizado com cabeçalho fixo. */
+  #lobbyLeftCol .lobby-section-body {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    z-index: 62;
+    width: min(94vw, 1080px);
+    max-height: 90dvh;
+    display: none;
+    flex-direction: column;
+    padding: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    background: linear-gradient(180deg, #0d1526 0%, #070c16 100%);
+    border: 1px solid #24324a;
+    border-radius: 14px;
+    box-shadow: 0 0 0 200vmax rgba(2, 6, 23, 0.72), 0 30px 80px rgba(0, 0, 0, 0.8);
+  }
+  #lobbyLeftCol .lobby-section.open .lobby-section-body:not(.hidden) { display: flex; }
+  #lobbyLeftCol .lobby-section-body > *:not(.ms-head) { margin-left: 10px; margin-right: 10px; }
+  #lobbyLeftCol .lobby-section-body > *:not(.ms-head):first-child { margin-top: 4px; }
+  #lobbyLeftCol .lobby-section-body > *:last-child { margin-bottom: 10px; }
+
+  /* Cabeçalho dos painéis (título + X 40x40), injetado pelo JS. */
+  .ms-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 10px;
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: #0d1526;
+    border-bottom: 1px solid #1e293b;
+    border-radius: 14px 14px 0 0;
+  }
+  .ms-head-title {
+    font-family: 'Chakra Petch', sans-serif;
+    font-weight: 800;
+    font-size: 0.78rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #f1f5f9;
+  }
+  .ms-head-close {
+    width: 40px; height: 40px;
+    flex-shrink: 0;
+    display: grid; place-items: center;
+    border-radius: 10px;
+    background: rgba(30, 41, 59, 0.8);
+    border: 1px solid #334155;
+    color: #cbd5e1;
+    font-size: 0.9rem;
+    font-weight: 800;
+    cursor: pointer;
+    padding: 0;
+  }
+  .ms-head-close:active { transform: scale(0.92); }
+
+  /* ---------- 4. Coluna central: personagem em destaque ---------- */
+  #lobbyCenterCol {
+    grid-column: 2;
+    grid-row: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-height: 0;
+    min-width: 0;
+    padding: 4px;
+  }
+  #lobbyCharPreview {
+    width: clamp(64px, 26vh, 116px);
+    height: auto;
+    aspect-ratio: 1 / 1;
+    filter: drop-shadow(0 8px 18px rgba(2, 6, 23, 0.7));
+    animation: lobbyCharFloat 2.6s ease-in-out infinite alternate;
+  }
+  @keyframes lobbyCharFloat {
+    from { transform: translateY(2px); }
+    to { transform: translateY(-4px); }
+  }
+  .lobby-char-name {
+    display: block;
+    font-family: 'Chakra Petch', sans-serif;
+    font-weight: 800;
+    font-size: clamp(12px, 2.6vh, 16px);
+    letter-spacing: 0.05em;
+    color: #f8fafc;
+  }
+  .lobby-center-streak {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: clamp(9px, 1.9vh, 11px);
+    font-weight: 800;
+    color: #fb923c;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(251, 146, 60, 0.12);
+    border: 1px solid rgba(251, 146, 60, 0.45);
+  }
+  .lobby-center-streak.hidden { display: none; }
+  .lobby-center-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 32px;
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: rgba(139, 92, 246, 0.16);
+    border: 1px solid rgba(139, 92, 246, 0.55);
+    color: #ddd6fe;
+    font-family: 'Chakra Petch', sans-serif;
+    font-weight: 700;
+    font-size: clamp(9px, 1.9vh, 11px);
+    letter-spacing: 0.05em;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  .lobby-center-btn:active { transform: scale(0.94); }
+
+  /* ---------- 5. Coluna direita: painel JOGAR enxuto ---------- */
+  .lobby-section[data-lobby-section="play"] {
+    grid-column: 3;
+    grid-row: 2;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  .lobby-section[data-lobby-section="play"] .lobby-section-head { display: none; }
+  [data-lobby-body="play"],
+  [data-lobby-body="play"].hidden {
+    display: grid !important;
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 6px;
+    gap: 6px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto auto auto minmax(0, 1fr) auto auto;
+    overflow: hidden;
+  }
+  /* Os wrappers de 2 colunas do desktop desaparecem; os blocos viram itens do grid. */
+  #playCols, #playColLeft, #playColRight { display: contents; }
+  #modeWrap { grid-area: 1 / 1 / 2 / 2; min-width: 0; }
+  #mapWrap { grid-area: 1 / 2 / 2 / 3; min-width: 0; }
+  #tacticalWrap { grid-area: 2 / 1 / 3 / 3; min-width: 0; }
+  #duelBestRow, #p2NameRow, #onlineTabHint { grid-area: 3 / 1 / 4 / 3; }
+  #featureStrip { display: none; }        /* descrições de features ficam no desktop */
+  #btnTutorial { grid-area: 5 / 1 / 6 / 3; }
+  #btnStartMatch,
+  #btnStartMatch.hidden {                  /* sempre visível e fixo na base */
+    display: flex !important;
+    align-items: center;
+    justify-content: center;
+    grid-area: 6 / 1 / 7 / 3;
+    min-height: 46px;
+    font-size: clamp(13px, 2.9vh, 16px);
+  }
+
+  /* Cards de modo/mapa: o próprio card abre o seletor; "TROCAR" sai de cena. */
+  #modeWrap > label, #mapWrap > label { display: none; }
+  #modeWrap .mode-select-btn, #mapWrap .mode-select-btn {
+    min-height: 44px;
+    height: 100%;
+    padding: 3px 7px;
+    gap: 6px;
+    border-radius: 10px;
+  }
+  #modeWrap .mode-select-change, #mapWrap .mode-select-change { display: none; }
+  #modeWrap .mode-select-icon, #mapWrap .mode-select-icon { font-size: 17px; width: 30px; height: 30px; border-radius: 8px; }
+  #modeWrap .mode-select-name, #mapWrap .mode-select-name {
+    font-size: clamp(10px, 2.2vh, 12px);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #mapWrap .mode-select-sub { display: none; }
+  .map-select-thumb { padding: 0 !important; }
+
+  /* Bomba tática: linha compacta só ícone + nome. */
+  #tacticalWrap > label { display: none; }
+  #tacticalWrap .tactical-choice { padding: 3px 2px; gap: 0; border-radius: 10px; }
+  #tacticalWrap .tactical-choice > span:first-child { font-size: 0.95rem; margin-bottom: 0; }
+  #tacticalWrap .tactical-choice [data-i18n$="Desc"] { display: none; }
+  #tacticalWrap .tactical-choice .font-display { font-size: clamp(9px, 2vh, 11px); }
+
+  #btnTutorial {
+    min-height: 30px;
+    padding: 3px 8px;
+    font-size: clamp(9px, 1.9vh, 11px);
+    border-radius: 10px;
+  }
+
+  #duelBestRow { flex-direction: row !important; align-items: center; gap: 6px; }
+  #duelBestRow.hidden, #p2NameRow.hidden, #onlineTabHint.hidden { display: none !important; }
+  #duelBestRow > label, #duelBestRow .text-\[9px\] { display: none; }
+
+  /* ---------- 6. Modais gerais: caber na altura do celular ---------- */
+  #achievementsModal > div,
+  #settingsModal > div,
+  #scheduleModal > div,
+  #pauseModal > div,
+  #endModal > div,
+  #statsModal > div,
+  #nickModal > div,
+  #googleGateModal > div,
+  #voiceReportModal > div,
+  #socialModal .social-card,
+  #keybindModal > div {
+    max-height: 92dvh;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  #modeSheet { align-items: center !important; padding: 6px !important; }
+  #modeSheet .mode-sheet-panel {
+    max-width: min(94vw, 980px);
+    max-height: 92dvh;
+    margin: auto;
+    border-radius: 14px;
+    border-bottom: 1px solid #24324a;
+    padding: 0.7rem 0.8rem 0.8rem;
+    transform: translateY(0);
+  }
+  .mode-sheet-list { gap: 0.35rem; }
+  .mode-row { padding: 0.45rem 0.6rem; }
+  /* Mapas: grade 5 x 2 (9 mapas + Aleatório) cabendo quase inteira. */
+  .map-chip-grid { grid-template-columns: repeat(5, minmax(0, 1fr)) !important; gap: 0.3rem; }
+  .map-chip { padding: 0.35rem 0.15rem; border-radius: 0.65rem; }
+  .map-chip-icon { font-size: 0.95rem; }
+  .map-chip-name { font-size: 0.52rem; }
+  .mode-sheet-done { margin-top: 0.45rem; padding: 0.55rem; min-height: 42px; }
+}
+
+/* ---------- Celulares bem estreitos (<= 740px de largura): menos ícones ---------- */
+@media (orientation: landscape) and (max-width: 740px) and (max-height: 520px) {
+  #btnLobbyAchievements, #btnLobbySocial { display: none; }
+  #lobbyTopBar::after { font-size: 12px; letter-spacing: 0.06em; }
+}

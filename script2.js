@@ -5796,6 +5796,7 @@ window.onload = function () {
     resize();
     updateRotateGate();
     bindUI();
+    if (typeof setupMobileLobbyUI === 'function') setupMobileLobbyUI();
     applySettings();
     syncSettingsUI();
 

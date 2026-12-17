@@ -4,9 +4,10 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>Blast Royale — Tactical Bomb Arena</title>
-<link rel="stylesheet" href="tailwind.css?v=160" />
-<link rel="stylesheet" href="style.css?v=160" />
-<link rel="stylesheet" href="ui-extra.css?v=160" />
+<link rel="stylesheet" href="tailwind.css?v=161" />
+<link rel="stylesheet" href="style.css?v=161" />
+<link rel="stylesheet" href="ui-extra.css?v=161" />
+<link rel="stylesheet" href="lobby-mobile.css?v=161" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,600;0,700;1,700&family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
@@ -458,10 +459,20 @@
         <span id="lobbyTopAvatar" class="lobby-top-avatar">🐍</span>
         <span class="lobby-top-meta">
           <span id="lobbyTopNick" class="lobby-top-nick no-nick">Jogador (Sem Nick)</span>
+          <span id="lobbyTopLevel" class="lobby-top-level">Lv 1</span>
+          <span id="lobbyTopCoins" class="lobby-top-coins">💰 <b>0</b></span>
           <span id="lobbyTopStreak" class="lobby-top-streak hidden" title="Sequência de vitórias">🔥 <b>0</b></span>
         </span>
       </button>
-      <div class="flex items-center gap-2 shrink-0">
+      <div id="lobbyTopRight" class="flex items-center gap-2 shrink-0">
+        <!-- Ícones extras do celular deitado (som / tela cheia / conquistas / social / ajustes) -->
+        <div id="lobbyMobileIcons" class="lobby-mobile-icons">
+          <button id="btnLobbySound" type="button" class="lobby-icon-btn" title="Som" aria-label="Som">🔊</button>
+          <button id="btnLobbyFullscreen" type="button" class="lobby-icon-btn" title="Tela cheia" aria-label="Tela cheia">⛶</button>
+          <button id="btnLobbyAchievements" type="button" class="lobby-icon-btn" title="Conquistas" aria-label="Conquistas">🏆</button>
+          <button id="btnLobbySocial" type="button" class="lobby-icon-btn" title="Mensagens e Amigos" aria-label="Mensagens e Amigos">💬</button>
+          <button id="btnLobbySettings" type="button" class="lobby-icon-btn" title="Ajustes" aria-label="Ajustes">⚙️</button>
+        </div>
         <span id="lobbyTopTrophies" class="lobby-top-trophies" title="Troféus">🏆 <b>0</b></span>
         <div class="flex items-center bg-slate-800 p-1 rounded-xl border border-slate-700 shrink-0">
           <button id="langPT" type="button" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-emerald-500 text-slate-950 transition">PT 🇧🇷</button>
@@ -471,7 +482,7 @@
     </div>
 
     <!-- Header -->
-    <div class="flex items-center justify-between gap-2">
+    <div id="lobbyHeaderRow" class="flex items-center justify-between gap-2">
       <span id="modeBadge" class="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-400 font-display font-bold text-[10px] tracking-wider whitespace-nowrap overflow-hidden text-ellipsis">BATTLE ROYALE • 16 LUTADORES</span>
       <span id="modeTime" class="px-2 py-1 rounded-lg bg-slate-800/60 border border-slate-700 text-slate-300 font-display font-bold text-[10px] tracking-wider whitespace-nowrap">≈ 4–6 min</span>
       <div class="flex items-center gap-1.5 shrink-0">
@@ -482,7 +493,7 @@
     </div>
 
     <!-- Hero -->
-    <div class="text-center">
+    <div id="lobbyHero" class="text-center">
       <div class="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-gradient-to-br from-rose-500 to-amber-500 text-3xl shadow-lg mb-1.5 border border-amber-200/50">💥</div>
       <h1 class="font-display text-3xl sm:text-4xl font-extrabold tracking-wider bg-gradient-to-r from-white via-amber-200 to-rose-400 bg-clip-text text-transparent">BLAST ROYALE</h1>
       <p data-i18n="subtitle" class="text-[11px] sm:text-sm text-slate-400 mt-1 max-w-md mx-auto">Sobreviva à arena, chute bombas com ondas de choque e seja o último de pé!</p>
@@ -511,14 +522,14 @@
         <span class="lobby-chevron">▾</span>
       </button>
       <div class="lobby-section-body hidden" data-lobby-body="play">
-    <div class="grid sm:grid-cols-2 gap-3">
+    <div id="playCols" class="grid sm:grid-cols-2 gap-3">
       <!-- Coluna esquerda -->
-      <div class="flex flex-col gap-3">
+      <div id="playColLeft" class="flex flex-col gap-3">
         <div id="p2NameRow" class="flex-col gap-1" style="display:none">
           <label for="player2NameInput" data-i18n="p2NameLabel" class="text-[11px] font-bold text-sky-300 uppercase tracking-wider">Codinome do Jogador 2</label>
           <input id="player2NameInput" type="text" maxlength="14" value="Viper-02" class="w-full bg-slate-950 border border-sky-700 focus:border-sky-400 rounded-xl px-3.5 py-2 text-sm font-bold text-white outline-none transition" />
         </div>
-        <div class="flex flex-col gap-1.5">
+        <div id="tacticalWrap" class="flex flex-col gap-1.5">
           <label data-i18n="loadoutLabel" class="text-[11px] font-bold text-slate-300 uppercase tracking-wider">Bomba Tática Inicial</label>
           <div class="grid grid-cols-3 gap-2">
             <button type="button" data-tactical="SHOCK" class="tactical-choice active flex flex-col items-center p-2 rounded-2xl bg-amber-500/20 border-2 border-amber-400 text-center transition active:scale-95">
@@ -541,8 +552,8 @@
       </div>
 
       <!-- Coluna direita -->
-      <div class="flex flex-col gap-3">
-        <div class="flex flex-col gap-1.5">
+      <div id="playColRight" class="flex flex-col gap-3">
+        <div id="modeWrap" class="flex flex-col gap-1.5">
           <label data-i18n="modeLabel" class="text-[11px] font-bold text-slate-300 uppercase tracking-wider">Modo de Jogo</label>
           <button id="modeSelectBtn" type="button" class="mode-select-btn" aria-haspopup="dialog" aria-controls="modeSheet">
             <span id="modeSelectIcon" class="mode-select-icon">👤</span>
@@ -556,7 +567,7 @@
           </button>
         </div>
 
-        <div class="flex flex-col gap-1.5">
+        <div id="mapWrap" class="flex flex-col gap-1.5">
           <label data-i18n="mapLabel" class="text-[11px] font-bold text-slate-300 uppercase tracking-wider">Mapa</label>
           <button id="mapSelectBtn" type="button" class="mode-select-btn map-select-btn" aria-haspopup="dialog" aria-controls="modeSheet">
             <span class="mode-select-icon map-select-thumb">
@@ -613,6 +624,8 @@
       </div>
     </section>
 
+    <!-- Coluna esquerda (em paisagem celular vira menu; desktop segue fluxo normal) -->
+    <div id="lobbyLeftCol">
     <section class="lobby-section" data-lobby-section="profile">
       <button type="button" class="lobby-section-head" data-lobby-tab="profile" aria-expanded="false">
         <span class="lobby-section-emoji">🪪</span>
@@ -1010,6 +1023,15 @@
         </div>
       </div>
     </section>
+    </div><!-- /#lobbyLeftCol -->
+
+    <!-- Coluna central: personagem em destaque (visível só em paisagem celular) -->
+    <div id="lobbyCenterCol">
+      <canvas id="lobbyCharPreview" width="160" height="160" aria-hidden="true"></canvas>
+      <div id="lobbyCharName" class="lobby-char-name">Kuro</div>
+      <span id="lobbyCenterStreak" class="lobby-center-streak hidden" title="Sequência de vitórias">🔥 <b>0</b></span>
+      <button id="btnLobbyHero" type="button" class="lobby-center-btn">🎨 <span data-i18n="heroChangeBtn">TROCAR HERÓI</span></button>
+    </div>
   </div>
 </div>
 
@@ -1475,11 +1497,11 @@
   </div>
 </div>
 
-<script src="characters.js?v=160"></script>
-    <script src="script.js?v=160"></script>
-<script src="script2.js?v=160"></script>
-<script src="firebase-sync.js?v=160"></script>
-<script src="social.js?v=160"></script>
+<script src="characters.js?v=161"></script>
+    <script src="script.js?v=161"></script>
+<script src="script2.js?v=161"></script>
+<script src="firebase-sync.js?v=161"></script>
+<script src="social.js?v=161"></script>
 <!-- Filtros SVG para simulação de daltonismo (acessibilidade) -->
 <svg width="0" height="0" style="position:absolute">
   <defs>

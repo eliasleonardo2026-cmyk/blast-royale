@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<title>Blast Royale — teste de resoluções do lobby</title>
+<style>
+  body { background:#0b0f19; color:#e2e8f0; font:12px/1.5 monospace; margin:10px; }
+  h1 { font-size:14px; margin:0 0 8px; }
+  iframe { border:1px solid #334155; display:block; margin:4px 0 12px; background:#000; }
+  pre { white-space:pre-wrap; background:#020617; border:1px solid #1e293b; padding:8px; border-radius:8px; }
+  .ok { color:#6ee7b7; } .bad { color:#fca5a5; }
+</style>
+</head>
+<body>
+<h1>Teste de resoluções — lobby (mede bounding boxes reais dentro de iframes)</h1>
+<pre id="out">carregando…</pre>
+
+<iframe id="fpc"    width="1280" height="720" src="/?debug=vp-1280x720"></iframe>
+<iframe id="f844"   width="844"  height="390" src="/?debug=vp-844x390"></iframe>
+<iframe id="f800"   width="800"  height="360" src="/?debug=vp-800x360"></iframe>
+<iframe id="f720"   width="720"  height="320" src="/?debug=vp-720x320"></iframe>
+
+<script>
+(function () {
+  var cases = [
+    { id: 'fpc', label: '1280x720 (PC)', strict: false },
+    { id: 'f844', label: '844x390 (celular 20:9)', strict: true },
+    { id: 'f800', label: '800x360 (celular de entrada)', strict: true },
+    { id: 'f720', label: '720x320 (celular + barra do navegador)', strict: true }
+  ];
+  var results = {};
+
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+  async function waitReady(win) {
+    for (var i = 0; i < 140; i++) {
+      try {
+        var d = win.document;
+        if (d.getElementById('startScreen') && win.GameState && d.getElementById('btnStartMatch') && typeof win.paintLobbyCharPreview === 'function') return true;
+      } catch (e) {}
+      await sleep(250);
+    }
+    return false;
+  }
+
+  function rectOf(el) {
+    var r = el.getBoundingClientRect();
+    return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), b: Math.round(r.bottom), r: Math.round(r.right) };
+  }
+
+  async function checkCase(c) {
+    var fr = document.getElementById(c.id);
+    var win = fr.contentWindow, doc = win.document;
+    var res = { label: c.label, vw: win.innerWidth, vh: win.innerHeight, issues: [] };
+    var ok = await waitReady(win);
+    res.ready = ok;
+    if (!ok) { res.issues.push('jogo nao carregou a tempo'); return res; }
+    await sleep(900); // fontes/layout assentam
+
+    var vw = win.innerWidth, vh = win.innerHeight;
+    var dEl = doc.documentElement;
+    if (dEl.scrollWidth > vw + 1) res.issues.push('overflow horizontal do documento: ' + dEl.scrollWidth + ' > ' + vw);
+
+    var ss = doc.getElementById('startScreen');
+    if (ss) {
+      if (ss.scrollHeight > ss.clientHeight + 2) res.issues.push('rolagem vertical no lobby: ' + ss.scrollHeight + ' > ' + ss.clientHeight);
+      if (ss.scrollWidth > ss.clientWidth + 2) res.issues.push('rolagem horizontal no lobby: ' + ss.scrollWidth + ' > ' + ss.clientWidth);
+      var cs = win.getComputedStyle(ss);
+      res.screenSize = { w: Math.round(ss.getBoundingClientRect().width), h: Math.round(ss.getBoundingClientRect().height), overflow: cs.overflow };
+      if (Math.abs(ss.getBoundingClientRect().width - vw) > 2) res.issues.push('lobby nao ocupa a largura total');
+      if (Math.abs(ss.getBoundingClientRect().height - vh) > 2) res.issues.push('lobby nao ocupa a altura total');
+    }
+
+    var ids = ['lobbyTopBar', 'lobbyLeftCol', 'lobbyCenterCol', 'btnStartMatch', 'lobbyTopProfile', 'lobbyTopRight'];
+    for (var i = 0; i < ids.length; i++) {
+      var el = doc.getElementById(ids[i]);
+      if (!el) { res.issues.push('elemento ausente: ' + ids[i]); continue; }
+      var cst = win.getComputedStyle(el);
+      if (cst.display === 'none') { res.issues.push('escondido: ' + ids[i]); continue; }
+      var r = rectOf(el);
+      if (r.y < -2) res.issues.push(ids[i] + ' acima da tela (y=' + r.y + ')');
+      if (r.h > 0 && r.b > vh + 2) res.issues.push(ids[i] + ' abaixo da tela (b=' + r.b + ' > ' + vh + ')');
+      if (r.x < -2) res.issues.push(ids[i] + ' fora da esquerda (x=' + r.x + ')');
+      if (r.w > 0 && r.r > vw + 2) res.issues.push(ids[i] + ' estoura a direita (r=' + r.r + ' > ' + vw + ')');
+    }
+
+    if (c.strict) {
+      // Colunas sem sobreposição.
+      var left = doc.getElementById('lobbyLeftCol'), center = doc.getElementById('lobbyCenterCol');
+      var play = doc.querySelector('[data-lobby-section="play"]');
+      if (left && center && left.getBoundingClientRect().right > center.getBoundingClientRect().left + 1) res.issues.push('coluna esquerda invade a central');
+      if (center && play && center.getBoundingClientRect().right > play.getBoundingClientRect().left + 1) res.issues.push('coluna central invade o painel JOGAR');
+      // Enter sempre visível e >= 44px de altura.
+      var enter = doc.getElementById('btnStartMatch');
+      if (enter) {
+        var er = rectOf(enter);
+        res.enterR = er;
+        if (er.h < 44) res.issues.push('botao ENTRAR com altura ' + er.h + 'px (<44)');
+        if (er.b > vh + 2) res.issues.push('botao ENTRAR fora da tela');
+      }
+      // Painel JOGAR sem estouro interno.
+      var pb = doc.querySelector('[data-lobby-body="play"]');
+      if (pb) {
+        if (pb.scrollHeight > pb.clientHeight + 2) res.issues.push('painel JOGAR estoura: ' + pb.scrollHeight + ' > ' + pb.clientHeight);
+        if (pb.scrollWidth > pb.clientWidth + 2) res.issues.push('painel JOGAR estoura na largura');
+      }
+      // Ícones novos visíveis (som/tela cheia/ajustes) e com >= 30px.
+      ['btnLobbySound', 'btnLobbyFullscreen', 'btnLobbySettings'].forEach(function (id) {
+        var b = doc.getElementById(id);
+        if (!b) { res.issues.push('botao ausente: ' + id); return; }
+        var br = rectOf(b);
+        if (br.w < 30 || br.h < 30) res.issues.push(id + ' pequeno: ' + br.w + 'x' + br.h);
+        if (br.b > vh + 2 || br.r > vw + 2) res.issues.push(id + ' fora da tela');
+      });
+      // Menu esquerdo contém as seções e nenhuma estoura.
+      var menuSections = doc.querySelectorAll('#lobbyLeftCol .lobby-section');
+      res.menuCount = menuSections.length;
+      if (menuSections.length < 9) res.issues.push('menu esquerdo com ' + menuSections.length + ' secoes (<9)');
+      menuSections.forEach(function (sec) {
+        var sr = sec.getBoundingClientRect();
+        if (sr.bottom > vh + 2) res.issues.push('secao do menu estoura embaixo: ' + (sec.dataset.lobbySection || '?'));
+      });
+      // Tutorial + streak central existem.
+      if (!doc.getElementById('lobbyCenterStreak')) res.issues.push('streak central ausente');
+      if (!doc.getElementById('btnLobbyHero')) res.issues.push('botao TROCAR HEROI ausente');
+    }
+
+    // Abre um modal de painel e confere que ele cabe na tela.
+    if (c.strict) {
+      try {
+        var profHead = doc.querySelector('.lobby-section[data-lobby-section="profile"] .lobby-section-head');
+        profHead.click();
+        await sleep(350);
+        var body = doc.querySelector('[data-lobby-body="profile"]');
+        var br2 = body.getBoundingClientRect();
+        res.modal = { t: Math.round(br2.top), b: Math.round(br2.bottom), h: Math.round(br2.height) };
+        var csb = win.getComputedStyle(body);
+        if (csb.display === 'none') res.issues.push('modal PERFIL nao abriu');
+        if (br2.top < -2) res.issues.push('modal PERFIL acima da tela');
+        if (br2.bottom > vh + 2) res.issues.push('modal PERFIL abaixo da tela (b=' + Math.round(br2.bottom) + ' > ' + vh + ')');
+        var closeBtn = body.querySelector('.ms-head-close');
+        if (!closeBtn) res.issues.push('modal sem botao fechar');
+        else {
+          var cr = rectOf(closeBtn);
+          if (cr.w < 40 || cr.h < 40) res.issues.push('botao fechar pequeno: ' + cr.w + 'x' + cr.h);
+          closeBtn.click();
+          await sleep(200);
+        }
+      } catch (e) { res.issues.push('teste do modal falhou: ' + e.message); }
+    }
+    return res;
+  }
+
+  (async function run() {
+    for (var i = 0; i < cases.length; i++) {
+      try { results[cases[i].id] = await checkCase(cases[i]); }
+      catch (e) { results[cases[i].id] = { label: cases[i].label, issues: ['erro: ' + e.message] }; }
+      document.getElementById('out').textContent = JSON.stringify(results, null, 1);
+    }
+    window.__results = results;
+  })();
+})();
+</script>
+</body>
+</html>

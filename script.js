@@ -185,6 +185,7 @@ const I18N = {
     daltonismNone: "Nenhum", daltonismProtanopia: "Protanopia", daltonismDeuteranopia: "Deuteranopia", daltonismTritanopia: "Tritanopia",
     progMissions: "🎯 Missões", progSeason: "🎫 Passe", progRanking: "🏆 Ranking",
     heroTitle: "PERSONAGEM", heroSub: "Visual, skins e estilo",
+    heroChangeBtn: "TROCAR HERÓI",
     heroHint: "Ganhe XP para liberar skins por nível. Skins exclusivas vêm do Passe de Temporada (coluna Plus).",
     achieveUnlocked: "Conquista Desbloqueada!",
     progTitle: "PROGRESSO", progSub: "Nível, missões, passe e ranking", progLevelLabel: "NÍVEL",
@@ -488,6 +489,7 @@ const I18N = {
     daltonismNone: "None", daltonismProtanopia: "Protanopia", daltonismDeuteranopia: "Deuteranopia", daltonismTritanopia: "Tritanopia",
     progMissions: "🎯 Missions", progSeason: "🎫 Pass", progRanking: "🏆 Ranking",
     heroTitle: "CHARACTER", heroSub: "Looks, skins and style",
+    heroChangeBtn: "CHANGE HERO",
     heroHint: "Earn XP to unlock skins by level. Exclusive skins come from the Season Pass (Plus column).",
     achieveUnlocked: "Achievement Unlocked!",
     progTitle: "PROGRESS", progSub: "Level, missions, pass and ranking", progLevelLabel: "LEVEL",
@@ -1039,10 +1041,13 @@ function isPortraitScreen() {
   return !!(window.matchMedia && matchMedia('(orientation: portrait)').matches);
 }
 // Em retrato no celular a arena não cabe: bloqueia com aviso e pausa o jogo local.
+// No LOBBY de celular pequeno o mesmo aviso pede a rotação (sem pausar nada).
 function updateRotateGate() {
   const gate = document.getElementById('rotateGate');
   const inGame = !!(match.running && !match.ended && !match.demoMode);
-  const blocked = IS_PHONE && isPortraitScreen() && inGame;
+  const inLobby = !!(UI.startScreen && !UI.startScreen.classList.contains('hidden'));
+  const smallScreen = Math.min(window.innerWidth || 9999, window.innerHeight || 9999) <= 520;
+  const blocked = IS_PHONE && isPortraitScreen() && (inGame || (inLobby && smallScreen));
   if (gate) gate.classList.toggle('hidden', !blocked);
   document.body.classList.toggle('rotate-locked', blocked);
   if (blocked) {
@@ -8344,6 +8349,16 @@ function refreshLobbyHeader() {
     trophyEl.innerHTML = `🏆 <b>${GameState.state.profile.competitive.trophies || 0}</b>`;
     trophyEl.title = dict.profileTrophies || 'Troféus';
   }
+  // Barra/coluna central do celular: nível, streak e retrato do herói.
+  const levelEl = document.getElementById('lobbyTopLevel');
+  if (levelEl) levelEl.textContent = 'Lv ' + levelInfo().level;
+  const centerStreak = document.getElementById('lobbyCenterStreak');
+  if (centerStreak) {
+    const streak = Number(prefs.winStreak) || 0;
+    centerStreak.classList.toggle('hidden', streak < 2);
+    centerStreak.innerHTML = `🔥 <b>${streak}</b>`;
+    centerStreak.title = (dict.lobbyStreakTitle || 'Sequência de vitórias') + ': ' + streak;
+  }
   renderLobbyLiveBanner();
 }
 
@@ -8821,6 +8836,8 @@ function renderShop() {
   paintShopCardCanvases();
   setTimeout(paintShopCardCanvases, 300);
   setTimeout(paintShopCardCanvases, 1200);
+  // Herói trocado na loja reflete no retrato da coluna central do lobby mobile.
+  paintLobbyCharPreview();
 }
 
 function paintShopCardCanvases() {
@@ -9144,6 +9161,87 @@ function coinFly(fromEl, toEl, color) {
   }
 }
 
+/* =========================================================================
+   LOBBY MOBILE (PAISAGEM) — hooks do chrome novo.
+   100% aditivo: nenhum ID/listener existente é alterado; os botões novos só
+   ficam visíveis no media query de celular deitado (lobby-mobile.css).
+   ========================================================================= */
+function setupMobileLobbyUI() {
+  // Cabeçalho (título + X 40x40) nos painéis secundários — vira modal em paisagem.
+  document.querySelectorAll('.lobby-section').forEach(section => {
+    const body = section.querySelector('.lobby-section-body');
+    if (!body || body.dataset.lobbyBody === 'play') return;
+    if (body.querySelector(':scope > .ms-head')) return;
+    const headTitle = section.querySelector('.lobby-section-head .lobby-section-title');
+    const msHead = document.createElement('div');
+    msHead.className = 'ms-head';
+    const title = document.createElement('span');
+    title.className = 'ms-head-title';
+    if (headTitle) {
+      title.textContent = headTitle.textContent || '';
+      const key = headTitle.getAttribute('data-i18n');
+      if (key) title.setAttribute('data-i18n', key);
+    }
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'ms-head-close';
+    close.setAttribute('aria-label', 'Fechar');
+    close.textContent = '✕';
+    close.addEventListener('click', () => setLobbySection(null));
+    msHead.appendChild(title);
+    msHead.appendChild(close);
+    body.insertBefore(msHead, body.firstChild);
+  });
+  const on = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener('click', fn); };
+  // Som: mesmo comportamento do botão do HUD (SFX + música em conjunto).
+  on('btnLobbySound', () => {
+    SFX.init();
+    const muted = SFX.toggleMute();
+    MUSIC.setMuted(muted);
+    const b = document.getElementById('btnLobbySound');
+    if (b) b.textContent = muted ? '🔇' : '🔊';
+    const hud = document.getElementById('btnMuteHud');
+    if (hud) hud.textContent = muted ? '🔇' : '🔊';
+  });
+  // Tela cheia (some a barra de endereço e trava em paisagem quando possível).
+  on('btnLobbyFullscreen', () => { SFX.init(); requestGameFullscreen(); });
+  // Atalhos que reaproveitam os botões existentes (sem duplicar listeners).
+  on('btnLobbyAchievements', () => { const b = document.getElementById('btnAchievements'); if (b) b.click(); });
+  on('btnLobbySocial', () => {
+    const direct = document.getElementById('btnOpenSocial');
+    if (direct) { direct.click(); return; }
+    if (window.SocialUI) SocialUI.open();
+  });
+  on('btnLobbySettings', () => { const b = document.getElementById('btnOpenSettings'); if (b) b.click(); });
+  // TROCAR HERÓI abre a seção PERSONAGEM (em paisagem, vira modal).
+  on('btnLobbyHero', () => switchLobbyTab('hero'));
+  paintLobbyCharPreview();
+}
+
+/* Retrato do herói equipado na coluna central do lobby (paisagem celular). */
+function paintLobbyCharPreview() {
+  const nameEl = document.getElementById('lobbyCharName');
+  const cv = document.getElementById('lobbyCharPreview');
+  if (!nameEl && !cv) return;
+  const charId = (GameState.state.profile && GameState.state.profile.character) || 'kuro';
+  const chr = (typeof CHARACTER_MAP !== 'undefined') ? CHARACTER_MAP[charId] : null;
+  if (nameEl) nameEl.textContent = chr ? chr.name : charId;
+  if (!cv) return;
+  const g = cv.getContext('2d');
+  if (!g) return;
+  g.clearRect(0, 0, cv.width, cv.height);
+  const skinId = GameState.skinForCharacter(charId);
+  const img = (typeof CharacterSkinRenderer !== 'undefined') ? CharacterSkinRenderer.get(charId, skinId) : null;
+  if (img) {
+    g.drawImage(img, 2, 0, cv.width - 4, cv.height - 2);
+  } else if (chr) {
+    g.font = '64px "Segoe UI Emoji", sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(chr.emoji, cv.width / 2, cv.height / 2);
+  }
+}
+
 function refreshLobbyScreens() {
   renderProfile();
   renderLeague();
@@ -9152,6 +9250,7 @@ function refreshLobbyScreens() {
   renderShop();
   renderEventLobby();
   renderTrophyRoad();
+  paintLobbyCharPreview();
   refreshLobbyHeader();
 }
 

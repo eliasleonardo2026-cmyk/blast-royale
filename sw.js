@@ -1,5 +1,5 @@
 // Deve acompanhar o ?v= dos scripts e estilos em index.html.
-const APP_VERSION = 160;
+const APP_VERSION = 161;
 const CACHE = `blast-royale-v1.${APP_VERSION}.0`;
 const versioned = url => `${url}?v=${APP_VERSION}`;
 const APP_SHELL = [
@@ -12,6 +12,7 @@ const APP_SHELL = [
     './social.js',
     './style.css',
     './ui-extra.css',
+    './lobby-mobile.css',
     './tailwind.css'
   ].map(versioned),
   './manifest.webmanifest',
