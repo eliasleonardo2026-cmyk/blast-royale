@@ -28,6 +28,28 @@
   background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fcd34d' stroke-width='2' stroke-linecap='round'><circle cx='12' cy='12' r='8'/><path d='M9.5 9.8h5M9.5 14.2h5M12 8v8'/></svg>") center/contain no-repeat;
 }
 
+/* 🎖️ Seletor de herói do modal TROCAR HERÓI/PERSONAGEM (global). */
+.hero-pick {
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  padding: 8px 6px; border-radius: 12px;
+  background: rgba(15, 23, 42, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  cursor: pointer; touch-action: manipulation;
+}
+.hero-pick:active { transform: scale(0.96); }
+.hero-pick.active { border-color: rgba(52, 211, 153, 0.7); background: rgba(16, 185, 129, 0.12); }
+.hero-pick-preview {
+  width: 64px; height: 64px;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 10px; overflow: hidden;
+  background: radial-gradient(circle at 50% 38%, rgba(56, 189, 248, 0.12), rgba(2, 6, 23, 0.15));
+}
+.hero-pick-preview canvas { display: block; }
+.hero-pick-name { font-size: 0.64rem; font-weight: 800; color: #f1f5f9; text-align: center; }
+.hero-pick-mastery { font-style: normal; font-size: 0.5rem; color: #c4b5fd; }
+.hero-pick-tag { font-size: 0.5rem; font-weight: 700; color: #94a3b8; }
+.hero-pick.active .hero-pick-tag { color: #6ee7b7; }
+
 /* =========================================================================
    MOBILE DEITADO
    ========================================================================= */
@@ -432,7 +454,8 @@
     border: 1px solid rgba(255, 255, 255, 0.10);
     overflow: hidden;
   }
-  #lobbyBottomNav .lobby-section[data-lobby-section="hero"] { display: none !important; }
+  #lobbyBottomNav .lobby-section[data-lobby-section="hero"] { display: contents; }
+  #lobbyBottomNav .lobby-section[data-lobby-section="hero"] .lobby-section-head { display: none; }
   #lobbyBottomNav .lobby-section-head {
     flex: 1 1 auto;
     padding: 4px 2px;
@@ -483,8 +506,11 @@
     overflow: hidden;
   }
   #playCols, #playColLeft, #playColRight { display: contents; }
-  #modeWrap { grid-area: 1 / 1 / 2 / 2; min-width: 0; }
-  #mapWrap { grid-area: 1 / 2 / 2 / 3; min-width: 0; }
+  /* Card ÚNICO de modo + mapa (a duplicidade visual do card de mapa saiu;
+     o botão antigo continua no DOM, apenas oculto). */
+  #modeWrap { grid-area: 1 / 1 / 2 / 3; min-width: 0; }
+  #mapWrap { display: none; }
+  #modeWrap .mode-select-sub { display: block; font-size: 0.56rem; }
   #tacticalWrap { grid-area: 2 / 1 / 3 / 3; min-width: 0; }
   #duelBestRow, #p2NameRow, #onlineTabHint { grid-area: 3 / 1 / 4 / 3; }
   #featureStrip { grid-area: 4 / 1 / 5 / 3; }
@@ -650,15 +676,19 @@
 
   /* LOJA no mobile: cards compactos e compra com ícone de moeda. */
   #lobbyBottomNav .skin-shop-card {
-    max-height: 500px;
+    max-height: none;
     padding: 8px 8px 10px;
-    gap: 4px;
   }
-  #lobbyBottomNav .skin-card-preview { padding: 2px 0; }
-  #lobbyBottomNav .skin-card-preview canvas { width: 76px; height: 76px; }
-  #lobbyBottomNav .skin-card-name { font-size: 0.72rem; }
+  #lobbyBottomNav .skin-card-preview { width: 84px; height: 84px; padding: 0; }
+  #lobbyBottomNav .skin-card-preview canvas { width: 84px; height: 84px; }
+  #lobbyBottomNav .skin-card-name { font-size: 0.66rem; min-height: 0; }
   #lobbyBottomNav .skin-card-btn { min-height: 34px; padding: 5px 8px; font-size: 11px; }
   #lobbyBottomNav .skin-card-btn.buy .mi-coin { margin-left: 3px; }
+  /* Faixa enxuta de saldo + DIÁRIA logo abaixo do cabeçalho. */
+  #lobbyBottomNav .shop-wallet { padding: 5px 8px; gap: 0.4rem; }
+  #lobbyBottomNav .shop-coins { font-size: 0.66rem; display: inline-flex; align-items: center; gap: 5px; }
+  #lobbyBottomNav .shop-coins .mi-coin { width: 14px; height: 14px; vertical-align: -0.1em; }
+  #lobbyBottomNav .shop-panel { gap: 0.4rem; }
 
   /* PERFIL no mobile: blocos mais próximos — nada corta no fundo do modal. */
   #lobbyLeftCol .profile-panel { gap: 0.45rem; padding: 0.6rem; }
@@ -679,16 +709,48 @@
     margin: auto;
     border-radius: 14px;
     border-bottom: 1px solid #24324a;
-    padding: 0.7rem 0.8rem 0.8rem;
+    padding: 0.6rem 0.7rem 0.7rem;
     transform: translateY(0);
   }
-  .mode-sheet-list { gap: 0.35rem; }
-  .mode-row { padding: 0.45rem 0.6rem; }
-  .map-chip-grid { grid-template-columns: repeat(5, minmax(0, 1fr)) !important; gap: 0.3rem; }
-  .map-chip { padding: 0.35rem 0.15rem; border-radius: 0.65rem; }
+  #modeSheet .mode-sheet-sub { display: none; }
+  #modeSheet .mode-sheet-head { padding-bottom: 0.4rem; margin-bottom: 0.45rem; }
+  /* Modos em linha horizontal (grade 5 col) + MAPA 5×2 + PRONTO — sem rolagem. */
+  .mode-sheet-list {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 6px;
+    align-content: start;
+    overflow-y: auto;
+  }
+  .mode-row {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 5px 3px;
+    min-height: 42px;
+    border-radius: 10px;
+    position: relative;
+  }
+  .mode-row-icon { font-size: 1.05rem; line-height: 1; }
+  .mode-row-body { width: 100%; text-align: center; }
+  .mode-row-name { font-size: 0.58rem; }
+  .mode-row-check { position: absolute; top: 2px; right: 5px; margin-left: 0; font-size: 0.55rem; }
+  .mode-sheet-label { grid-column: 1 / -1; margin-top: 1px; padding-top: 3px; }
+  .map-chip-grid { grid-column: 1 / -1; grid-template-columns: repeat(5, minmax(0, 1fr)) !important; gap: 0.3rem; }
+  .map-chip { min-height: 40px; padding: 4px 2px; border-radius: 0.65rem; justify-content: center; }
   .map-chip-icon { font-size: 0.95rem; }
-  .map-chip-name { font-size: 0.52rem; }
-  .mode-sheet-done { margin-top: 0.45rem; padding: 0.55rem; min-height: 42px; }
+  .map-chip-name { font-size: 0.55rem; }
+  .mode-sheet-done { margin-top: 6px; padding: 0.5rem; min-height: 42px; }
+}
+
+/* ---------- Telas bem baixas (ex.: 720×320 com barra do navegador) ---------- */
+@media (orientation: landscape) and (max-height: 330px) {
+  #modeSheet .mode-sheet-panel { padding: 0.45rem 0.6rem 0.5rem; }
+  #modeSheet .mode-sheet-list { gap: 4px; }
+  .mode-sheet-label { display: none; }
+  .mode-row { min-height: 40px; }
+  .map-chip { min-height: 38px; }
 }
 
 /* ---------- Celulares bem estreitos (<= 780px de largura) ---------- */

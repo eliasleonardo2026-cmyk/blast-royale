@@ -189,7 +189,7 @@ const I18N = {
     progMissions: "🎯 Missões", progSeason: "🎫 Passe", progRanking: "🏆 Ranking",
     heroTitle: "PERSONAGEM", heroSub: "Visual, skins e estilo",
     heroChangeBtn: "TROCAR HERÓI",
-    heroHint: "Ganhe XP para liberar skins por nível. Skins exclusivas vêm do Passe de Temporada (coluna Plus).",
+    heroHint: "Toque no herói para equipar. As skins dele ficam na aba SKINS da Loja.",
     achieveUnlocked: "Conquista Desbloqueada!",
     progTitle: "PROGRESSO", progSub: "Nível, missões, passe e ranking", progLevelLabel: "NÍVEL",
     pwaUpdated: "Nova versão instalada. Recarregue para atualizar.",
@@ -496,7 +496,7 @@ const I18N = {
     progMissions: "🎯 Missions", progSeason: "🎫 Pass", progRanking: "🏆 Ranking",
     heroTitle: "CHARACTER", heroSub: "Looks, skins and style",
     heroChangeBtn: "CHANGE HERO",
-    heroHint: "Earn XP to unlock skins by level. Exclusive skins come from the Season Pass (Plus column).",
+    heroHint: "Tap a hero to equip. Their skins live in the shop's SKINS tab.",
     achieveUnlocked: "Achievement Unlocked!",
     progTitle: "PROGRESS", progSub: "Level, missions, pass and ranking", progLevelLabel: "LEVEL",
     pwaUpdated: "New version installed. Reload to update.",
@@ -3462,23 +3462,22 @@ function renderSkins() {
   const el = document.getElementById('skinsGrid');
   if (!el) return;
   const en = currentLang === 'en';
-  const lv = levelInfo().level;
-  el.innerHTML = SKINS.map(sk => {
-    const unlocked = skinUnlocked(sk);
-    const equipped = prefs.skin === sk.id;
-    let req = '';
-    if (!unlocked) {
-      if (sk.level) req = en ? `Level ${sk.level}` : `Nível ${sk.level}`;
-      else if (sk.seasonTier) req = en ? `Plus Pass · Tier ${sk.seasonTier}` : `Passe Plus · Tier ${sk.seasonTier}`;
-    }
-    return `<button type="button" class="skin-card${equipped ? ' equipped' : ''}${unlocked ? '' : ' locked'}" data-skin="${sk.id}" ${unlocked ? '' : 'disabled'}>
-      <span class="skin-preview" style="--sk-body:${sk.body};--sk-accent:${sk.accent};--sk-visor:${sk.visor}">
-        <span class="skin-figure"><i class="skin-eye"></i></span>
-      </span>
-      <span class="skin-name">${sk.name}</span>
-      <span class="skin-sub">${equipped ? (en ? '✓ Equipped' : '✓ Equipada') : (unlocked ? (en ? 'Tap to equip' : 'Toque para equipar') : `🔒 ${req}`)}</span>
+  const mine = (typeof getMyCharacterId === 'function') ? getMyCharacterId() : 'kuro';
+  // TROCAR HERÓI virou o seletor oficial de personagem (a antiga barra do topo
+  // da Loja saiu): cartões com o sprite equipado de cada herói.
+  el.innerHTML = CHARACTERS.map(c => {
+    const mi = (typeof GameState.masteryInfo === 'function') ? GameState.masteryInfo(c.id) : null;
+    const mastery = mi ? `🎖️${mi.level}` : '';
+    return `<button type="button" class="hero-pick${c.id === mine ? ' active' : ''}" data-char-pick="${c.id}">
+      <span class="hero-pick-preview"><canvas width="72" height="72" data-card-kind="hero" data-card-id="${c.id}"></canvas></span>
+      <span class="hero-pick-name">${c.emoji} ${c.name}${mastery ? ` <i class="hero-pick-mastery">${mastery}</i>` : ''}</span>
+      <span class="hero-pick-tag">${c.id === mine ? (en ? '✓ Equipped' : '✓ Em uso') : (en ? 'Tap to equip' : 'Toque para equipar')}</span>
     </button>`;
   }).join('');
+  if (typeof paintShopCardCanvases === 'function') {
+    paintShopCardCanvases();
+    setTimeout(paintShopCardCanvases, 200);
+  }
 }
 
 /* ---------- Toast ---------- */
@@ -8800,32 +8799,19 @@ function renderShop() {
   const dict = I18N[currentLang] || {};
   const coins = document.getElementById('shopCoins');
   if (coins) coins.textContent = GameState.state.coins;
-  // Seletor de herói: cada personagem tem padrão + 2 skins especiais.
-  const picker = document.getElementById('charPicker');
-  if (picker) {
-    const mine = getMyCharacterId();
-    picker.innerHTML = CHARACTERS.map(c => {
-      const skinId = GameState.skinForCharacter(c.id);
-      const def = (typeof CharacterSkinRenderer !== 'undefined') ? CharacterSkinRenderer.def(c.id, skinId) : null;
-      const swatch = (def && def.body) || c.color;
-      // FASE 3: selo de maestria no card do herói.
-      const mi = (typeof GameState.masteryInfo === 'function') ? GameState.masteryInfo(c.id) : null;
-      const mastery = mi
-        ? `<span class="char-pick-mastery" title="${dict.masteryLabel || 'Nível'} ${mi.level}${mi.maxed ? ' (MAX)' : ` · ${mi.into}/${mi.need} XP`}">🎖️${mi.level}</span>`
-        : '';
-      return `<button type="button" class="char-pick${c.id === mine ? ' active' : ''}" data-char-pick="${c.id}">
-        <span class="char-pick-dot" style="background:${swatch}"></span>${c.emoji} ${c.name}${mastery}
-      </button>`;
-    }).join('');
-  }
+  // Seletor de herói agora vive no modal PERSONAGEM (TROCAR HERÓI); a aba
+  // SKINS mostra somente as skins do herói equipado no momento.
   SHOP_TABS.forEach(kind => {
     const grid = document.getElementById(SHOP_GRID_IDS[kind]);
     if (!grid) return;
     // Os 8 itens compráveis da aba (o padrão continua disponível no botão
     // "usar padrão" para quem já trocou de cosmético).
     if (kind === 'skins') {
-      // Grade única e limpa: sem cabeçalhos por personagem, só as skins.
-      grid.innerHTML = CHARACTER_SKINS.map(item => shopItemHtml(kind, item, dict)).join('');
+      const mine = (typeof getMyCharacterId === 'function') ? getMyCharacterId() : 'kuro';
+      grid.innerHTML = CHARACTER_SKINS
+        .filter(item => item.characterId === mine)
+        .map(item => shopItemHtml(kind, item, dict))
+        .join('');
     } else {
       grid.innerHTML = cosmeticCatalog(kind)
         .filter(item => item.rarity !== 'starter')
@@ -8865,6 +8851,22 @@ function paintShopCardCanvases() {
     const g = cv.getContext('2d');
     if (!g) return;
     g.clearRect(0, 0, cv.width, cv.height);
+    if (kind === 'hero') {
+      // Cartão do seletor TROCAR HERÓI: sprite da skin equipada daquele herói.
+      const chr = (typeof CHARACTER_MAP !== 'undefined') ? CHARACTER_MAP[id] : null;
+      const skinId = (typeof GameState !== 'undefined' && GameState.skinForCharacter)
+        ? GameState.skinForCharacter(id) : id + '_default';
+      const img = (typeof CharacterSkinRenderer !== 'undefined') ? CharacterSkinRenderer.get(id, skinId) : null;
+      if (img) {
+        g.drawImage(img, 2, 0, cv.width - 4, cv.height - 2);
+      } else if (chr) {
+        g.font = '30px "Segoe UI Emoji", sans-serif';
+        g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.fillStyle = '#e2e8f0';
+        g.fillText(chr.emoji, cv.width / 2, cv.height / 2);
+      }
+      return;
+    }
     if (kind === 'bombs') {
       drawBombVisual(g, id, cv.width / 2, cv.height * 0.54, cv.width * 0.72, performance.now() / 1000);
       return;
@@ -9401,6 +9403,9 @@ function updateModeSelectBtn() {
   const name = document.getElementById('modeSelectName');
   if (icon) { icon.textContent = MODE_ICONS[selectedMode] || '🎮'; icon.dataset.mode = selectedMode; }
   if (name && row) name.textContent = row.querySelector('.mode-row-name').textContent;
+  // Card único (modo + mapa): mostra o mapa atual abaixo do modo.
+  const sub = document.getElementById('modeSelectSub');
+  if (sub && typeof getMap === 'function') sub.textContent = getMap(selectedMap).name;
 }
 
 function openModeSheet() {
@@ -9484,6 +9489,9 @@ function setSelectedMap(id) {
   });
   const nameEl = document.getElementById('mapPreviewName');
   if (nameEl) nameEl.textContent = getMap(id).name;
+  // O card único do painel JOGAR também mostra o mapa (abaixo do modo).
+  const subEl = document.getElementById('modeSelectSub');
+  if (subEl) subEl.textContent = getMap(id).name;
   savePrefs({ map: id });
   refreshDemo();
 }

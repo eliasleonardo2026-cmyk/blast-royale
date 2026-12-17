@@ -137,7 +137,8 @@
         if (navR.b > vh + 2) res.issues.push('rodape central abaixo da tela (b=' + navR.b + ')');
         var navVisible = 0;
         nav.querySelectorAll('.lobby-section').forEach(function (s) {
-          if (win.getComputedStyle(s).display !== 'none') navVisible++;
+          var cs2 = win.getComputedStyle(s).display;
+          if (cs2 !== 'none' && cs2 !== 'contents') navVisible++;
         });
         res.navCount = navVisible;
         if (navVisible !== 4) res.issues.push('rodape central com ' + navVisible + ' secoes visiveis (esperado 4)');
@@ -146,9 +147,21 @@
       var heroBlk = doc.getElementById('lobbyHero');
       if (heroBlk && win.getComputedStyle(heroBlk).display !== 'none') res.issues.push('bloco do logo duplicado visivel');
       // Nenhum texto cortado com "..." (menu, rodapé, nick, liga, modo e mapa).
-      doc.querySelectorAll('#lobbyLeftCol .lobby-section-title, #lobbyBottomNav .lobby-section-title, #lobbyTopNick, #lobbyLeaguePts, #modeSelectName, #mapPreviewName').forEach(function (el) {
+      doc.querySelectorAll('#lobbyLeftCol .lobby-section-title, #lobbyBottomNav .lobby-section-title, #lobbyTopNick, #lobbyLeaguePts, #modeSelectName, #modeSelectSub, #mapPreviewName').forEach(function (el) {
         if (el.scrollWidth > el.clientWidth + 1) res.issues.push('texto cortado: ' + (el.id || (el.textContent || '').trim().slice(0, 16)));
       });
+      // Card único de modo + mapa: o card de mapa separado não aparece e o
+      // card de modo ocupa a largura toda do painel.
+      var mw = doc.getElementById('modeWrap');
+      var mapw = doc.getElementById('mapWrap');
+      if (mapw && win.getComputedStyle(mapw).display !== 'none') res.issues.push('card de mapa duplicado visivel');
+      var pbPlay = doc.querySelector('[data-lobby-body="play"]');
+      if (mw && pbPlay) {
+        var mwR = mw.getBoundingClientRect();
+        var pbR = pbPlay.getBoundingClientRect();
+        if (mwR.width < pbR.width * 0.8) res.issues.push('card unico de modo nao ocupa a largura do painel');
+      }
+      if (!doc.getElementById('modeSelectSub')) res.issues.push('sub do mapa ausente no card unico');
       if (!doc.getElementById('lobbyXpFill')) res.issues.push('barra de XP ausente');
       if (!doc.getElementById('lobbyCenterStreak')) res.issues.push('streak central ausente');
       if (!doc.getElementById('btnLobbyHero')) res.issues.push('botao TROCAR HEROI ausente');
@@ -267,9 +280,46 @@
             if (buyBtn.textContent.indexOf('💰') >= 0) res.issues.push('botao comprar ainda com emoji');
             if (!buyBtn.querySelector('.mi-coin')) res.issues.push('botao comprar sem icone de moeda');
           }
+          // LOJA limpa: sem a barra de personagens e sem a frase de cosméticos.
+          if (sbody.querySelector('#charPicker')) res.issues.push('barra de personagens ainda na loja');
+          if (sbody.querySelector('.shop-note')) res.issues.push('frase de cosmeticos ainda na loja');
+          // Aba SKINS mostra somente as skins do herói atual (3 cards).
+          var skinCards = sbody.querySelectorAll('#charaShop .skin-shop-card');
+          if (skinCards.length !== 3) res.issues.push('aba SKINS com ' + skinCards.length + ' cards (esperado 3 do heroi atual)');
           var sclose = sbody.querySelector('.ms-head-close');
           if (sclose) { sclose.click(); await sleep(200); }
         }
+        // PERSONAGEM/TROCAR HEROI: seletor com 6 heróis clicáveis.
+        var heroHead = doc.querySelector('.lobby-section[data-lobby-section="hero"] .lobby-section-head');
+        if (heroHead) {
+          heroHead.click();
+          await sleep(300);
+          var hbody = doc.querySelector('[data-lobby-body="hero"]');
+          var picks = hbody.querySelectorAll('.hero-pick');
+          res.heroPicks = picks.length;
+          if (picks.length !== 6) res.issues.push('seletor de heroi com ' + picks.length + ' cards (esperado 6)');
+          var hclose = hbody.querySelector('.ms-head-close');
+          if (hclose) { hclose.click(); await sleep(200); }
+        }
+        // MODO E MAPA: modos em linha (5 col) + mapas 5x2 + PRONTO na mesma tela.
+        win.openModeSheet();
+        await sleep(300);
+        var sheetEl = doc.getElementById('modeSheet');
+        var msList = sheetEl.querySelector('.mode-sheet-list');
+        var doneBtn = doc.getElementById('modeSheetDone');
+        var listCs = win.getComputedStyle(msList);
+        var doneR = doneBtn.getBoundingClientRect();
+        res.modeSheet = {
+          cols: (listCs.gridTemplateColumns || '').trim().split(/\s+/).length,
+          listH: msList.clientHeight, listScroll: msList.scrollHeight,
+          doneBottom: Math.round(doneR.bottom)
+        };
+        if (listCs.display !== 'grid') res.issues.push('modos fora do grid');
+        if (res.modeSheet.cols !== 5) res.issues.push('modos com ' + res.modeSheet.cols + ' colunas (esperado 5)');
+        if (msList.scrollHeight > msList.clientHeight + 2) res.issues.push('MODO E MAPA rola: ' + msList.scrollHeight + ' > ' + msList.clientHeight);
+        if (doneR.bottom > vh + 2 || doneR.top < 2) res.issues.push('botao PRONTO fora da tela');
+        win.closeModeSheet();
+        await sleep(250);
       } catch (e) { res.issues.push('teste do modal falhou: ' + e.message); }
     }
     return res;

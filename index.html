@@ -4,10 +4,10 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>Blast Royale — Tactical Bomb Arena</title>
-<link rel="stylesheet" href="tailwind.css?v=168" />
-<link rel="stylesheet" href="style.css?v=168" />
-<link rel="stylesheet" href="ui-extra.css?v=168" />
-<link rel="stylesheet" href="lobby-mobile.css?v=168" />
+<link rel="stylesheet" href="tailwind.css?v=170" />
+<link rel="stylesheet" href="style.css?v=170" />
+<link rel="stylesheet" href="ui-extra.css?v=170" />
+<link rel="stylesheet" href="lobby-mobile.css?v=170" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,600;0,700;1,700&family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
@@ -562,6 +562,7 @@
             <span id="modeSelectIcon" class="mode-select-icon">👤</span>
             <span class="mode-select-text">
               <span id="modeSelectName" class="mode-select-name">SOLO</span>
+              <span id="modeSelectSub" class="mode-select-sub">Neon Grid</span>
             </span>
             <span class="mode-select-change">
               <span data-i18n="modeChange">TROCAR</span>
@@ -751,15 +752,13 @@
       <div class="lobby-section-body hidden" data-lobby-body="shop">
         <div class="shop-panel">
           <div class="shop-wallet">
-            <div class="shop-coins">💰 <b id="shopCoins">0</b> <span data-i18n="shopCoins">moedas</span></div>
+            <div class="shop-coins"><i class="mi-coin" aria-hidden="true"></i> <b id="shopCoins">0</b> <span data-i18n="shopCoins">moedas</span></div>
             <div class="shop-wallet-actions">
               <button id="btnAdChest" type="button" class="shop-chest" data-i18n="shopAdChest">📺 BAÚ +40 💰</button>
               <button id="btnDailyReward" type="button" class="shop-daily" data-i18n="shopDaily">🎁 DIÁRIA</button>
               <button id="btnTestCoins" type="button" class="shop-test" data-i18n="shopTest">+200 MOEDAS</button>
             </div>
           </div>
-          <p class="shop-note" data-i18n="shopZeroP2W">Cosméticos não alteram dano, vida ou alcance.</p>
-          <div id="charPicker" class="char-picker"></div>
           <div id="shopTabs" class="shop-tabs">
             <button type="button" data-shop-tab="skins" class="shop-tab active">👤 <span data-i18n="shopTabSkins">SKINS</span></button>
             <button type="button" data-shop-tab="bombs" class="shop-tab">💣 <span data-i18n="shopTabBombs">BOMBAS</span></button>
@@ -1504,11 +1503,11 @@
   </div>
 </div>
 
-<script src="characters.js?v=168"></script>
-    <script src="script.js?v=168"></script>
-<script src="script2.js?v=168"></script>
-<script src="firebase-sync.js?v=168"></script>
-<script src="social.js?v=168"></script>
+<script src="characters.js?v=170"></script>
+    <script src="script.js?v=170"></script>
+<script src="script2.js?v=170"></script>
+<script src="firebase-sync.js?v=170"></script>
+<script src="social.js?v=170"></script>
 <!-- Filtros SVG para simulação de daltonismo (acessibilidade) -->
 <svg width="0" height="0" style="position:absolute">
   <defs>
