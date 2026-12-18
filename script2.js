@@ -5889,6 +5889,8 @@ window.onload = function () {
     GameState.subscribe(onGameStateChanged);
     loadBiomeTextures();
     setInterval(bracketTick, 1000);
+    // Campeonato com prêmio real: banner, contagem, lembrete e resgate Pix.
+    champTimersInit();
     // Liga vem da nuvem depois do boot: com a fase 2 aberta, espera a tabela
     // encher antes de congelar o Top 8 e depois alinha com o servidor.
     setTimeout(() => {

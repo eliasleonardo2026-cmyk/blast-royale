@@ -1533,3 +1533,126 @@ button.road-status.claim:active { transform: scale(0.94); }
   50% { transform: scale(1.14); }
   100% { transform: scale(1); }
 }
+
+/* ============ CAMPEONATO COM PRÊMIO REAL (v178) ============ */
+.champ-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(251, 191, 36, 0.12), rgba(16, 185, 129, 0.08));
+  border: 1px solid rgba(251, 191, 36, 0.45);
+}
+.champ-banner-title {
+  font-weight: 900;
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  color: #fcd34d;
+  text-transform: uppercase;
+}
+.champ-banner-prizes {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.66rem;
+  color: #fde68a;
+}
+.champ-prize-row b { color: #fbbf24; }
+.champ-banner-note {
+  font-size: 0.58rem;
+  color: #94a3b8;
+}
+.champ-claim-btn {
+  align-self: flex-start;
+  margin-top: 4px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  background: linear-gradient(90deg, #f59e0b, #fbbf24);
+  color: #451a03;
+  border: 1px solid #b45309;
+  animation: champClaimPulse 1.6s ease-in-out infinite alternate;
+}
+.champ-claim-btn.hidden { display: none; }
+@keyframes champClaimPulse {
+  from { box-shadow: 0 0 4px rgba(251, 191, 36, 0.4); }
+  to { box-shadow: 0 0 16px rgba(251, 191, 36, 0.85); }
+}
+.champ-count-row { margin-bottom: 6px; }
+.champ-count {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.66rem;
+  font-weight: 800;
+  color: #a5f3fc;
+  background: rgba(34, 211, 238, 0.1);
+  border: 1px solid rgba(34, 211, 238, 0.4);
+}
+.champ-reminder {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  margin-bottom: 6px;
+  border-radius: 12px;
+  background: rgba(244, 63, 94, 0.14);
+  border: 1px solid rgba(244, 63, 94, 0.55);
+  font-size: 0.68rem;
+  font-weight: 800;
+  color: #fda4af;
+}
+.champ-reminder.hidden { display: none; }
+.champ-reminder-btn {
+  flex-shrink: 0;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 0.66rem;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  background: linear-gradient(90deg, #f43f5e, #fb7185);
+  color: #4c0519;
+  border: 1px solid #9f1239;
+}
+.bracket-online-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 4px;
+  border-radius: 50%;
+  background: #22c55e;
+  box-shadow: 0 0 6px rgba(34, 197, 94, 0.9);
+  vertical-align: middle;
+}
+.champ-claim-card {
+  width: 100%;
+  max-width: 24rem;
+  background: #0f172a;
+  border: 2px solid #b45309;
+  border-radius: 1.5rem;
+  padding: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.champ-claim-body {
+  font-size: 0.78rem;
+  color: #fde68a;
+  font-weight: 700;
+}
+.champ-claim-field input {
+  width: 100%;
+  margin-top: 4px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(2, 6, 23, 0.7);
+  border: 1px solid #475569;
+  color: #e2e8f0;
+  font-size: 0.8rem;
+}
+.champ-claim-field input:focus { outline: none; border-color: #f59e0b; }

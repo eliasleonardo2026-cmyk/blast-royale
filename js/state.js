@@ -318,6 +318,9 @@ const GameState = (() => {
       state.bracket.schedules = {};
     }
     state.bracket.month = mk;
+    if (!state.bracket.champReward || typeof state.bracket.champReward !== 'object') {
+      state.bracket.champReward = { month: '', claimed: false };
+    }
     if (!state.champSeeds || typeof state.champSeeds !== 'object') state.champSeeds = { month: '', seeds: [] };
     if (state.champSeeds.month !== mk) state.champSeeds = { month: mk, seeds: [] };
     if (!Array.isArray(state.champSeeds.seeds)) state.champSeeds.seeds = [];
@@ -995,6 +998,24 @@ const GameState = (() => {
     save();
     return { coins: 300, trophies: 40 };
   }
+  // 🏆 Campeão da chave do mês: recompensa in-game única (+1000 💰 +80 🏆),
+  // uma vez por mês disputado. O prêmio EM DINHEIRO vive no servidor
+  // (Firestore `payouts`, resgatado com a chave Pix); aqui é só o prêmio do
+  // jogo — concedido quando o vencedor oficial da final (UID) abre o lobby.
+  function claimChampReward(month) {
+    const mk = String(month || monthKey());
+    if (!state.bracket.champReward || typeof state.bracket.champReward !== 'object') {
+      state.bracket.champReward = { month: '', claimed: false };
+    }
+    const cr = state.bracket.champReward;
+    if (cr.month !== mk) { cr.month = mk; cr.claimed = false; }
+    if (cr.claimed) return null;
+    cr.claimed = true;
+    state.coins += 1000;
+    state.profile.competitive.trophies += 80;
+    save();
+    return { coins: 1000, trophies: 80 };
+  }
 
   return {
     get state() { return state; },
@@ -1004,7 +1025,7 @@ const GameState = (() => {
     hydrate(data) { if (!data || typeof data !== 'object') return state; Object.assign(state, data); sanitize(); save(); return state; },
     addCoins, setProfile, addResult, leagueTable, isOwned, buy, equip, grant, equipped, defaultIdFor, skinForCharacter, activeSkinId, setActiveCharacter, applyRanked,
     validateNick, setLeague, mergeRemoteProfile, cloudPayload,
-    trophyRank, ensureCopa, claimCopaReward, weekKey, monthKey,
+    trophyRank, ensureCopa, claimCopaReward, claimChampReward, weekKey, monthKey,
     masteryInfo, addMastery, trophyRoadList, trophyRoadClaimable, claimTrophyRoad,
     claimDaily, getSchedule, proposeSchedule, acceptSchedule, nextOccurrence,
     isLive, setLive, countdownText,

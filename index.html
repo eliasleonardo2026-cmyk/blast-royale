@@ -4,10 +4,10 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>Blast Royale — Tactical Bomb Arena</title>
-<link rel="stylesheet" href="tailwind.css?v=177" />
-<link rel="stylesheet" href="style.css?v=177" />
-<link rel="stylesheet" href="ui-extra.css?v=177" />
-<link rel="stylesheet" href="lobby-mobile.css?v=177" />
+<link rel="stylesheet" href="tailwind.css?v=178" />
+<link rel="stylesheet" href="style.css?v=178" />
+<link rel="stylesheet" href="ui-extra.css?v=178" />
+<link rel="stylesheet" href="lobby-mobile.css?v=178" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,600;0,700;1,700&family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
@@ -710,6 +710,20 @@
           </button>
         </div>
         <div id="champWeekly">
+          <div id="champBanner" class="champ-banner">
+            <div class="champ-banner-title">💰 <span id="champPrizeTitleTxt">CAMPEONATO DO MÊS • PRÊMIO REAL</span></div>
+            <div class="champ-banner-prizes">
+              <span class="champ-prize-row">🥇 <b id="champPrizeTableTxt">R$ 30 pro 1º da TABELA</b></span>
+              <span class="champ-prize-row">🏆 <b id="champPrizeBracketTxt">R$ 50 pro CAMPEÃO DA CHAVE</b></span>
+            </div>
+            <div id="champPrizeNoteTxt" class="champ-banner-note">Prêmios via Pix • acumuláveis • combinação de resultado = desclassificação</div>
+            <button id="btnChampClaim" type="button" class="champ-claim-btn hidden" data-i18n="champClaimOpen">💰 RESGATAR PRÊMIO</button>
+          </div>
+          <div class="champ-count-row"><span id="champCountdown" class="champ-count"></span></div>
+          <div id="champReminder" class="champ-reminder hidden">
+            <span id="champReminderText"></span>
+            <button id="btnChampReminder" type="button" class="champ-reminder-btn" data-i18n="champReminderCta">JOGAR AGORA</button>
+          </div>
           <div id="champPhase" class="champ-phase"></div>
           <p id="champPhaseHint" class="champ-hint"></p>
           <div class="bracket-panel">
@@ -1227,6 +1241,26 @@
   </div>
 </div>
 
+<!-- ================= RESGATE DE PRÊMIO (PIX) ================= -->
+<div id="champClaimModal" class="hidden fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-4">
+  <div class="champ-claim-card">
+    <div class="schedule-head">
+      <h2 class="font-display font-extrabold text-white text-lg uppercase tracking-wide" data-i18n="champClaimTitle">🏆 PRÊMIO GARANTIDO!</h2>
+      <button id="btnChampClaimClose" type="button" class="schedule-close" aria-label="Fechar">✕</button>
+    </div>
+    <p id="champClaimBody" class="champ-claim-body"></p>
+    <label class="schedule-field champ-claim-field">
+      <span data-i18n="champClaimPix">Chave Pix</span>
+      <input id="champPixInput" type="text" maxlength="140" autocomplete="off" placeholder="CPF, e-mail, telefone ou aleatória" />
+    </label>
+    <div class="schedule-actions">
+      <button id="btnChampClaimSend" type="button" class="schedule-propose" data-i18n="champClaimSend">ENVIAR CHAVE PIX</button>
+      <button id="btnChampClaimLater" type="button" class="schedule-accept" data-i18n="champClaimLater">DEPOIS</button>
+    </div>
+    <p id="champClaimStatus" class="schedule-status"></p>
+  </div>
+</div>
+
 <!-- ================= PAUSA ================= -->
 <div id="pauseModal" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
   <div class="pause-card w-full max-w-sm bg-slate-900 border-2 border-slate-700 rounded-3xl p-6 text-center shadow-2xl">
@@ -1495,18 +1529,18 @@
   </div>
 </div>
 
-<script src="characters.js?v=177"></script>
+<script src="characters.js?v=178"></script>
     <!-- Módulos do jogo (ordem importa: scripts clássicos compartilham o escopo global).
      Gerados por tools/split-script.js a partir do antigo script.js monólito. -->
-<script src="js/core.js?v=177"></script>
-<script src="js/state.js?v=177"></script>
-<script src="js/arena.js?v=177"></script>
-<script src="js/hud.js?v=177"></script>
-<script src="js/lobby.js?v=177"></script>
-<script src="js/loop.js?v=177"></script>
-<script src="script2.js?v=177"></script>
-<script src="firebase-sync.js?v=177"></script>
-<script src="social.js?v=177"></script>
+<script src="js/core.js?v=178"></script>
+<script src="js/state.js?v=178"></script>
+<script src="js/arena.js?v=178"></script>
+<script src="js/hud.js?v=178"></script>
+<script src="js/lobby.js?v=178"></script>
+<script src="js/loop.js?v=178"></script>
+<script src="script2.js?v=178"></script>
+<script src="firebase-sync.js?v=178"></script>
+<script src="social.js?v=178"></script>
 <!-- Filtros SVG para simulação de daltonismo (acessibilidade) -->
 <svg width="0" height="0" style="position:absolute">
   <defs>

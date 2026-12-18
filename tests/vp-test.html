@@ -201,6 +201,10 @@
       }
       // A faixa de "features" saiu do lobby (mecânicas seguem ATIVAS na arena).
       if (doc.getElementById('featureStrip')) res.issues.push('faixa de modificadores ainda no lobby');
+      // Campeonato com prêmio real: banner, contagem e modal de resgate no HTML.
+      if (!doc.getElementById('champBanner')) res.issues.push('banner de premios ausente');
+      if (!doc.getElementById('champCountdown')) res.issues.push('contagem do campeonato ausente');
+      if (!doc.getElementById('champClaimModal')) res.issues.push('modal de resgate ausente');
       // Painel JOGAR redistribuído: sem buraco abaixo do ENTRAR e cards maiores.
       var enterEl = doc.getElementById('btnStartMatch');
       var pbEl = doc.querySelector('[data-lobby-body="play"]');

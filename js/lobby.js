@@ -396,7 +396,12 @@ function closePlayerStatsModal() {
 }
 
 /* ---------- Estado da chave no servidor (Top 8 congelado + vencedores) ---------- */
-const bracketServer = { period: '', seeds: null, winners: {}, loadedAt: 0, loading: false, tickAt: 0, sig: '' };
+const bracketServer = {
+  period: '', seeds: null, seedUids: null,
+  winners: {}, winnerUids: {}, online: [], onlineNames: [],
+  claims: {}, prizes: { table: 30, bracket: 50 },
+  loadedAt: 0, loading: false, loadingAt: 0, tickAt: 0, sig: ''
+};
 
 function bracketNick() { return String((GameState.state.profile && GameState.state.profile.nick) || '').trim(); }
 function bracketSame(a, b) {
@@ -420,11 +425,25 @@ function applyBracketServerState(data) {
   // Virada de mês: sementes e vencedores do mês anterior não valem na chave nova.
   if (period !== bracketServer.period) {
     bracketServer.seeds = null;
+    bracketServer.seedUids = null;
     bracketServer.winners = {};
+    bracketServer.winnerUids = {};
+    bracketServer.claims = {};
   }
   bracketServer.period = period;
   if (Array.isArray(data.seeds) && data.seeds.length >= 2) bracketServer.seeds = data.seeds.slice(0, 8);
+  bracketServer.seedUids = Array.isArray(data.seedUids) ? data.seedUids.map(String).slice(0, 8) : null;
   bracketServer.winners = data.winners && typeof data.winners === 'object' ? data.winners : {};
+  bracketServer.winnerUids = data.winnerUids && typeof data.winnerUids === 'object' ? data.winnerUids : {};
+  bracketServer.online = Array.isArray(data.online) ? data.online.map(String).slice(0, 64) : [];
+  bracketServer.onlineNames = Array.isArray(data.onlineNames) ? data.onlineNames.map(String).slice(0, 64) : [];
+  bracketServer.claims = data.claims && typeof data.claims === 'object' ? data.claims : {};
+  if (data.prizes && typeof data.prizes === 'object') {
+    bracketServer.prizes = {
+      table: Number(data.prizes.table) || 30,
+      bracket: Number(data.prizes.bracket) || 50
+    };
+  }
   bracketServer.loadedAt = Date.now();
   if (bracketServer.seeds) {
     const cur = GameState.getChampSeeds();
@@ -432,8 +451,9 @@ function applyBracketServerState(data) {
       && cur.every((n, i) => bracketSame(n, bracketServer.seeds[i]));
     if (!same) GameState.setChampSeeds(bracketServer.seeds);
   }
-  // Só pede nova renderização quando o estado oficial realmente mudou.
-  const sig = JSON.stringify({ s: bracketServer.seeds, w: bracketServer.winners });
+  // Só pede nova renderização quando o estado oficial realmente mudou
+  // (online entra na assinatura: a bolinha verde precisa repintar).
+  const sig = JSON.stringify({ s: bracketServer.seeds, w: bracketServer.winners, o: bracketServer.onlineNames });
   const changed = sig !== bracketServer.sig;
   bracketServer.sig = sig;
   return changed;
@@ -601,8 +621,11 @@ function bracketPlayerHtml(name, own = false) {
   const cls = `bracket-player${own ? ' own' : ''}`;
   const tbd = String(name || '') === String(dict.bracketTbd || 'A definir');
   if (!name || tbd) return `<div class="${cls}">${escapeHtml(name || '')}</div>`;
+  // Bolinha verde: o servidor disse que esse nick está online agora.
+  const online = bracketServer.onlineNames.some(n => bracketSame(n, name));
+  const dot = online ? '<i class="bracket-online-dot" title="online"></i>' : '';
   // Nomes de verdade abrem o perfil do jogador (modal de estatísticas).
-  return `<button type="button" class="${cls}" data-player="${own ? 'me' : escapeHtml(name)}">${escapeHtml(name)}</button>`;
+  return `<button type="button" class="${cls}" data-player="${own ? 'me' : escapeHtml(name)}">${dot}${escapeHtml(name)}</button>`;
 }
 
 function bracketCardHtml(m) {
@@ -697,6 +720,8 @@ function renderBracket() {
     <div class="bracket-col"><div class="bracket-col-title">${dict.bracketQuarters || 'QUARTOS DE FINAL'}</div>${qf.map(bracketCardHtml).join('')}</div>
     <div class="bracket-col"><div class="bracket-col-title">${dict.bracketSemis || 'MEIAS-FINAIS'}</div>${sf.map(bracketCardHtml).join('')}</div>
     <div class="bracket-col"><div class="bracket-col-title">${dict.bracketFinal || 'GRANDE FINAL'}</div>${bracketCardHtml(fin)}<div class="bracket-final">${dict.bracketFinalTime || 'Dia 27 • 19h30'}</div></div>`;
+  renderChampExtras();
+  renderChampReminder();
 }
 
 function bracketTick() {
@@ -715,6 +740,217 @@ function bracketTick() {
     bracketLockSeeds();
     refreshBracketServerState();
   }
+}
+
+/* =========================================================================
+   CAMPEONATO COM PRÊMIO REAL (dinheiro) — v178
+   Banner com prêmios + contagem, lembrete do confronto agendado, bolinha de
+   online e resgate da chave Pix. QUEM decide o dinheiro é SEMPRE o servidor
+   (congelamento do G8 + vencedor da chave no relay); aqui só exibimos e
+   enviamos a chave Pix do ganhador — nada de pontos ou vencedores no cliente.
+   ========================================================================= */
+const champUI = {
+  claimType: '', autoOpened: false, dueSlot: '',
+  reminderShown: {}, tick: null
+};
+
+function champMyUid() {
+  const fs = window.FirebaseSync;
+  return fs && fs.uid ? String(fs.uid) : '';
+}
+
+function champPrizeMoney(type) {
+  const prizes = bracketServer.prizes || { table: 30, bracket: 50 };
+  const n = Number(type === 'bracket' ? prizes.bracket : prizes.table);
+  return 'R$ ' + (Number.isFinite(n) ? n : (type === 'bracket' ? 50 : 30));
+}
+
+function champPrizeText(type) {
+  const dict = I18N[currentLang] || {};
+  const tpl = type === 'bracket'
+    ? (dict.champClaimBracketPrize || 'o prêmio de {n} (campeão da chave)')
+    : (dict.champClaimTablePrize || 'o prêmio de {n} (1º da tabela)');
+  return tpl.replace('{n}', champPrizeMoney(type));
+}
+
+function champPendingPrizes() {
+  const uid = champMyUid();
+  if (!uid) return [];
+  const out = [];
+  const claims = bracketServer.claims || {};
+  const seedUids = Array.isArray(bracketServer.seedUids) ? bracketServer.seedUids : [];
+  if (seedUids[0] && String(seedUids[0]) === uid && !claims.table) {
+    out.push({ type: 'table', amount: bracketServer.prizes.table || 30 });
+  }
+  const champUid = (bracketServer.winnerUids && bracketServer.winnerUids.f1) || '';
+  if (champUid && String(champUid) === uid && !claims.bracket) {
+    out.push({ type: 'bracket', amount: bracketServer.prizes.bracket || 50 });
+  }
+  return out;
+}
+
+function champHeldTitles() {
+  const uid = champMyUid();
+  if (!uid) return [];
+  const out = [];
+  const seedUids = Array.isArray(bracketServer.seedUids) ? bracketServer.seedUids : [];
+  if (seedUids[0] && String(seedUids[0]) === uid) out.push('table');
+  const champUid = (bracketServer.winnerUids && bracketServer.winnerUids.f1) || '';
+  if (champUid && String(champUid) === uid) out.push('bracket');
+  return out;
+}
+
+function champPhaseTarget(now = championshipNow()) {
+  const phase = champPhase(now);
+  if (phase === 'qualifying') return new Date(now.getFullYear(), now.getMonth(), 25, 0, 0, 0);
+  if (phase === 'knockout') return new Date(now.getFullYear(), now.getMonth(), 28, 0, 0, 0);
+  return new Date(now.getFullYear(), now.getMonth() + 1, 1, 0, 0, 0);
+}
+
+function champCountdownLine() {
+  const dict = I18N[currentLang] || {};
+  const now = championshipNow();
+  const t = GameState.countdownText(champPhaseTarget(now).getTime());
+  const phase = champPhase(now);
+  if (phase === 'qualifying') return (dict.champCountdownQual || 'Classificatória fecha em {t}').replace('{t}', t);
+  if (phase === 'knockout') return (dict.champCountdownKo || 'Mata-mata fecha em {t}').replace('{t}', t);
+  return (dict.champCountdownClosed || 'Próximo campeonato abre em {t}').replace('{t}', t);
+}
+
+function renderChampExtras() {
+  const dict = I18N[currentLang] || {};
+  const titleEl = document.getElementById('champPrizeTitleTxt');
+  if (titleEl) titleEl.textContent = dict.champPrizeTitle || 'CAMPEONATO DO MÊS • PRÊMIO REAL';
+  const tableEl = document.getElementById('champPrizeTableTxt');
+  if (tableEl) tableEl.textContent = (dict.champPrizeTable || '{n} pro 1º da TABELA').replace('{n}', champPrizeMoney('table'));
+  const bracketEl = document.getElementById('champPrizeBracketTxt');
+  if (bracketEl) bracketEl.textContent = (dict.champPrizeBracket || '{n} pro CAMPEÃO DA CHAVE').replace('{n}', champPrizeMoney('bracket'));
+  const noteEl = document.getElementById('champPrizeNoteTxt');
+  if (noteEl) noteEl.textContent = dict.champPrizeNote || 'Prêmios via Pix • acumuláveis • combinação de resultado = desclassificação';
+  const countEl = document.getElementById('champCountdown');
+  if (countEl) countEl.textContent = '⏱ ' + champCountdownLine();
+  // 🏆 Campeão da chave: recompensa in-game única do mês (+1000 💰 +80 🏆).
+  const held = champHeldTitles();
+  const period = bracketServer.period || GameState.monthKey();
+  if (held.includes('bracket') && typeof GameState.claimChampReward === 'function') {
+    const reward = GameState.claimChampReward(period);
+    if (reward) {
+      showToast((dict.champChampionToast || '🏆 CAMPEÃO DA CHAVE! +{c} 💰 +{t} 🏆')
+        .replace('{c}', reward.coins).replace('{t}', reward.trophies));
+    }
+  }
+  // 💰 Prêmio em dinheiro pendente: botão de resgate + auto-abertura (1x).
+  const pending = champPendingPrizes();
+  const claimBtn = document.getElementById('btnChampClaim');
+  if (claimBtn) claimBtn.classList.toggle('hidden', pending.length === 0);
+  if (pending.length && !champUI.autoOpened) {
+    champUI.autoOpened = true;
+    openChampClaim(pending[0].type);
+  }
+}
+
+function openChampClaim(type) {
+  const dict = I18N[currentLang] || {};
+  const list = champPendingPrizes();
+  const pick = list.find(p => p.type === type) || list[0];
+  if (!pick) return;
+  champUI.claimType = pick.type;
+  const body = document.getElementById('champClaimBody');
+  if (body) {
+    body.textContent = (dict.champClaimBody || 'Você venceu {p}. Informe sua chave Pix para receber.')
+      .replace('{p}', champPrizeText(pick.type));
+  }
+  const status = document.getElementById('champClaimStatus');
+  if (status) status.textContent = '';
+  const modal = document.getElementById('champClaimModal');
+  if (modal) modal.classList.remove('hidden');
+  const input = document.getElementById('champPixInput');
+  if (input) { input.value = ''; input.focus(); }
+}
+
+function closeChampClaim() {
+  const modal = document.getElementById('champClaimModal');
+  if (modal) modal.classList.add('hidden');
+}
+
+async function champClaimSubmit() {
+  const dict = I18N[currentLang] || {};
+  const input = document.getElementById('champPixInput');
+  const status = document.getElementById('champClaimStatus');
+  const pix = String(input && input.value ? input.value : '').trim();
+  if (!pix) {
+    if (status) status.textContent = dict.champClaimMissing || 'Informe sua chave Pix.';
+    if (input) input.focus();
+    return;
+  }
+  const type = champUI.claimType || (champPendingPrizes()[0] || {}).type || '';
+  if (!type) { closeChampClaim(); return; }
+  const btn = document.getElementById('btnChampClaimSend');
+  if (btn) btn.disabled = true;
+  if (status) status.textContent = '…';
+  try {
+    const data = await netApi('/api/champ/claim', { type, pix, ...(await netIdentityPayload()) }, 'POST', 9000);
+    bracketServer.claims = bracketServer.claims || {};
+    bracketServer.claims[type] = { amount: data.amount, at: Date.now() };
+    if (status) {
+      status.textContent = data.duplicate
+        ? (dict.champClaimDuplicate || '✅ Este prêmio já foi registrado.')
+        : (dict.champClaimSent || '✅ Resgate registrado! O organizador fará o Pix.');
+    }
+    renderChampExtras();
+    setTimeout(closeChampClaim, 1800);
+  } catch (err) {
+    if (status) status.textContent = dict.champClaimErr || 'Não foi possível registrar. Tente novamente.';
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function champDueReminder() {
+  if (champPhase() !== 'knockout' || !champQualified()) return null;
+  const now = Date.now();
+  return bracketList().find(m =>
+    (m.aMe || m.bMe) && !m.result && m.sched && Number(m.sched.ts) > 0 &&
+    now >= Number(m.sched.ts) && now - Number(m.sched.ts) < 3 * 60 * 60 * 1000
+  ) || null;
+}
+
+function renderChampReminder() {
+  const el = document.getElementById('champReminder');
+  if (!el) return;
+  const dict = I18N[currentLang] || {};
+  const due = champDueReminder();
+  if (!due) {
+    el.classList.add('hidden');
+    champUI.dueSlot = '';
+    return;
+  }
+  const rival = due.aMe ? due.b : due.a;
+  champUI.dueSlot = due.id;
+  const msg = (dict.champReminderTitle || '⚔️ Seu confronto com {rival} começou!').replace('{rival}', rival);
+  const text = document.getElementById('champReminderText');
+  if (text) text.textContent = msg;
+  el.classList.remove('hidden');
+  if (!champUI.reminderShown[due.id]) {
+    champUI.reminderShown[due.id] = true;
+    showToast(msg);
+  }
+}
+
+function champTimersInit() {
+  if (champUI.tick) return;
+  const tick = () => {
+    renderChampExtras();
+    renderChampReminder();
+    // Estado oficial (prêmio/online/claims) fora da aba da chave: renova 1x/min.
+    if (bracketServerLive() && Date.now() - bracketServer.loadedAt > 60000
+      && Date.now() - bracketServer.loadingAt > 15000) {
+      bracketServer.loadingAt = Date.now();
+      refreshBracketServerState();
+    }
+  };
+  champUI.tick = setInterval(tick, 30000);
+  tick();
 }
 
 function lobbyLiveMatch() {
@@ -2199,6 +2435,17 @@ function bindUI() {
     const sched = e.target.closest('[data-schedule]');
     if (sched) openScheduleModal(sched.dataset.schedule);
   });
+  // CAMPEONATO (prêmio real): lembrete do horário e resgate da chave Pix.
+  const champRemBtn = document.getElementById('btnChampReminder');
+  if (champRemBtn) champRemBtn.addEventListener('click', () => { if (champUI.dueSlot) startBracketMatch(champUI.dueSlot); });
+  const champClaimBtn = document.getElementById('btnChampClaim');
+  if (champClaimBtn) champClaimBtn.addEventListener('click', () => {
+    const p = champPendingPrizes();
+    if (p.length) openChampClaim(p[0].type);
+  });
+  onEl('btnChampClaimSend', 'click', champClaimSubmit);
+  onEl('btnChampClaimLater', 'click', closeChampClaim);
+  onEl('btnChampClaimClose', 'click', closeChampClaim);
   const leagueTableEl = document.getElementById('leagueTable');
   if (leagueTableEl) {
     leagueTableEl.addEventListener('click', e => {

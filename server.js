@@ -493,6 +493,53 @@ function applyRankedDelta(uid, delta, opts = {}) {
   saveRankedStore();
   return { ...row, delta: Math.floor(Number(delta) || 0) };
 }
+// Teto diário de partidas contra bots que pontuam na tabela (campeonato com
+// prêmio real): as primeiras BOT_DAILY_CAP do dia valem pontos; da
+// (BOT_DAILY_CAP+1)ª em diante, só ONLINE pontua. Contador por uid, dia em
+// UTC-3 (horário de Brasília) e persistido em disco — restart não zera.
+const BOT_DAILY_CAP = 15;
+const BOT_CAP_FILE = path.join(__dirname, 'data', 'bot-cap.json');
+let botCapStore = readRankedFile(BOT_CAP_FILE) || {};
+let botCapDirty = false;
+let botCapSaveTimer = null;
+function persistBotCapStore() {
+  try {
+    fs.mkdirSync(path.dirname(BOT_CAP_FILE), { recursive: true });
+    const json = JSON.stringify(botCapStore);
+    fs.writeFileSync(BOT_CAP_FILE + '.tmp', json);
+    fs.renameSync(BOT_CAP_FILE + '.tmp', BOT_CAP_FILE);
+    botCapDirty = false;
+  } catch (e) {
+    console.error('[BOT_CAP] falha ao persistir data/bot-cap.json:', e && e.message);
+  }
+}
+function saveBotCapStore() {
+  botCapDirty = true;
+  clearTimeout(botCapSaveTimer);
+  botCapSaveTimer = setTimeout(persistBotCapStore, 800);
+  if (botCapSaveTimer.unref) botCapSaveTimer.unref();
+}
+const botCapPersistTimer = setInterval(() => {
+  if (botCapDirty || !fs.existsSync(BOT_CAP_FILE)) persistBotCapStore();
+}, 60000);
+if (botCapPersistTimer.unref) botCapPersistTimer.unref();
+function botCapDayKey() {
+  return new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+function botCapInfo(uid) {
+  const day = botCapDayKey();
+  const row = botCapStore[uid];
+  const count = row && row.day === day ? Math.max(0, Math.floor(Number(row.count) || 0)) : 0;
+  return { day, count };
+}
+function botCapConsume(uid) {
+  const info = botCapInfo(uid);
+  if (info.count >= BOT_DAILY_CAP) return { day: info.day, count: info.count, allowed: false };
+  const count = info.count + 1;
+  botCapStore[uid] = { day: info.day, count };
+  saveBotCapStore();
+  return { day: info.day, count, allowed: true };
+}
 const identityCache = new Map();
 async function verifyIdentity(body) {
   const rawUid = String((body && body.uid) || '').slice(0, 64);
@@ -1281,6 +1328,12 @@ const bracketResults = new Map(); // code -> { slot, reports, confirmed, winner,
 const bracketPeriods = new Map(); // mês "YYYY-MM" -> { created, seeds, frozenAt, winners }
 const BRACKET_RESULT_TTL_MS = 60 * 60 * 1000;
 const BRACKET_PERIOD_TTL_MS = 60 * 24 * 60 * 60 * 1000;
+// Prêmios EM DINHEIRO do campeonato mensal (valores únicos no servidor; o
+// cliente só exibe). Acumuláveis: quem lidera a tabela E vence a chave leva
+// os dois. Pagamento pelo organizador via Pix (Firestore `payouts`).
+const CHAMP_PRIZES = { table: 30, bracket: 50 };
+function brtDateNow(d = new Date()) { return new Date(d.getTime() - 3 * 60 * 60 * 1000); }
+function champKnockoutOpen(d = new Date()) { return brtDateNow(d).getUTCDate() >= 25; }
 
 /* Estado da chave em disco: seeds congeladas e vencedores sobrevivem a um
    restart do processo. O disco do Render é efêmero (some a cada deploy),
@@ -1298,8 +1351,11 @@ function bracketDiskLoad() {
       bracketPeriods.set(period, {
         created: Number(st.created) || Date.now(),
         seeds: Array.isArray(st.seeds) ? st.seeds.map(String).slice(0, 8) : null,
+        seedUids: Array.isArray(st.seedUids) ? st.seedUids.map(String).slice(0, 8) : null,
         frozenAt: Number(st.frozenAt) || 0,
-        winners: st.winners && typeof st.winners === 'object' ? st.winners : {}
+        winners: st.winners && typeof st.winners === 'object' ? st.winners : {},
+        winnerUids: st.winnerUids && typeof st.winnerUids === 'object' ? st.winnerUids : {},
+        claims: st.claims && typeof st.claims === 'object' ? st.claims : {}
       });
     });
     (Array.isArray(data.results) ? data.results : []).forEach(pair => {
@@ -1362,10 +1418,94 @@ function bracketPeriodKey(d = new Date()) {
 function bracketPeriodStore(period) {
   let st = bracketPeriods.get(period);
   if (!st) {
-    st = { created: Date.now(), seeds: null, frozenAt: 0, winners: {} };
+    st = { created: Date.now(), seeds: null, seedUids: null, frozenAt: 0, winners: {}, winnerUids: {}, claims: {} };
     bracketPeriods.set(period, st);
   }
   return st;
+}
+
+/* Congelamento SERVIDOR-SIDE do Top 8 (dia 25+): a fonte autoritativa é a
+   coleção `ranking` do Firestore — a mesma que o servidor grava no fim de
+   cada partida pontuada. Com dinheiro real em jogo, o envio do cliente vira
+   só fallback (Firestore fora do ar). Sementes por UID: nick é exibição. */
+const BRACKET_FREEZE_RETRY_MS = 60000;
+let bracketFreezeTriedAt = 0;
+async function bracketFreezeServer(period, st) {
+  if (!adminDb || !st || st.seeds) return false;
+  if (Date.now() - bracketFreezeTriedAt < BRACKET_FREEZE_RETRY_MS) return false;
+  bracketFreezeTriedAt = Date.now();
+  try {
+    const snap = await adminDb.collection('ranking').orderBy('pontos', 'desc').limit(40).get();
+    const byUid = new Map();
+    snap.forEach(doc => {
+      const d = doc.data() || {};
+      const uid = String(d.uid || '').trim();
+      if (!uid || byUid.has(uid)) return;
+      const name = String(d.nome || '').trim().slice(0, 24);
+      if (!name) return;
+      byUid.set(uid, {
+        uid, name,
+        points: Math.max(0, Math.floor(Number(d.pontos) || 0)),
+        wins: Math.max(0, Math.floor(Number(d.vitorias) || 0)),
+        losses: Math.max(0, Math.floor(Number(d.derrotas) || 0))
+      });
+    });
+    const rows = Array.from(byUid.values()).sort((a, b) =>
+      b.points - a.points || b.wins - a.wins || a.losses - b.losses || a.name.localeCompare(b.name));
+    if (rows.length < 2) return false;
+    const top = rows.slice(0, 8);
+    st.seeds = top.map(r => r.name);
+    st.seedUids = top.map(r => r.uid);
+    st.frozenAt = Date.now();
+    st.frozenBy = 'server';
+    bracketDiskSave();
+    console.log('[BRACKET_FREEZE_OK]', { period, seeds: st.seeds });
+    return true;
+  } catch (err) {
+    console.warn('[BRACKET_FREEZE_ERROR]', err && err.message);
+    return false;
+  }
+}
+
+/* Quem está online AGORA (em sala ou esperando na fila). Serve só para a
+   bolinha verde do chaveamento — nunca decide resultado nem prêmio. */
+function champOnlineLists() {
+  const now = Date.now();
+  const uids = new Set();
+  const names = new Set();
+  const add = (u, n) => {
+    const uid = String(u || '').trim();
+    const name = String(n || '').trim().slice(0, 24);
+    if (uid) uids.add(uid);
+    if (name) names.add(name);
+  };
+  rooms.forEach(room => {
+    for (const r in room.peers) {
+      const p = room.peers[r];
+      if (p) add(p.uid, p.name);
+    }
+  });
+  queue.forEach(e => { if (e && !e.matched && now - e.lastSeen < QUEUE_STALE_MS) add(e.uid, e.name); });
+  bracketQueue.forEach(e => { if (e && !e.matched && now - e.lastSeen < QUEUE_STALE_MS) add(e.uid, e.name); });
+  return { uids: Array.from(uids).slice(0, 64), names: Array.from(names).slice(0, 64) };
+}
+
+/* Resgate público (sem a chave Pix!): o cliente só precisa saber QUE o
+   prêmio do mês já foi resgatado e por quem. O Pix fica no Firestore. */
+function champClaimsPublic(st) {
+  const out = {};
+  const src = st && st.claims && typeof st.claims === 'object' ? st.claims : {};
+  Object.keys(src).forEach(k => {
+    const c = src[k];
+    if (!c || typeof c !== 'object') return;
+    out[k] = {
+      uid: String(c.uid || ''),
+      nome: String(c.nome || '').slice(0, 24),
+      amount: Number(c.amount) || 0,
+      at: Number(c.at) || 0
+    };
+  });
+  return out;
 }
 
 function bracketPeriodPrune() {
@@ -1448,6 +1588,7 @@ function bracketMatchmake(ticket) {
     slot: ticket.slot,
     tokens: { host: room.peers.host.token, guest: room.peers.guest.token },
     names: { host: room.peers.host.name, guest: room.peers.guest.name },
+    uids: { host: room.peers.host.uid || '', guest: room.peers.guest.uid || '' },
     period: bracketPeriodKey(),
     created: now
   });
@@ -1518,6 +1659,9 @@ function bracketObserveRelay(room, fromRole, msg) {
     const st = bracketPeriodStore(info.period || bracketPeriodKey());
     const name = info.names && info.names[winner];
     if (name && !st.winners[info.slot]) st.winners[info.slot] = String(name);
+    const uid = info.uids && info.uids[winner];
+    if (!st.winnerUids || typeof st.winnerUids !== 'object') st.winnerUids = {};
+    if (uid && !st.winnerUids[info.slot]) st.winnerUids[info.slot] = String(uid);
     bracketDiskSave();
     return;
   }
@@ -1673,6 +1817,21 @@ async function handleApi(req, res, url) {
       console.warn('[RANK_SKIP]', { roomId: 'offline', uid: ident.uid, nome: name, motivo: 'alreadyScored' });
       return sendJson(res, 200, { ok: true, duplicate: true, ranked: prev.ranked });
     }
+    // Teto diário de bots (prêmio real em jogo): passou das 15 do dia, a
+    // partida segue valendo para XP/troféus, mas NÃO pontua na tabela. O
+    // matchId fica marcado com o payload capped (idempotência intacta).
+    const cap = botCapConsume(ident.uid);
+    if (!cap.allowed) {
+      const row0 = rankedRowOf(ident.uid);
+      const ranked = {
+        t: 'ranked', type: 'rankingUpdated', delta: 0, points: row0.points, wins: row0.wins, matches: row0.matches,
+        placement, reason: 'bot', eligible: true, capped: true, limit: BOT_DAILY_CAP, used: cap.count,
+        uid: ident.uid, nome: name, email: String(ident.email || body.email || '').slice(0, 160)
+      };
+      offlineRankedSeen.set(key, { ts: Date.now(), ranked });
+      console.log('[RANK_CAP]', { uid: ident.uid, nome: name, used: cap.count, limit: BOT_DAILY_CAP });
+      return sendJson(res, 200, { ok: true, ranked });
+    }
     const antes = rankedRowOf(ident.uid).points;
     const delta = rankedPointsForPlacement(placement, 1);
     const row = applyRankedDelta(ident.uid, delta, { win: placement === 1, name });
@@ -1725,8 +1884,12 @@ async function handleApi(req, res, url) {
     const body = await readBody(req);
     const period = bracketPeriodKey();
     const st = bracketPeriodStore(period);
-    // O Top 8 do mês é congelado pelo PRIMEIRO envio; envios seguintes
-    // recebem a lista já congelada e não podem alterá-la.
+    // Congelamento do Top 8: o SERVIDOR tenta primeiro, lendo a fonte
+    // autoritativa (Firestore) no dia 25+. O envio do cliente virou apenas
+    // fallback — envios seguintes recebem a lista já congelada.
+    if (!st.seeds && champKnockoutOpen()) {
+      await bracketFreezeServer(period, st);
+    }
     if (!st.seeds && Array.isArray(body.seeds)) {
       const seen = new Set();
       const list = [];
@@ -1739,16 +1902,25 @@ async function handleApi(req, res, url) {
       });
       if (list.length >= 2) {
         st.seeds = list.slice(0, 8);
+        st.seedUids = null; // origem cliente: sem UID verificado no congelamento
         st.frozenAt = Date.now();
+        st.frozenBy = 'client';
         bracketDiskSave();
       }
     }
+    const online = champOnlineLists();
     return sendJson(res, 200, {
       ok: true,
       period,
       seeds: st.seeds,
+      seedUids: st.seedUids || null,
       frozenAt: st.frozenAt,
-      winners: st.winners
+      winners: st.winners,
+      winnerUids: st.winnerUids || {},
+      claims: champClaimsPublic(st),
+      online: online.uids,
+      onlineNames: online.names,
+      prizes: CHAMP_PRIZES
     });
   }
 
@@ -1767,10 +1939,18 @@ async function handleApi(req, res, url) {
     const periodSt = bracketPeriods.get(bracketPeriodKey());
     const seeds = periodSt && Array.isArray(periodSt.seeds) ? periodSt.seeds : null;
     if (!seeds || seeds.length < 2) return sendJson(res, 409, { ok: false, error: 'seeds-not-frozen' });
-    if (!seeds.some(s => String(s).trim().toLowerCase() === name.trim().toLowerCase())) {
+    const bracketIdent = await verifyIdentity(body);
+    // Mês com sementes por UID (congelamento do servidor): a vaga é do dono
+    // do UID — nick é só exibição. Sem UIDs (fallback antigo), vale o nick.
+    const seedUids = periodSt && Array.isArray(periodSt.seedUids) ? periodSt.seedUids.filter(Boolean) : [];
+    if (seedUids.length) {
+      if (!bracketIdent.google || !bracketIdent.uid
+        || !seedUids.some(u => String(u) === String(bracketIdent.uid))) {
+        return sendJson(res, 403, { ok: false, error: 'not-qualified' });
+      }
+    } else if (!seeds.some(s => String(s).trim().toLowerCase() === name.trim().toLowerCase())) {
       return sendJson(res, 403, { ok: false, error: 'not-qualified' });
     }
-    const bracketIdent = await verifyIdentity(body);
     const ticket = {
       id: crypto.randomBytes(12).toString('hex'),
       slot,
@@ -1860,6 +2040,65 @@ async function handleApi(req, res, url) {
       return sendJson(res, 404, { ok: false, error: 'match-not-found' });
     }
     return sendJson(res, 200, bracketResultPayload(code));
+  }
+
+  // Resgate do prêmio EM DINHEIRO do campeonato (mensal, acumulável). Só o
+  // ganhador oficial resgata: 1º do G8 congelado (prêmio da TABELA) ou o
+  // campeão da final da chave (prêmio do MATA-MATA). Verificação SEMPRE por
+  // UID (conta Google) — sem impostor. Grava a chave Pix no Firestore
+  // (`payouts/{period}-{type}`), a única fonte que o organizador lê pra pagar.
+  if (parts[1] === 'champ' && parts[2] === 'claim' && req.method === 'POST') {
+    if (!rateLimit('champ:' + ip, 10, 60000)) return sendJson(res, 429, { ok: false, error: 'rate-limited' });
+    const body = await readBody(req);
+    const type = body.type === 'table' ? 'table' : body.type === 'bracket' ? 'bracket' : '';
+    if (!type) return sendJson(res, 400, { ok: false, error: 'bad-type' });
+    const ident = await verifyIdentity(body);
+    if (!ident.uid || !ident.google) return sendJson(res, 403, { ok: false, error: 'google-only' });
+    const period = bracketPeriodKey();
+    const st = bracketPeriodStore(period);
+    let won = false;
+    if (type === 'table') {
+      const firstUid = st.seedUids && st.seedUids[0];
+      if (firstUid) won = String(firstUid) === String(ident.uid);
+      else {
+        const firstName = st.seeds && st.seeds[0];
+        won = !!firstName && String(firstName).trim().toLowerCase() === String(body.name || '').trim().toLowerCase();
+      }
+    } else {
+      const champUid = st.winnerUids && st.winnerUids.f1;
+      if (champUid) won = String(champUid) === String(ident.uid);
+      else {
+        const champName = st.winners && st.winners.f1;
+        won = !!champName && String(champName).trim().toLowerCase() === String(body.name || '').trim().toLowerCase();
+      }
+    }
+    if (!won) return sendJson(res, 403, { ok: false, error: 'not-winner' });
+    st.claims = st.claims && typeof st.claims === 'object' ? st.claims : {};
+    if (st.claims[type]) {
+      return sendJson(res, 200, { ok: true, duplicate: true, amount: Number(st.claims[type].amount) || CHAMP_PRIZES[type], period });
+    }
+    const pix = String(body.pix || '').trim().slice(0, 140);
+    if (!pix) return sendJson(res, 400, { ok: false, error: 'missing-pix' });
+    const claim = {
+      period, type, uid: ident.uid,
+      nome: sanitizeName(body.name, ident.uid.slice(0, 6)),
+      pix,
+      amount: CHAMP_PRIZES[type],
+      at: Date.now()
+    };
+    st.claims[type] = claim;
+    bracketDiskSave();
+    if (adminDb) {
+      try {
+        const ref = adminDb.collection('payouts').doc(period + '-' + type);
+        const doc = await ref.get();
+        if (!doc.exists) await ref.set(claim);
+      } catch (err) {
+        console.warn('[CHAMP_CLAIM_DB_ERROR]', err && err.message);
+      }
+    }
+    console.log('[CHAMP_CLAIM]', { period, type, uid: ident.uid, nome: claim.nome, amount: claim.amount });
+    return sendJson(res, 200, { ok: true, amount: claim.amount, period, nome: claim.nome });
   }
 
   if (parts[1] === 'rooms' && parts.length === 2 && req.method === 'POST') {

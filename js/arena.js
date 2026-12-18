@@ -2864,6 +2864,22 @@ function renderEndRankedLine(win) {
         el.className = 'end-ranked neutral';
         return;
       }
+      // Teto diário de bots: a partida continua valendo XP/troféus, mas a
+      // tabela não mexe depois das 15 do dia — o servidor devolve capped.
+      if (r.capped) {
+        const dict2 = I18N[currentLang] || I18N.pt;
+        const comp2 = (window.GameState && GameState.applyRanked) ? GameState.applyRanked(r) : null;
+        match.rankedResult = {
+          eligible: true, delta: 0,
+          points: comp2 ? comp2.leaguePoints : Number(r.points) || 0,
+          placement: r.placement || placement, reason: 'bot', capped: true
+        };
+        el.className = 'end-ranked neutral';
+        el.textContent = (dict2.botCapReached || '0 PTS • limite diário de bots ({n}) — jogue ONLINE para pontuar')
+          .replace('{n}', r.limit || 15);
+        if (typeof renderLeague === 'function') renderLeague();
+        return;
+      }
       const comp = (window.GameState && GameState.applyRanked) ? GameState.applyRanked(r) : null;
       match.rankedResult = {
         eligible: true, delta: Number(r.delta) || 0,
