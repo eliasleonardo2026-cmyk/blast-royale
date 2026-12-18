@@ -199,15 +199,26 @@
           }
         }
       }
-      // Modificadores: 3 pílulas com indicador de estado (check verde).
-      var mods = doc.querySelectorAll('#featureStrip > div');
-      res.modCount = mods.length;
-      if (mods.length !== 3) res.issues.push('modificadores: ' + mods.length + ' (esperado 3)');
-      mods.forEach(function (m) {
-        var pcs = win.getComputedStyle(m, '::before');
-        if (!pcs || !pcs.backgroundImage || pcs.backgroundImage === 'none') res.issues.push('modificador sem indicador de estado');
-        if (!(m.textContent || '').trim()) res.issues.push('modificador sem texto');
-      });
+      // A faixa de "features" saiu do lobby (mecânicas seguem ATIVAS na arena).
+      if (doc.getElementById('featureStrip')) res.issues.push('faixa de modificadores ainda no lobby');
+      // Painel JOGAR redistribuído: sem buraco abaixo do ENTRAR e cards maiores.
+      var enterEl = doc.getElementById('btnStartMatch');
+      var pbEl = doc.querySelector('[data-lobby-body="play"]');
+      if (enterEl && pbEl) {
+        var gapBelow = Math.round(pbEl.getBoundingClientRect().bottom - enterEl.getBoundingClientRect().bottom);
+        res.enterGap = gapBelow;
+        if (gapBelow > 26) res.issues.push('buraco abaixo do ENTRAR: ' + gapBelow + 'px');
+      }
+      if (vh > 340) {
+        var modeBtn2 = doc.getElementById('modeSelectBtn');
+        if (modeBtn2 && modeBtn2.getBoundingClientRect().height < 56) {
+          res.issues.push('card de modo pequeno: ' + Math.round(modeBtn2.getBoundingClientRect().height) + 'px');
+        }
+        var tactEl = doc.querySelector('#tacticalWrap .tactical-choice');
+        if (tactEl && tactEl.getBoundingClientRect().height < 52) {
+          res.issues.push('card tatico pequeno: ' + Math.round(tactEl.getBoundingClientRect().height) + 'px');
+        }
+      }
       // Rodapé central: grid de exatamente 4 colunas + rótulos dentro das pílulas.
       if (nav) {
         var navCs = win.getComputedStyle(nav);

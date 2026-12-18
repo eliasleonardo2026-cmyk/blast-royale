@@ -4,10 +4,10 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>Blast Royale — Tactical Bomb Arena</title>
-<link rel="stylesheet" href="tailwind.css?v=176" />
-<link rel="stylesheet" href="style.css?v=176" />
-<link rel="stylesheet" href="ui-extra.css?v=176" />
-<link rel="stylesheet" href="lobby-mobile.css?v=176" />
+<link rel="stylesheet" href="tailwind.css?v=177" />
+<link rel="stylesheet" href="style.css?v=177" />
+<link rel="stylesheet" href="ui-extra.css?v=177" />
+<link rel="stylesheet" href="lobby-mobile.css?v=177" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,600;0,700;1,700&family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
@@ -607,21 +607,9 @@
         🌐 Modo online selecionado — conecte-se na seção ONLINE.
       </p>
 
-      <!-- Features -->
-      <div id="featureStrip" class="grid grid-cols-3 gap-2 bg-slate-950/70 p-2 rounded-2xl border border-slate-800 text-[10px] text-slate-300">
-        <div class="flex flex-col items-center text-center">
-          <span class="text-sm">🌿</span>
-          <span class="font-semibold mt-0.5"><span data-i18n="featBush">Arbustos Furtivos</span></span>
-        </div>
-        <div class="flex flex-col items-center text-center border-x border-slate-800">
-          <span class="text-sm">🌀</span>
-          <span class="font-semibold mt-0.5"><span data-i18n="featPortal">Portais Quânticos</span></span>
-        </div>
-        <div class="flex flex-col items-center text-center">
-          <span class="text-sm">⚡</span>
-          <span class="font-semibold mt-0.5"><span data-i18n="featDash">Esquiva Dash</span></span>
-        </div>
-      </div>
+      <!-- A antiga faixa de "features" saiu do lobby (pedido de UI):
+           Arbustos Furtivos, Portais Quânticos e Esquiva Dash continuam
+           ATIVOS na arena — nunca foram toggles, só informação. -->
 
       <button id="btnTutorial" type="button" class="tut-launch w-full py-2.5 rounded-2xl bg-cyan-500/15 border-2 border-cyan-400/70 text-cyan-200 font-display font-extrabold text-xs sm:text-sm tracking-wider uppercase active:scale-95 transition">
         🎓 <span data-i18n="tutorialBtn">TUTORIAL DE PRIMEIRA PARTIDA</span>
@@ -1507,18 +1495,18 @@
   </div>
 </div>
 
-<script src="characters.js?v=176"></script>
+<script src="characters.js?v=177"></script>
     <!-- Módulos do jogo (ordem importa: scripts clássicos compartilham o escopo global).
      Gerados por tools/split-script.js a partir do antigo script.js monólito. -->
-<script src="js/core.js?v=176"></script>
-<script src="js/state.js?v=176"></script>
-<script src="js/arena.js?v=176"></script>
-<script src="js/hud.js?v=176"></script>
-<script src="js/lobby.js?v=176"></script>
-<script src="js/loop.js?v=176"></script>
-<script src="script2.js?v=176"></script>
-<script src="firebase-sync.js?v=176"></script>
-<script src="social.js?v=176"></script>
+<script src="js/core.js?v=177"></script>
+<script src="js/state.js?v=177"></script>
+<script src="js/arena.js?v=177"></script>
+<script src="js/hud.js?v=177"></script>
+<script src="js/lobby.js?v=177"></script>
+<script src="js/loop.js?v=177"></script>
+<script src="script2.js?v=177"></script>
+<script src="firebase-sync.js?v=177"></script>
+<script src="social.js?v=177"></script>
 <!-- Filtros SVG para simulação de daltonismo (acessibilidade) -->
 <svg width="0" height="0" style="position:absolute">
   <defs>
