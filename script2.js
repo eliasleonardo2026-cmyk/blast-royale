@@ -72,6 +72,9 @@ const netServer = {
   // Salas por CÓDIGO usam lobby manual; partidas por BUSCA (quick match /
   // mata-mata) começam sozinhas assim que os dois estão conectados.
   autoStart: false,
+  // Partidas por busca preenchidas com BOTS (sem humano na fila): o assento
+  // vazio vira bot autoritativo e o host inicia sozinho logo após conectar.
+  botsOnly: false, botsStartTimer: null,
   ws: null, wsWanted: false, wsTries: 0, wsConnected: false,
   wsPingTimer: null, wsReconnectTimer: null,
   // Health-check: cache só é confiável quando deu certo. Falha não fica
@@ -1137,7 +1140,8 @@ function netServerSocketFrame(data) {
     if (netServer.autoStart && net.role === 'host' && !net.started && !net.closing && full) netStartCountdown();
     // Durante a partida, se a sala deixa de estar cheia (alguém caiu), encerra —
     // para TODOS (antes só o host encerrava e os convidados seguiam jogando).
-    if (net.relay && net.started && !full && !net.closing) netHandleDrop();
+    // Sala de BOTS (matchmaking sem humano) nunca fica cheia por design.
+    if (net.relay && net.started && !full && !net.closing && !netServer.botsOnly) netHandleDrop();
     if (!net.started) netServerHint(netServerLobbyHint(full));
   }
   if (frame.closed) {
@@ -1426,8 +1430,9 @@ async function netServerPollLoop() {
         netScheduleRelayFallback();
       }
       // No relay o convidado pode fechar a aba sem fechar canal algum:
-      // a ausência dele na sala encerra a partida.
-      if (net.relay && net.started && !data.peers.guest && netServer.role === 'host' && !net.closing) {
+      // a ausência dele na sala encerra a partida — exceto na sala de bots,
+      // onde o assento vazio é o preenchimento.
+      if (net.relay && net.started && !data.peers.guest && netServer.role === 'host' && !net.closing && !netServer.botsOnly) {
         netHandleDrop();
       }
     }
@@ -1706,9 +1711,13 @@ function quickMatchEnter(room, meta = {}) {
   netServer.quick = !meta.slot;
   netServer.bracketSlot = meta.slot || '';
   netServer.bracketRival = meta.rival || '';
+  // Sala preenchida com bots (matchmaking sem humano): liga o preenchimento
+  // e o início automático — o assento vazio vira um bot no servidor.
+  netServer.botsOnly = !!room.bots;
+  if (netServer.botsOnly) { netServer.botFill = true; netServer.hintBots = true; }
   net.role = netServer.role;
   netServerUI();
-  netServerHint(netServer.role === 'guest' ? 'serverWaitOffer' : 'serverWaitGuest');
+  netServerHint(netServer.botsOnly ? 'quickMatchBotFill' : (netServer.role === 'guest' ? 'serverWaitOffer' : 'serverWaitGuest'));
   if (netServer.bracketSlot) {
     // Confronto do mata-mata: a partida inteira passa pelo servidor (relay).
     // Assim o servidor vê o estado final e decide o vencedor sozinho — o
@@ -1720,6 +1729,16 @@ function quickMatchEnter(room, meta = {}) {
     // Transporte único: WebSocket em /ws. Host inicia quando o convidado
     // aparece (o ack de join do /ws traz peers com guest presente).
     netEnterRelay({ quiet: true, deferHostStart: true });
+    if (netServer.botsOnly) {
+      // Sem convidado humano não existe 'hi' para destravar o início:
+      // o host arma o countdown sozinho depois de conectar.
+      clearTimeout(netServer.botsStartTimer);
+      netServer.botsStartTimer = setTimeout(() => {
+        netServer.botsStartTimer = null;
+        if (net.started || net.closing || !netServer.botsOnly) return;
+        netStartCountdown();
+      }, 1500);
+    }
   } else {
     netEnterRelay({ quiet: true });
   }
@@ -1749,7 +1768,12 @@ async function quickMatchPollLoop() {
       continue;
     }
     if (!matchmaking.polling || matchmaking.ticket !== ticket) return;
-    if (data.state === 'matched' && data.room) { quickMatchEnter(data.room); return; }
+    if (data.state === 'matched' && data.room) {
+      quickMatchEnter(data.room, data.room.bots
+        ? { foundText: dict.quickMatchBotFill || '🤖 Ninguém na fila — partida contra bots! Iniciando…' }
+        : {});
+      return;
+    }
   }
 }
 
@@ -1767,7 +1791,14 @@ async function quickMatchSearch() {
   matchmaking.startedAt = Date.now();
   const tickText = () => {
     const secs = Math.round((Date.now() - matchmaking.startedAt) / 1000);
-    quickMatchStatus((dict.quickMatchSearching || 'Procurando jogador… {t}s').replace('{t}', secs));
+    let text = (dict.quickMatchSearching || 'Procurando jogador… {t}s').replace('{t}', secs);
+    // Avisa cedo que, se ninguém aparecer, a partida vem contra bots (o
+    // servidor preenche após ~8s — tempo real do MM_BOT_FILL_MS).
+    if (secs >= 3) {
+      const left = Math.max(0, 8 - secs);
+      text += ' · ' + (dict.quickMatchBotsSoon || 'contra bots em {r}s').replace('{r}', left);
+    }
+    quickMatchStatus(text);
   };
   tickText();
   clearInterval(matchmaking.tick);
@@ -5411,7 +5442,12 @@ function drawMapPreview() {
   const cv = document.getElementById('mapPreview');
   const nameEl = document.getElementById('mapPreviewName');
   const theme = match.theme || MAPS[0];
-  if (nameEl) nameEl.textContent = theme.name;
+  // Seleção "Aleatório": o rótulo fica genérico (o sorteio é por partida).
+  if (nameEl) {
+    nameEl.textContent = (typeof selectedMap !== 'undefined' && selectedMap === RANDOM_MAP_ID)
+      ? (typeof mapIdLabel === 'function' ? mapIdLabel(RANDOM_MAP_ID) : '🎲 Aleatório')
+      : theme.name;
+  }
   if (!cv) return;
   const size = 64;
   const dpr2 = Math.min(window.devicePixelRatio || 1, 2);

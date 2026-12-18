@@ -1163,13 +1163,21 @@ function relayMessage(room, fromRole, msg, raw) {
 const queue = new Map();
 const QUEUE_STALE_MS = 12000;
 const MATCH_TTL_MS = 60000;
+/* Sem humanos suficientes, o jogador cai numa sala contra BOTS autoritativos
+   (o assento vazio vira bot no cliente). 8s de espera é o equilíbrio entre
+   "dá tempo de achar alguém" e "não deixa ninguém plantado na fila". */
+const MM_BOT_FILL_MS = 8000;
 
 function queuePrune() {
   const now = Date.now();
   queue.forEach((entry, id) => {
     if (entry.matched) {
-      if (now - entry.matchedAt > MATCH_TTL_MS) queue.delete(id);
+      if (now - entry.matchedAt > MATCH_TTL_MS) {
+        if (entry.botTimer) { clearTimeout(entry.botTimer); entry.botTimer = null; }
+        queue.delete(id);
+      }
     } else if (now - entry.lastSeen > QUEUE_STALE_MS) {
+      if (entry.botTimer) { clearTimeout(entry.botTimer); entry.botTimer = null; }
       queue.delete(id);
     }
   });
@@ -1226,7 +1234,35 @@ function matchmake(ticket) {
   ticket.matched = { code: room.code, role: 'guest', token: room.peers.guest.token, peers: peersInfo(room) };
   other.matched = { code: room.code, role: 'host', token: room.peers.host.token, peers: peersInfo(room) };
   ticket.matchedAt = other.matchedAt = now;
+  if (ticket.botTimer) { clearTimeout(ticket.botTimer); ticket.botTimer = null; }
+  if (other.botTimer) { clearTimeout(other.botTimer); other.botTimer = null; }
   queueFlush(other);
+  queueFlush(ticket);
+  recordMetric('queueMatches');
+  recordMetric('matchesByMode', room.mode);
+  recordMetric('matchesStarted');
+  return true;
+}
+
+/* Tempo de espera estourou: cria uma sala solo. O cliente entra como host e
+   o assento vazio vira um bot AUTORITATIVO (netServer.botFill) — a partida
+   roda no mesmo motor ranked do 1v1 normal. */
+function matchmakeBots(ticket) {
+  if (!ticket || ticket.matched) return false;
+  if (ticket.botTimer) { clearTimeout(ticket.botTimer); ticket.botTimer = null; }
+  const room = newRoom(ticket.name, '1v1', { ranked: true });
+  room.peers.host.uid = ticket.uid || '';
+  room.peers.host.google = !!ticket.google;
+  room.peers.host.email = String(ticket.email || '').slice(0, 160);
+  room.botsOnly = true;
+  ticket.matched = {
+    code: room.code,
+    role: 'host',
+    token: room.peers.host.token,
+    peers: peersInfo(room),
+    bots: true
+  };
+  ticket.matchedAt = Date.now();
   queueFlush(ticket);
   recordMetric('queueMatches');
   recordMetric('matchesByMode', room.mode);
@@ -1544,6 +1580,13 @@ async function handleApi(req, res, url) {
     };
     queue.set(ticket.id, ticket);
     matchmake(ticket);
+    // Timer do preenchimento com bots: se ninguém aparecer em MM_BOT_FILL_MS,
+    // o ticket vira uma sala solo (o cliente entra e joga contra o bot).
+    ticket.botTimer = setTimeout(() => {
+      ticket.botTimer = null;
+      if (!queue.has(ticket.id) || ticket.matched) return;
+      matchmakeBots(ticket);
+    }, MM_BOT_FILL_MS);
     return sendJson(res, 200, Object.assign({ ticket: ticket.id }, queuePayload(ticket)));
   }
 
@@ -1553,6 +1596,9 @@ async function handleApi(req, res, url) {
     const entry = queue.get(String(body.ticket || ''));
     if (!entry) return sendJson(res, 410, { ok: false, error: 'ticket-expired' });
     entry.lastSeen = Date.now();
+    // Rede de segurança do timer (ex.: evento perdido): passou do tempo de
+    // espera sem par humano → preenche com bot na hora do poll.
+    if (!entry.matched && Date.now() - entry.since >= MM_BOT_FILL_MS) matchmakeBots(entry);
     if (entry.matched) return sendJson(res, 200, queuePayload(entry));
     const waiter = { res, done: false, timer: null };
     entry.waiters.add(waiter);
@@ -1594,6 +1640,7 @@ async function handleApi(req, res, url) {
         clearTimeout(waiter.timer);
         try { sendJson(waiter.res, 200, { ok: true, state: 'left' }); } catch (err) { /* ignore */ }
       });
+      if (entry.botTimer) { clearTimeout(entry.botTimer); entry.botTimer = null; }
       queue.delete(entry.id);
     }
     return sendJson(res, 200, { ok: true });

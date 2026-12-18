@@ -80,7 +80,7 @@ const I18N = {
     modeLocalDuelDesc: "Duelo 2 jogadores, sem bots, no mesmo PC",
     modeOnlineDesc: "2 jogadores pela internet", mapLabel: "Mapa",
     modeChange: "TROCAR", modePickerTitle: "MODO E MAPA", modePickerSub: "Escolha como e onde jogar",
-    modeSheetDone: "PRONTO", mapPickSub: "9 mapas disponíveis",
+    modeSheetDone: "PRONTO", mapPickSub: "9 mapas + aleatório", mapRandom: "Aleatório",
     modeTeam1v1Desc: "Duelo puro", modeTeam2v2Desc: "Você + aliado vs 2", modeTeam3v3Desc: "Você + 2 aliados vs 3",
     p2NameLabel: "Codinome do Jogador 2",
     tagSolo: "BATTLE ROYALE • 16 LUTADORES", tagDuel: "DUELO • 1 CONTRA 1",
@@ -127,6 +127,8 @@ const I18N = {
     serverRelayWait: "Rede bloqueou o P2P. A partida usa o servidor quando o amigo entrar.",
     quickMatchBtn: "🔎 BUSCAR PARTIDA 1v1", quickMatchCancel: "✖ CANCELAR BUSCA",
     quickMatchSearching: "Procurando jogador… {t}s", quickMatchFound: "Partida encontrada! Conectando…",
+    quickMatchBotsSoon: "sem fila? contra bots em {r}s",
+    quickMatchBotFill: "🤖 Ninguém na fila — partida contra bots! Iniciando…",
     quickMatchCancelled: "Busca cancelada.", quickMatchExpired: "A busca expirou. Tente de novo.",
     quickMatchUnavailable: "Busca rápida indisponível neste servidor.",
     quickMatchLeaveRoom: "Saia da sala atual antes de buscar partida.",
@@ -387,7 +389,7 @@ const I18N = {
     modeLocalDuelDesc: "2-player duel, no bots, same PC",
     modeOnlineDesc: "2 players over the internet", mapLabel: "Map",
     modeChange: "CHANGE", modePickerTitle: "MODE & MAP", modePickerSub: "Pick how and where to play",
-    modeSheetDone: "READY", mapPickSub: "9 maps available",
+    modeSheetDone: "READY", mapPickSub: "9 maps + random", mapRandom: "Random",
     modeTeam1v1Desc: "Pure duel", modeTeam2v2Desc: "You + ally vs 2", modeTeam3v3Desc: "You + 2 allies vs 3",
     p2NameLabel: "Player 2 Callsign",
     tagSolo: "BATTLE ROYALE • 16 FIGHTERS", tagDuel: "DUEL • 1 VERSUS 1",
@@ -434,6 +436,8 @@ const I18N = {
     serverRelayWait: "Network blocked P2P. The match uses the server when your friend joins.",
     quickMatchBtn: "🔎 QUICK MATCH 1v1", quickMatchCancel: "✖ CANCEL SEARCH",
     quickMatchSearching: "Looking for a player… {t}s", quickMatchFound: "Match found! Connecting…",
+    quickMatchBotsSoon: "no queue? bots in {r}s",
+    quickMatchBotFill: "🤖 Nobody in queue — bot match! Starting…",
     quickMatchCancelled: "Search cancelled.", quickMatchExpired: "Search expired. Try again.",
     quickMatchUnavailable: "Quick match is unavailable on this server.",
     quickMatchLeaveRoom: "Leave the current room before searching for a match.",
@@ -2208,6 +2212,12 @@ const GameState = (() => {
       }
       // Pontos da Liga são calculados e gravados SOMENTE pelo servidor
       // (o cliente nunca soma/subtrai pontos da tabela).
+    } else if (result.win && !isOnlineMode(result.mode) && result.mode !== 'LOCAL') {
+      // 🏆 Vitória contra bots também movimenta a Trilha de Troféus (+5),
+      // para o jogador solo evoluir sem depender de partida competitiva.
+      // (Derrota contra bots não tira troféus; LOCAL 2P não conta.)
+      comp.trophies += 5;
+      summary.botTrophies = 5;
     }
     summary.trophies = comp.trophies;
     save();
@@ -3708,6 +3718,18 @@ const MAPS = [
 
 function getMap(id) { return MAPS.find(m => m.id === id) || MAPS[0]; }
 
+/* 🎲 "Aleatório": um id especial resolvido no início de CADA partida, para o
+   mapa sorteado valer a partida inteira (match.mapId vira o mapa concreto). */
+const RANDOM_MAP_ID = 'RANDOM';
+function mapIdLabel(id) {
+  if (id === RANDOM_MAP_ID) return (currentLang === 'en' ? '🎲 Random' : '🎲 Aleatório');
+  return getMap(id).name;
+}
+function resolveMapId(id) {
+  if (id !== RANDOM_MAP_ID) return id;
+  return MAPS[Math.floor(Math.random() * MAPS.length)].id;
+}
+
 /* ---- Perigos de cenário ----
    Cada mapa pode ter uma regra de terreno própria. 'ice' e 'lowgrav' valem
    para a arena inteira; 'lava' e 'water' aparecem em células determinísticas
@@ -3996,7 +4018,7 @@ function initArena(isDemo = false, modeId = null, mapId = null) {
   match.rankedPending = false;
   match.matchId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
   const cfg = MODE_CONFIG[modeId || match.mode] || MODE_CONFIG.SOLO;
-  const mapDef = getMap(mapId || match.mapId || 'NEON');
+  const mapDef = getMap(resolveMapId(mapId || match.mapId || 'NEON'));
   if (!isDemo) requestGameFullscreen();
   if (cfg.grid && GRID_SIZE !== cfg.grid) applyGridSize(cfg.grid);
   else if (!cfg.grid && GRID_SIZE !== 35) applyGridSize(35);
@@ -9433,7 +9455,7 @@ function updateModeSelectBtn() {
   if (name && row) name.textContent = row.querySelector('.mode-row-name').textContent;
   // Card único (modo + mapa): mostra o mapa atual abaixo do modo.
   const sub = document.getElementById('modeSelectSub');
-  if (sub && typeof getMap === 'function') sub.textContent = getMap(selectedMap).name;
+  if (sub && typeof getMap === 'function') sub.textContent = mapIdLabel(selectedMap);
 }
 
 function openModeSheet() {
@@ -9516,10 +9538,10 @@ function setSelectedMap(id) {
     btn.classList.toggle('opacity-60', !on);
   });
   const nameEl = document.getElementById('mapPreviewName');
-  if (nameEl) nameEl.textContent = getMap(id).name;
+  if (nameEl) nameEl.textContent = mapIdLabel(id);
   // O card único do painel JOGAR também mostra o mapa (abaixo do modo).
   const subEl = document.getElementById('modeSelectSub');
-  if (subEl) subEl.textContent = getMap(id).name;
+  if (subEl) subEl.textContent = mapIdLabel(id);
   savePrefs({ map: id });
   refreshDemo();
 }
