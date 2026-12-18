@@ -1,5 +1,5 @@
 // Deve acompanhar o ?v= dos scripts e estilos em index.html.
-const APP_VERSION = 171;
+const APP_VERSION = 172;
 const CACHE = `blast-royale-v1.${APP_VERSION}.0`;
 const versioned = url => `${url}?v=${APP_VERSION}`;
 const APP_SHELL = [
@@ -35,7 +35,11 @@ const APP_SHELL = [
   './audio/bell_02.mp3',
   './audio/noise_02.mp3',
   './audio/music_menu.mp3',
-  './audio/music_battle.mp3'
+  './audio/music_battle.mp3',
+  './audio/music_final.mp3',
+  './audio/stinger_victory.mp3',
+  './audio/stinger_defeat.mp3',
+  './audio/stinger_final2.mp3'
 ];
 
 self.addEventListener('install', event => {

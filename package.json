@@ -5,12 +5,17 @@
   "description": "Blast Royale - jogo web + servidor de sinalização WebRTC",
   "scripts": {
     "start": "node server.js",
-    "dev": "node server.js"
+    "dev": "node server.js",
+    "art:skins": "node tools/art/gen-skins.js",
+    "audio:music": "node tools/audio/gen-music.js"
   },
   "engines": {
     "node": ">=18"
   },
   "dependencies": {
     "ws": "^8.23.0"
+  },
+  "devDependencies": {
+    "lamejs": "^1.2.1"
   }
 }

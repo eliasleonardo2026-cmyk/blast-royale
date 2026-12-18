@@ -722,9 +722,13 @@ const AUDIO_POOL_FALLBACK = {
   explosion: 'audio/explosion.mp3',
   dash: 'audio/spring_03.mp3',
   powerup: 'audio/bell_01.mp3',
-  win: 'audio/bell_02.mp3'
+  win: 'audio/bell_02.mp3',
+  // 🎵 Stingers da trilha (gerados por tools/audio/gen-music.js).
+  victory: 'audio/stinger_victory.mp3',
+  defeat: 'audio/stinger_defeat.mp3',
+  final2: 'audio/stinger_final2.mp3'
 };
-['bomb_place', 'explosion', 'dash', 'powerup', 'win'].forEach(name => {
+['bomb_place', 'explosion', 'dash', 'powerup', 'win', 'victory', 'defeat', 'final2'].forEach(name => {
   AUDIO_POOL.register(name, [AUDIO_POOL_FALLBACK[name]]);
 });
 
@@ -893,6 +897,7 @@ class SoundFX {
   }
   playVictory() {
     if (this.muted || !this.ctx) return;
+    if (AUDIO_POOL.play('victory', 0.85)) return;
     if (AUDIO_POOL.play('win', 0.7)) return;
     [523.25, 659.25, 783.99, 1046.5].forEach((f) => this._tone('triangle', f, 0.47, 0.14));
   }
@@ -908,8 +913,15 @@ class SoundFX {
   }
   playFinalTwo() {
     if (this.muted || !this.ctx || this._menuDemo()) return;
+    if (AUDIO_POOL.play('final2', 0.9)) return;
     this._tone('sawtooth', 220, 0.5, 0.13, 110);
     setTimeout(() => this._tone('sawtooth', 246.94, 0.62, 0.13, 123.47), 170);
+  }
+  /* 🎵 Derrota: sting real (gerado) com fallback em tons descendentes. */
+  playDefeat() {
+    if (this.muted || !this.ctx) return;
+    if (AUDIO_POOL.play('defeat', 0.85)) return;
+    [392, 329.63, 261.63, 196].forEach((f, i) => setTimeout(() => this._tone('triangle', f, 0.4, 0.13), i * 150));
   }
   playUnlock() {
     if (this.muted || !this.ctx) return;
@@ -926,14 +938,14 @@ const SFX = new SoundFX();
 class MusicPlayer {
   // Tracks: "Space City" (menu) and "Virtual Rush" (battle), both CC0 from OpenGameArt
   constructor() {
-    this.src = { menu: './audio/music_menu.mp3', battle: './audio/music_battle.mp3' };
+    this.src = { menu: './audio/music_menu.mp3', battle: './audio/music_battle.mp3', final: './audio/music_final.mp3' };
     this.els = {};
     this.current = null;
     this.volume = 0.45;
     this.muted = false;
     this.unlocked = false;
     this.bus = 0.55;
-    this.sceneGain = { menu: 1, battle: 0.8 };
+    this.sceneGain = { menu: 1, battle: 0.8, final: 0.9 };
     this.duckUntil = 0;
     this._duckTimer = null;
   }
@@ -6545,7 +6557,7 @@ function endMatch(win, isTeamMode = false, opts = {}) {
     renderPodium(!!winner);
     UI.endModal.classList.remove('hidden');
     renderEndRankedLine(!!winner);
-    if (winner) SFX.playVictory(); else SFX.playHit();
+    if (winner) SFX.playVictory(); else SFX.playDefeat();
     let localSummary = null;
     if (shouldRecord) localSummary = recordCareer({ win: ownerWon, kills: human ? human.kills : 0, mode: match.mode, time: match.elapsedTime, competitive: false, league: false });
     updateEndLeagueLine(localSummary);
@@ -6629,7 +6641,7 @@ function endMatch(win, isTeamMode = false, opts = {}) {
   UI.endModal.classList.remove('hidden');
   renderEndRankedLine(win);
   
-  if (win) SFX.playVictory(); else SFX.playHit();
+  if (win) SFX.playVictory(); else SFX.playDefeat();
   
   const myKills = human ? human.kills : 0;
   let leagueSummary = null;
@@ -7320,6 +7332,14 @@ function updateCombatHype() {
     if (SFX.playFinalTwo) SFX.playFinalTwo();
   }
   match.lastAliveSeen = aliveNow;
+  // 🎵 Trilha dinâmica: com 2–3 vivos a música acelera (reta final) e volta
+  // ao normal se a contagem subir (não acontece em BR, mas protege duelos).
+  if (!match.demoMode && match.running && !match.ended && (match.mode === 'SOLO' || isOnlineMode(match.mode))) {
+    const musicWant = aliveNow <= 3 ? 'final' : 'battle';
+    if (MUSIC.current !== musicWant && (MUSIC.current === 'battle' || MUSIC.current === 'final')) {
+      MUSIC.play(musicWant);
+    }
+  }
 }
 
 /* ========================================================================
