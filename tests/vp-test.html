@@ -87,8 +87,13 @@
       var cst = win.getComputedStyle(el);
       if (cst.display === 'none') { res.issues.push('escondido: ' + ids[i]); continue; }
       var r = rectOf(el);
-      if (r.y < -2) res.issues.push(ids[i] + ' acima da tela (y=' + r.y + ')');
-      if (r.h > 0 && r.b > vh + 2) res.issues.push(ids[i] + ' abaixo da tela (b=' + r.b + ' > ' + vh + ')');
+      // Vertical rígido só no celular deitado (contrato: tudo cabe sem rolagem).
+      // No DESKTOP o lobby rola por design (v152, overflow-y-auto) — perfil com
+      // estatísticas/streak deixa a página mais alta e a rolagem é legítima.
+      if (c.strict) {
+        if (r.y < -2) res.issues.push(ids[i] + ' acima da tela (y=' + r.y + ')');
+        if (r.h > 0 && r.b > vh + 2) res.issues.push(ids[i] + ' abaixo da tela (b=' + r.b + ' > ' + vh + ')');
+      }
       if (r.x < -2) res.issues.push(ids[i] + ' fora da esquerda (x=' + r.x + ')');
       if (r.w > 0 && r.r > vw + 2) res.issues.push(ids[i] + ' estoura a direita (r=' + r.r + ' > ' + vw + ')');
     }
@@ -283,10 +288,11 @@
           // LOJA limpa: sem a barra de personagens e sem a frase de cosméticos.
           if (sbody.querySelector('#charPicker')) res.issues.push('barra de personagens ainda na loja');
           if (sbody.querySelector('.shop-note')) res.issues.push('frase de cosmeticos ainda na loja');
-          // Aba SKINS: TODAS as 12 skins visíveis, com as do herói atual primeiro.
+          // Aba SKINS: TODAS as 18 skins visíveis (6 padrões + 12 especiais),
+          // com as do herói atual primeiro.
           var skinCards = sbody.querySelectorAll('#charaShop .skin-shop-card');
           res.skinCards = skinCards.length;
-          if (skinCards.length !== 12) res.issues.push('aba SKINS com ' + skinCards.length + ' cards (esperado 12)');
+          if (skinCards.length !== 18) res.issues.push('aba SKINS com ' + skinCards.length + ' cards (esperado 18)');
           var mineChar = win.GameState.state.profile.character || 'kuro';
           var firstThreeMine = true;
           for (var si = 0; si < Math.min(3, skinCards.length); si++) {

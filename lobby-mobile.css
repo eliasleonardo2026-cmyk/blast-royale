@@ -20,6 +20,10 @@
 .mi { display: none; }
 #lobbyTopRight { display: flex; align-items: center; gap: 0.5rem; }
 
+/* O sub do card único (mapa) é um recurso do celular deitado — no desktop o
+   painel já tem o card de mapa separado (economiza altura no lobby). */
+#modeSelectSub { display: none; }
+
 /* 🪙 Ícone de moeda inline (substitui o emoji 💰 nos botões de compra). */
 .mi-coin {
   display: inline-block;
@@ -259,6 +263,7 @@
     padding: 0 10px;
     gap: 10px;
     border-radius: 12px;
+    position: relative;   /* âncora do badge absoluto (não espreme o título) */
   }
   #lobbyLeftCol .lobby-section-head:active { background: rgba(255, 255, 255, 0.06); }
   #lobbyLeftCol .lobby-section-emoji {
@@ -279,8 +284,11 @@
   #lobbyLeftCol .ttl-full { display: none; }
   #lobbyLeftCol .ttl-short { display: inline; }
   #lobbyLeftCol .lobby-head-badge {
+    position: absolute;
+    top: 3px;
+    right: 5px;
     min-width: 15px; height: 15px; font-size: 0.5rem; padding: 0 4px;
-    margin-left: auto;
+    margin: 0;
   }
   /* Ícones (SVG) por seção. */
   [data-lobby-section="profile"]  .lobby-section-emoji { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23cbd5e1' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='8' r='3.2'/><path d='M5.5 19c1.2-3 3.6-4.5 6.5-4.5s5.3 1.5 6.5 4.5'/></svg>"); }
@@ -751,6 +759,13 @@
   .mode-sheet-label { display: none; }
   .mode-row { min-height: 40px; }
   .map-chip { min-height: 38px; }
+  /* Painel JOGAR: aperta o conteúdo para caber sem estouro. */
+  [data-lobby-body="play"],
+  [data-lobby-body="play"].hidden { gap: 4px; padding: 6px; }
+  #modeWrap .mode-select-btn, #mapWrap .mode-select-btn { min-height: 48px; }
+  #tacticalWrap .tactical-choice { min-height: 44px; padding: 4px 3px; }
+  #btnTutorial { min-height: 26px; padding: 2px 6px; }
+  #btnStartMatch, #btnStartMatch.hidden { min-height: 48px; }
 }
 
 /* ---------- Celulares bem estreitos (<= 780px de largura) ---------- */
