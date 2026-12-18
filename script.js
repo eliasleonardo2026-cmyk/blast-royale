@@ -8668,6 +8668,9 @@ function shopItemHtml(kind, item, dict) {
     } else {
       btn = `<button type="button" class="skin-card-btn buy" data-shop-kind="skins" data-shop-id="${item.id}" data-shop-act="buy">${(dict.shopBuy || 'COMPRAR {n} 💰').replace('{n}', item.price).replace('💰', '<i class="mi-coin" aria-hidden="true"></i>')}</button>`;
     }
+    const heroChr = (typeof CHARACTER_MAP !== 'undefined') ? CHARACTER_MAP[item.characterId] : null;
+    const heroLabel = heroChr ? heroChr.emoji + ' ' + heroChr.name : item.characterId;
+    const heroMine = (typeof getMyCharacterId === 'function') && getMyCharacterId() === item.characterId;
     return `<div class="skin-shop-card${equipped ? ' equipped' : ''}" data-shop-kind="skins" data-shop-id="${item.id}" style="--rarity:${meta.color}">
       <div class="skin-card-head">
         <span class="skin-rarity">${rarityLabel}</span>
@@ -8677,6 +8680,7 @@ function shopItemHtml(kind, item, dict) {
         <canvas width="96" height="96" data-card-kind="skins" data-card-id="${item.id}"></canvas>
       </div>
       <div class="skin-card-name">${item.shortName || item.name}</div>
+      <div class="skin-card-hero${heroMine ? ' mine' : ''}">${heroLabel}</div>
       ${btn}
     </div>`;
   }
@@ -8807,11 +8811,15 @@ function renderShop() {
     // Os 8 itens compráveis da aba (o padrão continua disponível no botão
     // "usar padrão" para quem já trocou de cosmético).
     if (kind === 'skins') {
+      // Todas as 12 skins ficam visíveis (as do herói equipado aparecem primeiro)
+      // para ninguém achar que "sumiram" skins — a etiqueta do card diz de quem é.
       const mine = (typeof getMyCharacterId === 'function') ? getMyCharacterId() : 'kuro';
-      grid.innerHTML = CHARACTER_SKINS
-        .filter(item => item.characterId === mine)
-        .map(item => shopItemHtml(kind, item, dict))
-        .join('');
+      const ordered = CHARACTER_SKINS.slice().sort((a, b) => {
+        const am = a.characterId === mine ? 0 : 1;
+        const bm = b.characterId === mine ? 0 : 1;
+        return am - bm;
+      });
+      grid.innerHTML = ordered.map(item => shopItemHtml(kind, item, dict)).join('');
     } else {
       grid.innerHTML = cosmeticCatalog(kind)
         .filter(item => item.rarity !== 'starter')

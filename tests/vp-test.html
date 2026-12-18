@@ -283,9 +283,19 @@
           // LOJA limpa: sem a barra de personagens e sem a frase de cosméticos.
           if (sbody.querySelector('#charPicker')) res.issues.push('barra de personagens ainda na loja');
           if (sbody.querySelector('.shop-note')) res.issues.push('frase de cosmeticos ainda na loja');
-          // Aba SKINS mostra somente as skins do herói atual (3 cards).
+          // Aba SKINS: TODAS as 12 skins visíveis, com as do herói atual primeiro.
           var skinCards = sbody.querySelectorAll('#charaShop .skin-shop-card');
-          if (skinCards.length !== 3) res.issues.push('aba SKINS com ' + skinCards.length + ' cards (esperado 3 do heroi atual)');
+          res.skinCards = skinCards.length;
+          if (skinCards.length !== 12) res.issues.push('aba SKINS com ' + skinCards.length + ' cards (esperado 12)');
+          var mineChar = win.GameState.state.profile.character || 'kuro';
+          var firstThreeMine = true;
+          for (var si = 0; si < Math.min(3, skinCards.length); si++) {
+            var sid = skinCards[si].dataset.shopId || '';
+            if (sid.indexOf(mineChar + '_') !== 0) firstThreeMine = false;
+          }
+          if (!firstThreeMine) res.issues.push('skins do heroi equipado nao aparecem primeiro');
+          var heroTags = sbody.querySelectorAll('#charaShop .skin-card-hero');
+          if (heroTags.length !== skinCards.length) res.issues.push('cards sem etiqueta de heroi');
           var sclose = sbody.querySelector('.ms-head-close');
           if (sclose) { sclose.click(); await sleep(200); }
         }

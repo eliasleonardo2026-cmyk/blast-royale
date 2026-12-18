@@ -1256,6 +1256,13 @@ body.countdown-lock #joystickBase { opacity: 0.35 !important; }
   line-height: 1.2; min-height: 1.45rem; display: flex; align-items: center; justify-content: center;
   overflow: hidden;
 }
+/* Etiqueta com o herói dono da skin (as do herói equipado saem destacadas). */
+.skin-card-hero {
+  font-size: 0.48rem; font-weight: 800; letter-spacing: 0.05em;
+  text-transform: uppercase; color: #8fa3bf; text-align: center;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
+}
+.skin-card-hero.mine { color: #6ee7b7; }
 .skin-card-btn {
   width: 100%; margin-top: auto; padding: 0.38rem 0.3rem; border-radius: 0.55rem;
   font-size: 0.52rem; font-weight: 900; letter-spacing: 0.05em; text-transform: uppercase;
