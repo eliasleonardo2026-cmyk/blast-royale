@@ -567,6 +567,91 @@ function botCapConsume(uid) {
   saveBotCapStore();
   return { day: info.day, count, allowed: true };
 }
+/* ------------------- ESTATÍSTICAS DIÁRIAS (painel /admin) --------------- */
+/* Contadores por dia (UTC-3): partidas (bots×online), jogadores únicos e
+   novos. Persistido em data/stats.json — o organizador acompanha o D1. */
+const STATS_FILE = path.join(__dirname, 'data', 'stats.json');
+let statsStore = readRankedFile(STATS_FILE) || { seen: {}, days: {} };
+if (!statsStore.days || typeof statsStore.days !== 'object') statsStore.days = {};
+if (!statsStore.seen || typeof statsStore.seen !== 'object') statsStore.seen = {};
+let statsDirty = false;
+let statsSaveTimer = null;
+function persistStatsStore() {
+  try {
+    fs.mkdirSync(path.dirname(STATS_FILE), { recursive: true });
+    const json = JSON.stringify(statsStore);
+    fs.writeFileSync(STATS_FILE + '.tmp', json);
+    fs.renameSync(STATS_FILE + '.tmp', STATS_FILE);
+    statsDirty = false;
+  } catch (e) {
+    console.error('[STATS] falha ao persistir data/stats.json:', e && e.message);
+  }
+}
+function saveStatsStore() {
+  statsDirty = true;
+  clearTimeout(statsSaveTimer);
+  statsSaveTimer = setTimeout(persistStatsStore, 800);
+  if (statsSaveTimer.unref) statsSaveTimer.unref();
+}
+const statsPersistTimer = setInterval(() => {
+  if (statsDirty || !fs.existsSync(STATS_FILE)) persistStatsStore();
+}, 60000);
+if (statsPersistTimer.unref) statsPersistTimer.unref();
+function statsDayKey() { return botCapDayKey(); }
+function statsEnsureDay(day) {
+  let d = statsStore.days[day];
+  if (!d) d = statsStore.days[day] = { matches: 0, online: 0, bots: 0, uids: 0, uidsSet: {}, newUids: 0 };
+  if (!d.uidsSet || typeof d.uidsSet !== 'object') d.uidsSet = {};
+  return d;
+}
+function statsTouchUid(d, uid, day) {
+  if (!uid) return;
+  if (!statsStore.seen[uid]) { statsStore.seen[uid] = day; d.newUids += 1; }
+  if (!d.uidsSet[uid]) { d.uidsSet[uid] = 1; d.uids += 1; }
+}
+function statsActivity(uid) {
+  const day = statsDayKey();
+  const d = statsEnsureDay(day);
+  statsTouchUid(d, uid, day);
+  statsDirty = true;
+  saveStatsStore();
+}
+function statsMatch(uid, kind) {
+  const day = statsDayKey();
+  const d = statsEnsureDay(day);
+  d.matches += 1;
+  if (kind === 'online') d.online += 1;
+  else d.bots += 1;
+  statsTouchUid(d, uid, day);
+  statsDirty = true;
+  saveStatsStore();
+}
+// Mantém ~90 dias de histórico (o mapa de "visto" fica para sempre).
+(function pruneStatsOnce() {
+  const cutoff = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  let removed = 0;
+  Object.keys(statsStore.days).forEach(k => { if (k < cutoff) { delete statsStore.days[k]; removed++; } });
+  if (removed) saveStatsStore();
+})();
+
+/* Chave do painel: env ADMIN_KEY ou data/admin-key.txt (criado no 1º boot).
+   Só o organizador vê as estatísticas — nunca fica exposta no repositório. */
+const ADMIN_KEY_FILE = path.join(__dirname, 'data', 'admin-key.txt');
+let ADMIN_KEY = String(process.env.ADMIN_KEY || '').trim();
+if (!ADMIN_KEY) {
+  try { ADMIN_KEY = fs.readFileSync(ADMIN_KEY_FILE, 'utf8').trim(); } catch (e) { /* primeiro boot */ }
+}
+if (!ADMIN_KEY) {
+  ADMIN_KEY = crypto.randomBytes(9).toString('base64url');
+  try {
+    fs.mkdirSync(path.dirname(ADMIN_KEY_FILE), { recursive: true });
+    fs.writeFileSync(ADMIN_KEY_FILE, ADMIN_KEY);
+  } catch (e) {
+    console.warn('[ADMIN] não consegui salvar a chave em data/admin-key.txt:', e && e.message);
+  }
+}
+
+
 // ---------------------------------------------------------------------------
 // TEMPORADA DA LIGA (campeonato mensal com prêmio real): a Tabela exibe os
 // pontos DO MÊS. A carreira (points) mantém o piso 0 da v152; a temporada
@@ -745,6 +830,8 @@ function applyRankedResults(room, snap) {
     const row = applyRankedDelta(rp.uid, delta, { win: placement === 1, name: rp.name });
     if (!row) return;
     room.scoredUids.add(rp.uid);
+    // 📊 Painel: conta a partida ONLINE uma vez por sala.
+    if (!room.statsCounted) { room.statsCounted = true; statsMatch(rp.uid, 'online'); }
     rp.points = row.points;
     rp.delta = delta;
     rp.placement = placement;
@@ -1927,6 +2014,8 @@ async function handleApi(req, res, url) {
       console.warn('[RANK_SKIP]', { roomId: 'offline', uid: ident.uid, nome: name, motivo: 'alreadyScored' });
       return sendJson(res, 200, { ok: true, duplicate: true, ranked: prev.ranked });
     }
+    // 📊 Painel: a partida aconteceu (mesmo se for capped depois).
+    statsMatch(ident.uid, 'bots');
     // Teto diário de bots (prêmio real em jogo): passou das 15 do dia, a
     // partida segue valendo para XP/troféus, mas NÃO pontua na tabela. O
     // matchId fica marcado com o payload capped (idempotência intacta).
@@ -1981,6 +2070,7 @@ async function handleApi(req, res, url) {
     if (!ident.uid || !ident.google) {
       return sendJson(res, 200, { ok: true, ranked: { t: 'ranked', sync: true, eligible: false, reason: 'anonymous' } });
     }
+    statsActivity(ident.uid);
     const row = rankedRowOf(ident.uid);
     const name = sanitizeName(body.name, ident.uid.slice(0, 6));
     return sendJson(res, 200, { ok: true, ranked: {
@@ -2391,6 +2481,69 @@ async function handleApi(req, res, url) {
 }
 
 /* ---------------------------- ESTÁTICOS ------------------------------- */
+/* Painel do organizador: /admin?key=CHAVE — estatísticas por dia (partidas,
+   jogadores únicos, novos) + Top da temporada. HTML simples, sem dependência. */
+function serveAdmin(req, res, url) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return sendText(res, 405, 'Method not allowed');
+  const key = String(url.searchParams.get('key') || '');
+  if (!ADMIN_KEY || key !== ADMIN_KEY) {
+    return sendText(res, 403, 'Acesso negado. Use /admin?key=SUA_CHAVE (a chave está em data/admin-key.txt no servidor).');
+  }
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const today = statsStore.days[statsDayKey()] || { matches: 0, online: 0, bots: 0, uids: 0, newUids: 0 };
+  const days = Object.keys(statsStore.days).sort().reverse().slice(0, 21);
+  const dayRows = days.map(day => {
+    const d = statsStore.days[day] || {};
+    return `<tr><td>${esc(day)}</td><td>${d.matches || 0}</td><td>${d.online || 0}</td><td>${d.bots || 0}</td><td>${d.uids || 0}</td><td>${d.newUids || 0}</td></tr>`;
+  }).join('');
+  let seasonRows = '';
+  try {
+    const rows = champSeedRowsFromStore()
+      .sort((a, b) => b.points - a.points || b.wins - a.wins || a.losses - b.losses || a.name.localeCompare(b.name))
+      .slice(0, 10);
+    seasonRows = rows.map((r, i) => `<tr><td>${i + 1}º</td><td>${esc(r.name)}</td><td>${r.points}</td><td>${r.wins}</td><td>${r.losses}</td></tr>`).join('');
+  } catch (e) { /* sem placar ainda */ }
+  const html = `<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Blast Royale — Painel</title>
+<style>
+  body { background:#0b0f19; color:#e2e8f0; font:14px/1.5 system-ui, sans-serif; margin:0; padding:20px; }
+  h1 { font-size:20px; margin:0 0 4px; color:#34d399; }
+  h2 { font-size:15px; margin:26px 0 8px; color:#94a3b8; text-transform:uppercase; letter-spacing:.06em; }
+  .cards { display:flex; flex-wrap:wrap; gap:10px; margin-top:14px; }
+  .card { background:#0f172a; border:1px solid #1e293b; border-radius:12px; padding:12px 16px; min-width:130px; }
+  .card b { display:block; font-size:26px; color:#fbbf24; }
+  .card span { font-size:11px; color:#64748b; text-transform:uppercase; letter-spacing:.05em; }
+  table { border-collapse:collapse; width:100%; max-width:680px; }
+  th, td { text-align:left; padding:6px 10px; border-bottom:1px solid #1e293b; font-size:13px; }
+  th { color:#64748b; font-size:11px; text-transform:uppercase; }
+  .muted { color:#475569; font-size:12px; margin-top:20px; }
+</style></head><body>
+<h1>💥 Blast Royale — Painel</h1>
+<div class="muted">Atualizado em ${new Date().toISOString()} · reinicia os contadores do dia à meia-noite (BRT)</div>
+<div class="cards">
+  <div class="card"><b>${today.matches || 0}</b><span>Partidas hoje</span></div>
+  <div class="card"><b>${today.uids || 0}</b><span>Jogadores hoje</span></div>
+  <div class="card"><b>${today.newUids || 0}</b><span>Novos hoje</span></div>
+  <div class="card"><b>${Object.keys(statsStore.seen).length}</b><span>Jogadores total</span></div>
+  <div class="card"><b>${Object.keys(rankedStore).length}</b><span>Na liga</span></div>
+</div>
+<h2>Últimos dias</h2>
+<table><tr><th>Dia</th><th>Partidas</th><th>Online</th><th>Bots</th><th>Jogadores</th><th>Novos</th></tr>${dayRows || '<tr><td colspan="6">Sem dados ainda.</td></tr>'}</table>
+<h2>🏆 Top da temporada (G8 do mês)</h2>
+<table><tr><th>#</th><th>Jogador</th><th>PTS do mês</th><th>V</th><th>D</th></tr>${seasonRows || '<tr><td colspan="5">Sem partidas pontuadas ainda.</td></tr>'}</table>
+<div class="muted">Dica: abra esta página no celular e adicione aos favoritos. Mantenha a chave só pra você.</div>
+</body></html>`;
+  res.writeHead(200, {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Cache-Control': 'no-store',
+    ...SECURITY_HEADERS
+  });
+  if (req.method === 'HEAD') return res.end();
+  res.end(html);
+}
+
 function serveStatic(req, res, url) {
   let pathname;
   try { pathname = decodeURIComponent(url.pathname); }
@@ -2481,6 +2634,8 @@ const server = http.createServer((req, res) => {
   let url;
   try { url = new URL(req.url, `http://${req.headers.host || 'localhost'}`); }
   catch (err) { return sendText(res, 400, 'Bad request'); }
+
+  if (url.pathname === '/admin') return serveAdmin(req, res, url);
 
   if (url.pathname.startsWith('/api/')) {
     handleApi(req, res, url).catch(err => {
@@ -2745,6 +2900,7 @@ server.listen(PORT, HOST, () => {
   console.log(`  ➜  http://${shown}:${PORT}`);
   console.log(`  ➜  Partidas online: WebSocket puro em /ws`);
   console.log(`  ➜  Health: /api/health`);
+  console.log(`  🔐 Admin:  /admin?key=${ADMIN_KEY}`);
 });
 
 process.on('SIGINT', () => {

@@ -331,6 +331,25 @@ function renderLeague() {
   }).join('');
 }
 
+/* 🎲 Regra da Semana (solo/bots): chip no painel JOGAR + aviso único. */
+function renderWeeklyRuleChip() {
+  const el = document.getElementById('weeklyRuleChip');
+  if (!el) return;
+  const mode = (typeof selectedMode === 'string') ? selectedMode : 'SOLO';
+  const show = (typeof isWeeklyRuleMode === 'function') && isWeeklyRuleMode(mode) && lobbyTab === 'play';
+  el.classList.toggle('hidden', !show);
+  if (!show) return;
+  const rule = weeklyRuleNow();
+  const name = currentLang === 'en' ? (rule.nameEn || rule.name) : rule.name;
+  const desc = currentLang === 'en' ? (rule.descEn || rule.desc) : rule.desc;
+  el.innerHTML = `<b>🎲 ${escapeHtml(name)}</b><span>${escapeHtml(desc)}</span>`;
+  if (!window.__weeklyToastShown) {
+    window.__weeklyToastShown = true;
+    const dict = I18N[currentLang] || {};
+    showToast((dict.weeklyToast || '🎲 Regra da Semana: {name} — só nas partidas vs bots!').replace('{name}', name));
+  }
+}
+
 /* Perfil público do jogador (tabela, mata-mata, Copa e arquibancada).
    No local o registro vem da tabela da Liga; no Firestore será um documento
    da coleção users com os mesmos campos (avatar, wins, losses, trophies, points). */
@@ -1952,6 +1971,7 @@ function refreshLobbyScreens() {
   renderShop();
   renderEventLobby();
   renderTrophyRoad();
+  renderWeeklyRuleChip();
   paintLobbyCharPreview();
   refreshLobbyHeader();
 }
@@ -2098,6 +2118,7 @@ function setSelectedMode(id) {
   if (tutBtn) tutBtn.classList.toggle('hidden', online || lobbyTab !== 'play');
   const hint = document.getElementById('onlineTabHint');
   if (hint) hint.classList.toggle('hidden', !(lobbyTab === 'play' && online));
+  renderWeeklyRuleChip();
   if (online) {
     if (hasCompetitiveNick()) setLobbySection('online');
     else openNickGate(() => setLobbySection('online'));
@@ -2862,6 +2883,7 @@ function bindUI() {
   bindPress('btnCycleTactical', mainAction('cycle'));
   bindPress('btnDash', mainAction('dash'));
   bindPress('btnPower', mainAction('power'));
+  bindPress('btnShareResult', () => { shareMatchResult(); });
   // 📲 PWA: botão de instalar (o convite é capturado no boot, Android/Chrome).
   const btnInstallApp = document.getElementById('btnInstallApp');
   if (btnInstallApp) btnInstallApp.addEventListener('click', async () => {
@@ -2948,6 +2970,7 @@ function bindUI() {
   });
   on('btnServerLeave', 'click', () => netServerLeave(false));
   on('btnServerCopy', 'click', netServerCopyLink);
+  on('btnServerShare', 'click', netServerShareLink);
   on('btnServerReady', 'click', () => netServerToggleReady());
   on('btnServerStart', 'click', () => netServerStartMatch());
   on('btnFillBots', 'click', () => {

@@ -1667,3 +1667,34 @@ button.road-status.claim:active { transform: scale(0.94); }
   [class*="backdrop-blur"] { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
   * { -webkit-tap-highlight-color: transparent; }
 }
+
+/* ============ 🚀 PACOTE LANÇAMENTO (v181) ============ */
+/* 🎲 Chip da Regra da Semana (painel JOGAR) */
+.weekly-rule-chip {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: rgba(251, 191, 36, 0.10);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  text-align: center;
+}
+.weekly-rule-chip.hidden { display: none; }
+.weekly-rule-chip b { font-size: 0.68rem; font-weight: 900; color: #fcd34d; text-transform: uppercase; letter-spacing: 0.04em; }
+.weekly-rule-chip span { font-size: 0.58rem; color: #fde68a; }
+
+/* 📤 Compartilhar resultado (fim de partida) */
+.end-share {
+  width: 100%;
+  padding: 0.6rem;
+  border-radius: 1rem;
+  background: linear-gradient(90deg, rgba(16,185,129,0.18), rgba(56,189,248,0.18));
+  border: 1px solid rgba(52,211,153,0.6);
+  color: #a7f3d0;
+  font-weight: 900;
+  font-size: 0.72rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.end-share:active { transform: scale(0.96); }

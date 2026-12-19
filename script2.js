@@ -1625,6 +1625,28 @@ async function netServerCopyLink() {
   }
 }
 
+/* 📤 Convite por link com o compartilhar NATIVO (WhatsApp e cia). Sem suporte,
+   cai no copiar-e-colar — o link `?room=` abre o jogo já na sala. */
+async function netServerShareLink() {
+  if (!netServer.code) return;
+  const dict = netServerDict();
+  const invite = new URL(location.pathname, location.origin);
+  invite.searchParams.set('room', netServer.code);
+  if (NET_SERVER_OVERRIDE) invite.searchParams.set('server', NET_SERVER_OVERRIDE);
+  const url = invite.href;
+  const text = (dict.serverShareText || 'Bora jogar Blast Royale? Entra na minha sala {code}!').replace('{code}', netServer.code);
+  if (navigator.share) {
+    try { await navigator.share({ title: 'Blast Royale', text, url }); return; }
+    catch (e) { if (e && e.name === 'AbortError') return; }
+  }
+  try {
+    await navigator.clipboard.writeText(text + ' ' + url);
+    showToast(dict.serverCopied || 'Link copiado!');
+  } catch (e) {
+    showToast(url);
+  }
+}
+
 function netServerToggleManual() {
   netServer.manualOpen = !netServer.manualOpen;
   netServerUI();

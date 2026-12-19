@@ -210,6 +210,10 @@
       if (!doc.getElementById('btnInstallApp')) res.issues.push('botao instalar app ausente');
       var hudLayer = doc.getElementById('hudLayer');
       if (hudLayer && win.getComputedStyle(hudLayer).touchAction !== 'none') res.issues.push('hudLayer sem touch-action none');
+      // 🚀 Pacote lançamento: compartilhar resultado, convite de sala e chip.
+      if (!doc.getElementById('btnShareResult')) res.issues.push('botao compartilhar resultado ausente');
+      if (!doc.getElementById('weeklyRuleChip')) res.issues.push('chip da regra da semana ausente');
+      if (!doc.getElementById('btnServerShare')) res.issues.push('botao convidar amigo ausente');
       // Painel JOGAR redistribuído: sem buraco abaixo do ENTRAR e cards maiores.
       var enterEl = doc.getElementById('btnStartMatch');
       var pbEl = doc.querySelector('[data-lobby-body="play"]');

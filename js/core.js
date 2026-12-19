@@ -290,6 +290,17 @@ const I18N = {
     champNoPix: "📩 Resgate pendente — toque em RESGATAR PRÊMIO",
     champChampionToast: "🏆 CAMPEÃO DA CHAVE! +{c} 💰 +{t} 🏆",
     botCapReached: "0 PTS • limite diário de bots ({n}) — jogue ONLINE para pontuar",
+    weeklyToast: "🎲 Regra da Semana: {name} — só nas partidas vs bots!",
+    serverShare: "📤 Convidar amigo",
+    serverShareText: "Bora jogar Blast Royale? Entra na minha sala {code}!",
+    shareResultBtn: "📤 COMPARTILHAR RESULTADO",
+    shareSaved: "📥 Imagem baixada! Poste onde quiser.",
+    shareError: "Não foi possível gerar a imagem.",
+    shareCardTagline: "Jogue de graça no navegador",
+    shareCardWin: "VITÓRIA ROYALE!",
+    shareCardRank: "#{n} de {t}",
+    shareCardKills: "💥 {n} eliminações",
+    shareCardTime: "⏱ sobreviveu {t}",
     leaguePlayBtn: "🏅 JOGAR LIGA ONLINE (+3 PTS)",
     lobbyLiveTitle: "PARTIDA AO VIVO", lobbyLiveCta: "ASSISTIR",
     lobbyProfileHint: "Abrir perfil",
@@ -625,6 +636,17 @@ const I18N = {
     champNoPix: "📩 Claim pending — tap CLAIM PRIZE",
     champChampionToast: "🏆 BRACKET CHAMPION! +{c} 💰 +{t} 🏆",
     botCapReached: "0 PTS • daily bot limit ({n}) — play ONLINE to score",
+    weeklyToast: "🎲 Weekly Rule: {name} — bot matches only!",
+    serverShare: "📤 Invite a friend",
+    serverShareText: "Come play Blast Royale! Join my room {code}!",
+    shareResultBtn: "📤 SHARE RESULT",
+    shareSaved: "📥 Image downloaded! Post it anywhere.",
+    shareError: "Couldn't generate the image.",
+    shareCardTagline: "Play free in your browser",
+    shareCardWin: "ROYALE VICTORY!",
+    shareCardRank: "#{n} of {t}",
+    shareCardKills: "💥 {n} eliminations",
+    shareCardTime: "⏱ survived {t}",
     leaguePlayBtn: "🏅 PLAY ONLINE LEAGUE (+3 PTS)",
     lobbyLiveTitle: "MATCH LIVE", lobbyLiveCta: "WATCH",
     lobbyProfileHint: "Open profile",
@@ -1450,6 +1472,29 @@ const MODE_CONFIG = {
   ONLINE3v3: { id: 'ONLINE3v3', humans: 6, bots: 0,  stormInterval: 25, stormDelay: 38, startRing: 1, airdropTimer: 15, teamMode: true, teamSize: 3, online: true },
   TUTORIAL:  { id: 'TUTORIAL',  humans: 1, bots: 1,  stormInterval: 999, stormDelay: 999, startRing: 0, airdropTimer: 999, teamMode: false }
 };
+
+/* 🎲 REGRA DA SEMANA — vale só nas partidas CONTRA BOTS (solo, duelo e
+   equipes). Roda sozinha: troca a cada 7 dias. Online/local/tutorial nunca
+   são afetados (competitivo fica puro). */
+const WEEKLY_RULES = [
+  { id: 'relampago', icon: '⚡', name: 'Bombas Relâmpago', nameEn: 'Lightning Bombs',
+    desc: 'O pavio das bombas fica bem mais curto — cuidado ao plantar!', descEn: 'Much shorter bomb fuses — watch out!' },
+  { id: 'chuva', icon: '🌧️', name: 'Chuva de Itens', nameEn: 'Item Rain',
+    desc: 'Muito mais power-ups caem na arena.', descEn: 'Way more power-ups drop in the arena.' },
+  { id: 'coracao', icon: '❤️', name: 'Coração Extra', nameEn: 'Extra Heart',
+    desc: 'Todos começam com +1 de vida.', descEn: 'Everyone starts with +1 heart.' },
+  { id: 'arsenal', icon: '💣', name: 'Arsenal Total', nameEn: 'Full Arsenal',
+    desc: 'Comece com +1 bomba e +1 de alcance.', descEn: 'Start with +1 bomb and +1 blast range.' },
+  { id: 'turbo', icon: '🏃', name: 'Turbo', nameEn: 'Turbo',
+    desc: 'Todo mundo corre mais rápido — esquiva turbinada.', descEn: 'Everyone moves faster — turbo dodging.' }
+];
+function weeklyRuleNow(d = new Date()) {
+  const weeks = Math.floor(d.getTime() / 604800000);
+  return WEEKLY_RULES[((weeks % WEEKLY_RULES.length) + WEEKLY_RULES.length) % WEEKLY_RULES.length];
+}
+function isWeeklyRuleMode(modeId) {
+  return !!modeId && /^(SOLO|DUEL|TEAM)/.test(String(modeId));
+}
 
 const BOT_PROFILES = [
   { name: 'Nova', color: '#f472b6', visor: '#fdf2f8', style: 'hunter', vision: 900, aggression: 0.95, reaction: [0.18, 0.38], farm: 0.15 },

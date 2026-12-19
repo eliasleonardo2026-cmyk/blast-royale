@@ -477,6 +477,9 @@ function initArena(isDemo = false, modeId = null, mapId = null) {
   else if (!cfg.grid && GRID_SIZE !== 35) applyGridSize(35);
   match.mode = cfg.id; match.mapId = mapDef.id; match.theme = mapDef;
   match.demoMode = isDemo; match.running = true; match.ended = false;
+  // 🎲 Regra da Semana: vale só nas partidas contra bots (nunca online/local).
+  match.weeklyRule = (!isDemo && typeof isWeeklyRuleMode === 'function' && isWeeklyRuleMode(modeId))
+    ? weeklyRuleNow().id : '';
   wakeLockSync();
   // Partida real começa travada até a contagem terminar. Offline roda a
   // contagem local; online espera o estado autoritativo do servidor.
@@ -759,6 +762,10 @@ function makeFighter(idx, sp, name, color, visor, device = 'bot', team = 0, prof
   f.netX = f.x; f.netY = f.y;
   f.ai.lastX = f.x; f.ai.lastY = f.y;
   f.ai.stepX = f.x; f.ai.stepY = f.y;
+  // 🎲 Regra da Semana (só offline): ajustes leves direto na criação.
+  if (match.weeklyRule === 'coracao') { f.hp += 1; f.maxHp += 1; }
+  else if (match.weeklyRule === 'arsenal') { f.maxBombs = Math.min(6, f.maxBombs + 1); f.bombRange = Math.min(8, f.bombRange + 1); }
+  else if (match.weeklyRule === 'turbo') { f.speedLevel += 1; }
   return f;
 }
 
@@ -1112,7 +1119,8 @@ function eliminateFighter(victim, killer, isStorm = false, cause = null) {
   if (victim.canKick) drops.push('KICK');
   if (victim.shield) drops.push('SHIELD');
   TACTICAL_ORDER.forEach(t => { for (let i = 0; i < Math.min(2, victim.tacticalAmmo[t]); i++) drops.push(t); });
-  shuffle(drops).slice(0, 6).forEach(type => {
+  const dropCount = match.weeklyRule === 'chuva' ? 12 : 6;
+  shuffle(drops).slice(0, dropCount).forEach(type => {
     const ang = Math.random() * Math.PI * 2;
     const d = 10 + Math.random() * 18;
     powerups.push({ type, x: clamp(victim.x + Math.cos(ang) * d, TILE_SIZE, WORLD_PX - TILE_SIZE), y: clamp(victim.y + Math.sin(ang) * d, TILE_SIZE, WORLD_PX - TILE_SIZE), bobPhase: Math.random() * 6 });
@@ -1274,7 +1282,7 @@ function placeBomb(f, type = 'NORMAL', at = null, freeSlot = false) {
     x: (c + 0.5) * TILE_SIZE, y: (r + 0.5) * TILE_SIZE, c, r,
     ownerId: f.id, teamId: f.team, range: f.bombRange, skinId: f.bombSkinId || 'classic',
     blastId: f.explosionSkin || 'classic',
-    fuse: type === 'SHOCK' ? 1.35 : type === 'SMOKE' ? 0.85 : type === 'CRYO' ? 1.15 : type === 'C4' ? 30 : 2.35,
+    fuse: type === 'SHOCK' ? 1.35 : type === 'SMOKE' ? 0.85 : type === 'CRYO' ? 1.15 : type === 'C4' ? 30 : 2.35 * (match.weeklyRule === 'relampago' ? 0.55 : 1),
     bornAt: match.elapsedTime,
     vx: 0, vy: 0, passThroughPlayers: new Set(), exploded: false, seed: Math.random() * 10,
     isHeavy: heavy
@@ -1755,7 +1763,9 @@ function simulatedBlastSet(extraBombs = null) {
 
 function bombFuseFor(type) {
   if (type === 'NORMAL' && match.eventMods && match.eventMods.shortFuse) return 1.5;
-  return type === 'SHOCK' ? 1.35 : type === 'CRYO' ? 1.15 : type === 'C4' ? 30 : 2.35;
+  const base = type === 'SHOCK' ? 1.35 : type === 'CRYO' ? 1.15 : type === 'C4' ? 30 : 2.35;
+  // 🎲 Regra da Semana: Bomba Relâmpago encurta o pavio (C4 é manual, imune).
+  return (match.weeklyRule === 'relampago' && type !== 'C4') ? base * 0.55 : base;
 }
 
 function bombBlastHas(b, c, r) {
@@ -3237,6 +3247,111 @@ function resumeGame() {
   if (UI.pauseModal) UI.pauseModal.classList.add('hidden');
   resetJoystick();
   lastTime = performance.now() / 1000;
+}
+
+/* 📤 Cartão de resultado compartilhável (WhatsApp/redes): desenha o
+   resultado da última partida num cartão bonito e abre o compartilhar
+   nativo; sem suporte (ou cancelado), baixa a imagem. Tudo local — nada
+   sai do aparelho sem o jogador tocar em compartilhar. */
+function buildResultCardCanvas() {
+  const W = 1080, H = 1350;
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  const human = (typeof getHuman === 'function') ? getHuman() : null;
+  const win = !!(human && human.alive);
+  const rank = win ? 1 : (match.humanRank || 2);
+  const total = (typeof fighters !== 'undefined' && fighters.length) || 16;
+  const kills = human ? (human.kills || 0) : 0;
+  const survived = match.humanSurvived != null ? match.humanSurvived : (match.elapsedTime || 0);
+  const dict = I18N[currentLang] || I18N.pt;
+  const accent = win ? '#fbbf24' : '#38bdf8';
+  const grad = g.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, '#0b1220');
+  grad.addColorStop(0.55, '#0f172a');
+  grad.addColorStop(1, '#111c33');
+  g.fillStyle = grad; g.fillRect(0, 0, W, H);
+  g.fillStyle = win ? 'rgba(251,191,36,0.10)' : 'rgba(56,189,248,0.08)';
+  g.beginPath(); g.arc(W / 2, 430, 380, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = accent; g.lineWidth = 10;
+  g.strokeRect(34, 34, W - 68, H - 68);
+  g.textAlign = 'center';
+  g.fillStyle = '#34d399';
+  g.font = '900 74px "Chakra Petch", Arial, sans-serif';
+  g.fillText('BLAST ROYALE', W / 2, 168);
+  g.fillStyle = '#475569';
+  g.font = '700 30px Arial, sans-serif';
+  g.fillText('💣 TACTICAL BOMB ARENA', W / 2, 218);
+  g.font = '185px Arial, sans-serif';
+  g.fillText(win ? '🏆' : '💣', W / 2, 520);
+  g.fillStyle = accent;
+  g.font = '900 82px "Chakra Petch", Arial, sans-serif';
+  g.fillText(win
+    ? (dict.shareCardWin || 'VITÓRIA ROYALE!')
+    : (dict.shareCardRank || '#{n} de {t}').replace('{n}', rank).replace('{t}', total), W / 2, 662);
+  const nick = String((GameState.state.profile && GameState.state.profile.nick) || 'JOGADOR').slice(0, 15);
+  const avatar = (GameState.state.profile && GameState.state.profile.avatar) || '🐍';
+  g.fillStyle = '#e2e8f0';
+  g.font = '900 62px Arial, sans-serif';
+  g.fillText(`${avatar} ${nick}`, W / 2, 792);
+  g.fillStyle = '#94a3b8';
+  g.font = '700 44px Arial, sans-serif';
+  g.fillText((dict.shareCardKills || '💥 {n} eliminações').replace('{n}', kills), W / 2, 902);
+  const mm = Math.floor(survived / 60), ss = Math.floor(survived % 60);
+  g.fillText((dict.shareCardTime || '⏱ sobreviveu {t}').replace('{t}', `${mm}:${String(ss).padStart(2, '0')}`), W / 2, 972);
+  g.fillStyle = '#64748b';
+  g.font = '700 34px Arial, sans-serif';
+  g.fillText(String(match.mode || 'SOLO') + ' • ' + new Date().toLocaleDateString(), W / 2, 1054);
+  g.fillStyle = '#34d399';
+  g.font = '800 40px Arial, sans-serif';
+  g.fillText(dict.shareCardTagline || 'Jogue de graça no navegador', W / 2, 1186);
+  g.fillStyle = '#e2e8f0';
+  g.font = '700 46px "Chakra Petch", Arial, sans-serif';
+  g.fillText(location.host, W / 2, 1246);
+  return c;
+}
+
+function resultCardDataUrl() {
+  return buildResultCardCanvas().toDataURL('image/png');
+}
+
+async function shareMatchResult() {
+  if (match.demoMode) return;
+  const dict = I18N[currentLang] || I18N.pt;
+  let dataUrl = '';
+  try { dataUrl = resultCardDataUrl(); }
+  catch (e) {
+    if (typeof showToast === 'function') showToast(dict.shareError || 'Não foi possível gerar a imagem.');
+    return;
+  }
+  const url = location.origin + location.pathname;
+  const nick = (GameState.state.profile && GameState.state.profile.nick) || 'Blast Royale';
+  const text = `${nick} no Blast Royale! ${url}`;
+  try {
+    const b64 = dataUrl.split(',')[1] || '';
+    const bin = atob(b64);
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    const file = new File([arr], 'blast-royale.png', { type: 'image/png' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], text, url });
+      return;
+    }
+    if (navigator.share) {
+      await navigator.share({ title: 'Blast Royale', text, url });
+      return;
+    }
+  } catch (e) {
+    if (e && e.name === 'AbortError') return;
+  }
+  // Fallback (PC/desktop): baixa a imagem pronta pra postar.
+  const a = document.createElement('a');
+  a.href = dataUrl;
+  a.download = 'blast-royale.png';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  if (typeof showToast === 'function') showToast(dict.shareSaved || '📥 Imagem baixada! Poste onde quiser.');
 }
 
 function leaveMatchToLobby() {
