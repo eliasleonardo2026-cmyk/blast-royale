@@ -1,0 +1,22 @@
+CANDIDATAS DE GÊNERO — MÚSICA DA RETA FINAL (dez/2026)
+=======================================================
+
+cand_trap.mp3      TRAP/PHONK — 808 limpo, cowbell sombrio, hats em 16ºs.
+                   Vibe de trailer de jogo moderno. 29s, 132 BPM.
+
+cand_chiptune.mp3  CHIPTUNE 8-BIT — final de fase retrô usando a MESMA
+                   melodia que você aprovou, agora em som de console.
+                   24s, 158 BPM.
+
+cand_epic.mp3      ÉPICO ORQUESTRAL — cordas em ostinato, taiko/tímpanos e
+                   tema de trompa. Cara de "grande final". 38s, 100 BPM.
+
+cand_funk.mp3      FUNK BRUXARIA BR — tamborzão aproximado (kick + claps),
+                   riff sombrio detonado. Som mais "viral" pro público BR.
+                   30s, 130 BPM.
+
+Nenhuma leva o "sapo" (bass sempre limpo, sem varredura ressonante) e
+nenhuma usa risers de ruído/prato.
+
+Escolhida a vencedora, ela entra no jogo como audio/music_final.mp3
+(ajustada pra loop perfeito de 16 compassos).
