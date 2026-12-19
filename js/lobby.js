@@ -2862,6 +2862,18 @@ function bindUI() {
   bindPress('btnCycleTactical', mainAction('cycle'));
   bindPress('btnDash', mainAction('dash'));
   bindPress('btnPower', mainAction('power'));
+  // 📲 PWA: botão de instalar (o convite é capturado no boot, Android/Chrome).
+  const btnInstallApp = document.getElementById('btnInstallApp');
+  if (btnInstallApp) btnInstallApp.addEventListener('click', async () => {
+    const evt = window.__pwaInstallEvt;
+    if (!evt || !evt.prompt) return;
+    btnInstallApp.disabled = true;
+    try { evt.prompt(); await evt.userChoice; } catch (e) { /* cancelado */ }
+    window.__pwaInstallEvt = null;
+    const grp = document.getElementById('setAppGroup');
+    if (grp) grp.style.display = 'none';
+    btnInstallApp.disabled = false;
+  });
   document.getElementById('btnMuteHud').addEventListener('click', () => {
     SFX.init();
     const m = SFX.toggleMute();
@@ -3032,6 +3044,13 @@ function bindUI() {
   window.addEventListener('pointermove', onPointerMove);
   window.addEventListener('pointerup', onPointerUp);
   window.addEventListener('pointercancel', onPointerUp);
+  // 📱 Celular: segurar o dedo na arena não pode abrir o menu do navegador
+  // (nos botões de ação o contextmenu já é bloqueado no bindPress).
+  document.addEventListener('contextmenu', e => {
+    const t = e.target;
+    if (t && t.closest && t.closest('input, textarea')) return;
+    if (match.running && !match.demoMode) e.preventDefault();
+  });
   window.addEventListener('resize', () => { resize(); updateRotateGate(); });
   if (window.visualViewport) window.visualViewport.addEventListener('resize', resize);
   window.addEventListener('orientationchange', () => setTimeout(() => { resize(); updateRotateGate(); }, 120));

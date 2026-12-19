@@ -205,6 +205,11 @@
       if (!doc.getElementById('champBanner')) res.issues.push('banner de premios ausente');
       if (!doc.getElementById('champCountdown')) res.issues.push('contagem do campeonato ausente');
       if (!doc.getElementById('champClaimModal')) res.issues.push('modal de resgate ausente');
+      // 📱 Mobile-first: botão de instalar (PWA) e HUD com touch-action
+      // correto (sem scroll/zoom acidental durante a partida).
+      if (!doc.getElementById('btnInstallApp')) res.issues.push('botao instalar app ausente');
+      var hudLayer = doc.getElementById('hudLayer');
+      if (hudLayer && win.getComputedStyle(hudLayer).touchAction !== 'none') res.issues.push('hudLayer sem touch-action none');
       // Painel JOGAR redistribuído: sem buraco abaixo do ENTRAR e cards maiores.
       var enterEl = doc.getElementById('btnStartMatch');
       var pbEl = doc.querySelector('[data-lobby-body="play"]');

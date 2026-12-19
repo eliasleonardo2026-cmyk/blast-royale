@@ -2590,6 +2590,7 @@ function netGuestRematch() {
   net.hold = false; net.connected = true;
   match.ended = false; match.paused = false; match.running = true;
   match.humanRank = 12; match.lastDeath = null; match.hitFlash = 0;
+  wakeLockSync();
   match.humanSurvived = null; match.elapsedTime = 0;
   bombs = []; explosions = []; powerups = []; particles = []; floatingLabels = [];
   cryoTiles = new Map(); activeAirdrop = null; smokeZones = [];
@@ -5847,6 +5848,23 @@ window.onload = function () {
 
     // 🔁 REJOIN: verifica se há código de sala na URL ou localStorage para recuperar partida
     checkRejoin();
+
+    // 📲 PWA no celular: captura o convite de instalação (Android/Chrome) e
+    // só então mostra o botão em Ajustes. No iOS use "Adicionar à Tela de
+    // Início" pelo menu do Safari (o sistema não expõe esse convite).
+    if ('onbeforeinstallprompt' in window) {
+      window.addEventListener('beforeinstallprompt', (e) => {
+        e.preventDefault();
+        window.__pwaInstallEvt = e;
+        const grp = document.getElementById('setAppGroup');
+        if (grp) grp.style.display = '';
+      });
+      window.addEventListener('appinstalled', () => {
+        window.__pwaInstallEvt = null;
+        const grp = document.getElementById('setAppGroup');
+        if (grp) grp.style.display = 'none';
+      });
+    }
 
     // Avisar o oponente online quando o jogador local sai/volta ao foco da tela.
     document.addEventListener('visibilitychange', () => {

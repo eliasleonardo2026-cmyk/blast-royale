@@ -1,7 +1,7 @@
 // Checagem rápida de integridade UTF-8 + versão dos arquivos-chave.
 'use strict';
 const fs = require('fs');
-const V = 179;
+const V = 180;
 const checks = [
   ['index.html', ['PT \u{1F1E7}\u{1F1F7}', 'EN \u{1F1FA}\u{1F1F8}', '?v=' + V, 'js/core.js?v=' + V]],
   ['sw.js', ['APP_VERSION = ' + V, './js/core.js']],

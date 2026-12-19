@@ -434,6 +434,31 @@ function buildDuelLayout(mapDef, portalSet) {
   if (!reach.has(`${SPAWN_P2.c},${SPAWN_P2.r}`)) carveCorridor(center, SPAWN_P2);
 }
 
+/* ========================================================================
+   📱 MOBILE QoL (v180): tela ACESA durante a partida (Wake Lock) + haptics
+   nos momentos que importam. Tudo degrada em silêncio — iOS sem vibrate e
+   navegador sem wake lock continuam jogando normal.
+   ======================================================================== */
+const wakeLock = { sentinel: null, want: false };
+async function wakeLockRequest() {
+  if (!('wakeLock' in navigator) || wakeLock.sentinel) return;
+  try {
+    wakeLock.sentinel = await navigator.wakeLock.request('screen');
+    wakeLock.sentinel.addEventListener('release', () => { wakeLock.sentinel = null; });
+  } catch (e) { /* sem suporte/permissão: segue o jogo */ }
+}
+function wakeLockSync() {
+  const want = !!(match.running && !match.demoMode && !match.ended && document.visibilityState === 'visible');
+  wakeLock.want = want;
+  if (want) wakeLockRequest();
+  else if (wakeLock.sentinel) {
+    const s = wakeLock.sentinel;
+    wakeLock.sentinel = null;
+    try { s.release(); } catch (e) {}
+  }
+}
+document.addEventListener('visibilitychange', () => wakeLockSync());
+
 function initArena(isDemo = false, modeId = null, mapId = null) {
   if (typeof stopEliminationFlow === 'function') stopEliminationFlow();
   if (typeof stopEliminationSpectate === 'function') stopEliminationSpectate();
@@ -452,6 +477,7 @@ function initArena(isDemo = false, modeId = null, mapId = null) {
   else if (!cfg.grid && GRID_SIZE !== 35) applyGridSize(35);
   match.mode = cfg.id; match.mapId = mapDef.id; match.theme = mapDef;
   match.demoMode = isDemo; match.running = true; match.ended = false;
+  wakeLockSync();
   // Partida real começa travada até a contagem terminar. Offline roda a
   // contagem local; online espera o estado autoritativo do servidor.
   if (!isDemo && cfg.id !== 'TUTORIAL') {
@@ -1102,6 +1128,8 @@ function eliminateFighter(victim, killer, isStorm = false, cause = null) {
   if (victim.isHuman) {
     match.humanRank = aliveAfterDeath + 1;
     match.humanSurvived = match.elapsedTime;
+    // 📱 Derrubada do jogador: vibração curta e marcante (só fora do lobby).
+    if (!match.demoMode && isMyFighter(victim)) haptic(90);
     match.lastDeath = {
       storm: !!isStorm,
       self: !isStorm && killer === victim,
@@ -2969,6 +2997,7 @@ function endMatch(win, isTeamMode = false, opts = {}) {
   const shouldRecord = opts.record !== false;
   if (!shouldRecord) match.lastXp = 0;
   match.ended = true; match.running = false; match.shake = 0;
+  wakeLockSync();
   // 📊 Telemetria: fim de partida (usa winner/human declarados logo abaixo)
   setTimeout(() => {
     const w = fighters.find(f => f.alive) || null;
@@ -2991,6 +3020,8 @@ function endMatch(win, isTeamMode = false, opts = {}) {
   const ownerWon = match.mode === 'DUEL'
     ? !!win
     : (isTeamMode ? !!win : (!!winner && winner === human));
+  // 📱 Fim de partida: vibração de vitória (padrão curto) / derrota (longa).
+  if (!match.demoMode) haptic(ownerWon ? [36, 46, 36] : 140);
   const competitive = isCompetitiveEnd();
   // Confronto da chave não soma pontos de Liga: a tabela já definiu o G8 e
   // o mata-mata é eliminatório (só troféus/estatísticas contam).
@@ -3229,6 +3260,7 @@ function leaveMatchToLobby() {
   renderSkins();
   refreshLobbyScreens();
   match.running = false; match.ended = false; match.paused = false; match.pausedByRotate = false;
+  wakeLockSync();
   duel.active = false; duel.over = false; duel.roundOver = false; duel.roundTimer = 0;
   clearTimeout(duel.bannerTimer);
   const banner = document.getElementById('duelBanner');

@@ -1325,10 +1325,16 @@ const GRAPHICS_PRESETS = {
   high:   { label: 'Alto',  labelEn: 'High',   dprCap: 2,   scaleCap: 1,    scaleMin: 0.6,  particles: 1,    trailCap: 220, glow: true,  ambience: true },
   ultra:  { label: 'Ultra', labelEn: 'Ultra',  dprCap: 2.5, scaleCap: 1,    scaleMin: 0.7,  particles: 1.4,  trailCap: 300, glow: true,  ambience: true }
 };
+// 📱 Celulares fracos (pouca RAM ou poucos núcleos) já nascem no preset
+// "Baixo"; o resto do celular fica no "Médio". Dá pra subir em Ajustes > Tela.
+const IS_LOW_END_TOUCH = IS_TOUCH && (
+  (Number(navigator.deviceMemory) && Number(navigator.deviceMemory) <= 2) ||
+  (Number(navigator.hardwareConcurrency) && Number(navigator.hardwareConcurrency) <= 3)
+);
 const DEFAULT_SETTINGS = {
   volume: 80, music: 35, vibration: true, shake: true, reduceMotion: false,
   joySize: 112, joyOpacity: 80, deadzone: 22, showFps: false,
-  graphics: IS_TOUCH ? 'medium' : 'high',
+  graphics: IS_TOUCH ? (IS_LOW_END_TOUCH ? 'low' : 'medium') : 'high',
   highContrast: false, daltonism: 'none' // none | protanopia | deuteranopia | tritanopia
 };
 const settings = { ...DEFAULT_SETTINGS };
@@ -1347,7 +1353,7 @@ function loadSettings() {
     const mq = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)');
     settings.reduceMotion = !!(mq && mq.matches);
   }
-  if (!GRAPHICS_PRESETS[settings.graphics]) settings.graphics = IS_TOUCH ? 'medium' : 'high';
+  if (!GRAPHICS_PRESETS[settings.graphics]) settings.graphics = IS_TOUCH ? (IS_LOW_END_TOUCH ? 'low' : 'medium') : 'high';
 }
 
 function saveSettings() { savePrefs({ settings: { ...settings } }); }

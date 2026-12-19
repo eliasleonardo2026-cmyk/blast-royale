@@ -1659,3 +1659,11 @@ button.road-status.claim:active { transform: scale(0.94); }
 
 /* Temporada da Tabela: pontos negativos em vermelho. */
 .league-pts.neg { color: #fca5a5; }
+
+/* ============ 📱 MOBILE-FIRST (v180) ============ */
+/* Em celular/tablet, backdrop-filter é o efeito de GPU mais caro do CSS:
+   vira vidro fosco sólido — quase igual no olho e MUITO mais leve. */
+@media (hover: none), (pointer: coarse) {
+  [class*="backdrop-blur"] { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+  * { -webkit-tap-highlight-color: transparent; }
+}
