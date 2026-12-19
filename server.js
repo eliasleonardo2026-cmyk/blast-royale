@@ -162,20 +162,25 @@ const MIME = {
 
 /* Pastas e arquivos internos que nunca devem ser servidos ao navegador. */
 const BLOCKED_DIRS = new Set([
-  'node_modules', 'data', 'api', '_backup-v6', 'neon-rivals',
-  '.git', '.screenshots', '.trae-html-share-packages', '.vercel'
+  'node_modules', 'data', 'api', '_backup-v6', 'backup-v160-lobby', 'neon-rivals',
+  'tools', 'art-recon', '.git', '.screenshots', '.trae-html-share-packages', '.vercel'
 ]);
 const BLOCKED_FILES = new Set([
-  'server.js', 'package.json', 'package-lock.json', 'vercel.json',
+  'server.js', 'arena-server.js', 'sa.json', 'package.json', 'package-lock.json', 'vercel.json',
   'dockerfile', 'procfile', 'render.yaml', 'readme-servidor.md',
-  'deploy.md', 'tailwind.config.cjs', 'tailwind.input.css'
+  'deploy.md', 'firebase-ranking.md', 'tailwind.config.cjs', 'tailwind.input.css',
+  'test-ranking-rules.js'
 ]);
 function isBlockedStatic(segments) {
   if (!segments.length) return false;
   // Case-insensitive: no Windows o fs é case-insensitive, então /Data/... ou
   // /Node_Modules/... alcançariam a mesma pasta. Normaliza antes de comparar.
   if (segments.some(s => BLOCKED_DIRS.has(s.toLowerCase()) || s.startsWith('.'))) return true;
-  return BLOCKED_FILES.has(segments[segments.length - 1].toLowerCase());
+  const fileName = segments[segments.length - 1].toLowerCase();
+  if (BLOCKED_FILES.has(fileName)) return true;
+  // Bloqueia qualquer arquivo de credencial, segredo ou script de servidor/build
+  if (/\.(json|key|pem|env|sh|bat|md)$/i.test(fileName)) return true;
+  return false;
 }
 
 /* Compressão sob demanda com cache em memória (um binário por arquivo). */
@@ -342,20 +347,32 @@ try {
     try { adminModule = require('/root/cleanup/node_modules/firebase-admin'); } catch (e2) {}
   }
   if (adminModule) {
-    const saPath = [
-      path.join(__dirname, 'sa.json'),
-      '/root/jogo/sa.json',
-      '/root/cleanup/sa.json'
-    ].find(p => fs.existsSync(p));
-    if (saPath) {
-      const sa = JSON.parse(fs.readFileSync(saPath, 'utf8'));
+    let sa = null;
+    if (process.env.FIREBASE_SERVICE_ACCOUNT) {
+      try {
+        sa = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
+      } catch (e) {
+        try { sa = JSON.parse(Buffer.from(process.env.FIREBASE_SERVICE_ACCOUNT, 'base64').toString('utf8')); } catch (e2) {}
+      }
+    }
+    if (!sa) {
+      const saPath = [
+        path.join(__dirname, 'sa.json'),
+        '/root/jogo/sa.json',
+        '/root/cleanup/sa.json'
+      ].find(p => fs.existsSync(p));
+      if (saPath) {
+        try { sa = JSON.parse(fs.readFileSync(saPath, 'utf8')); } catch (e) {}
+      }
+    }
+    if (sa) {
       const adminApp = adminModule.apps && adminModule.apps.length
         ? adminModule.app()
         : adminModule.initializeApp({ credential: adminModule.credential.cert(sa) });
       adminDb = adminApp.firestore();
-      console.log('  🔥 Firebase Admin conectado com sucesso ao Firestore (' + sa.project_id + ')');
+      console.log('  🔥 Firebase Admin conectado com sucesso ao Firestore (' + (sa.project_id || 'ok') + ')');
     } else {
-      console.warn('  ⚠️ Arquivo sa.json não encontrado para Firebase Admin');
+      console.warn('  ⚠️ Credenciais do Firebase Admin não encontradas (sa.json ou env FIREBASE_SERVICE_ACCOUNT)');
     }
   } else {
     console.warn('  ⚠️ Módulo firebase-admin não encontrado');
@@ -650,6 +667,12 @@ if (!ADMIN_KEY) {
     console.warn('[ADMIN] não consegui salvar a chave em data/admin-key.txt:', e && e.message);
   }
 }
+
+/* Segredo interno para tickets anti-cheat e tokens de sessão do admin */
+const SERVER_SECRET = process.env.SERVER_SECRET || crypto.createHmac('sha256', ADMIN_KEY || 'blast').update('blast-server-secret-salt').digest('hex');
+const lastOfflineByUid = new Map();
+const usedOfflineTickets = new Set();
+
 
 
 // ---------------------------------------------------------------------------
@@ -1987,6 +2010,17 @@ async function handleApi(req, res, url) {
     return sendJson(res, 200, { ok: true });
   }
 
+  // Emite ticket assinado de partida offline (anti-cheat: valida início e fim)
+  if (parts[1] === 'ranked' && parts[2] === 'offline' && parts[3] === 'ticket' && req.method === 'POST') {
+    if (!rateLimit('ranked-ticket:' + ip, 60, 60000)) return sendJson(res, 429, { ok: false, error: 'rate-limited' });
+    const body = await readBody(req);
+    const uid = String((body && body.uid) || '').trim().slice(0, 64);
+    const now = Date.now();
+    const sig = crypto.createHmac('sha256', SERVER_SECRET).update(`${uid}|${now}`).digest('hex').slice(0, 32);
+    const ticket = `${now.toString(36)}.${sig}`;
+    return sendJson(res, 200, { ok: true, ticket, issuedAt: now });
+  }
+
   // Partida OFFLINE contra bots: o cliente só informa a colocação final; o
   // servidor calcula e grava os pontos (fonte única) com idempotência.
   if (parts[1] === 'ranked' && parts[2] === 'offline' && req.method === 'POST') {
@@ -2007,6 +2041,41 @@ async function handleApi(req, res, url) {
       console.warn('[RANK_SKIP]', { roomId: 'offline', uid: ident.uid, nome: body.name, motivo: 'uidMismatch' });
       return sendJson(res, 403, { ok: false, error: 'uid-mismatch' });
     }
+
+    // 🛡️ ANTI-CHEAT: impede envio em sequência rápida (< 18s) e vitórias instantâneas
+    const now = Date.now();
+    const lastSub = lastOfflineByUid.get(ident.uid) || 0;
+    if (now - lastSub < 18000) {
+      console.warn('[RANK_CHEAT_THROTTLE]', { uid: ident.uid, intervalMs: now - lastSub });
+      return sendJson(res, 429, { ok: false, error: 'match-too-fast' });
+    }
+    const duration = Number(body.duration);
+    if (Number.isFinite(duration) && placement === 1 && duration < 18) {
+      console.warn('[RANK_CHEAT_DURATION]', { uid: ident.uid, placement, duration });
+      return sendJson(res, 400, { ok: false, error: 'impossible-duration' });
+    }
+    if (body.ticket) {
+      const tStr = String(body.ticket);
+      if (usedOfflineTickets.has(tStr)) {
+        return sendJson(res, 400, { ok: false, error: 'ticket-already-used' });
+      }
+      const [tsHex, sig] = tStr.split('.');
+      const issuedAt = parseInt(tsHex || '0', 36);
+      if (!issuedAt || now - issuedAt > 1800000) {
+        return sendJson(res, 400, { ok: false, error: 'ticket-expired' });
+      }
+      const expectedSigWithUid = crypto.createHmac('sha256', SERVER_SECRET).update(`${ident.uid}|${issuedAt}`).digest('hex').slice(0, 32);
+      const expectedSigGeneric = crypto.createHmac('sha256', SERVER_SECRET).update(`|${issuedAt}`).digest('hex').slice(0, 32);
+      if (sig !== expectedSigWithUid && sig !== expectedSigGeneric) {
+        return sendJson(res, 403, { ok: false, error: 'invalid-ticket' });
+      }
+      if (now - issuedAt < 18000 && placement === 1) {
+        return sendJson(res, 400, { ok: false, error: 'match-too-fast' });
+      }
+      usedOfflineTickets.add(tStr);
+      if (usedOfflineTickets.size > 3000) usedOfflineTickets.clear();
+    }
+    lastOfflineByUid.set(ident.uid, now);
     const name = sanitizeName(body.name, ident.uid.slice(0, 6));
     const key = ident.uid + '|' + matchId;
     const prev = offlineRankedSeen.get(key);
@@ -2125,6 +2194,41 @@ async function handleApi(req, res, url) {
       onlineNames: online.names,
       prizes: CHAMP_PRIZES
     });
+  }
+
+  // Redefinir o torneio (limpa seeds congeladas, vencedores e salas da chave)
+  if (parts[1] === 'bracket' && parts[2] === 'reset' && req.method === 'POST') {
+    const period = bracketPeriodKey();
+    const st = bracketPeriods.get(period);
+    if (st) {
+      st.seeds = null;
+      st.seedUids = null;
+      st.frozenAt = 0;
+      st.frozenBy = null;
+      st.winners = {};
+      st.claims = {};
+    }
+    bracketResults.clear();
+    bracketRooms.clear();
+    bracketQueue.clear();
+    bracketDiskFlush();
+    console.log('[BRACKET_RESET] Torneio redefinido para o período:', period);
+    return sendJson(res, 200, { ok: true, reset: true, period });
+  }
+
+  // Cadastro de chave Pix do jogador
+  if (parts[1] === 'profile' && parts[2] === 'pix' && req.method === 'POST') {
+    const body = await readBody(req);
+    const pix = String((body && body.pix) || '').trim().slice(0, 140);
+    const ident = await verifyIdentity(body);
+    if (ident && ident.uid && adminDb) {
+      try {
+        await adminDb.collection('users').doc(ident.uid).set({ pix, pixUpdatedAt: new Date() }, { merge: true });
+      } catch (e) {
+        console.warn('[PIX_SAVE_FIRESTORE]', e && e.message);
+      }
+    }
+    return sendJson(res, 200, { ok: true, pix });
   }
 
   if (parts[1] === 'bracket' && parts[2] === 'join' && req.method === 'POST') {
@@ -2481,14 +2585,164 @@ async function handleApi(req, res, url) {
 }
 
 /* ---------------------------- ESTÁTICOS ------------------------------- */
-/* Painel do organizador: /admin?key=CHAVE — estatísticas por dia (partidas,
-   jogadores únicos, novos) + Top da temporada. HTML simples, sem dependência. */
-function serveAdmin(req, res, url) {
-  if (req.method !== 'GET' && req.method !== 'HEAD') return sendText(res, 405, 'Method not allowed');
-  const key = String(url.searchParams.get('key') || '');
-  if (!ADMIN_KEY || key !== ADMIN_KEY) {
-    return sendText(res, 403, 'Acesso negado. Use /admin?key=SUA_CHAVE (a chave está em data/admin-key.txt no servidor).');
+/* ---------------------------- PAINEL ADMIN ---------------------------- */
+function parseCookies(req) {
+  const list = {};
+  const rc = req.headers.cookie;
+  if (!rc) return list;
+  rc.split(';').forEach(c => {
+    const parts = c.split('=');
+    const name = parts.shift().trim();
+    if (name) list[name] = decodeURIComponent(parts.join('='));
+  });
+  return list;
+}
+
+function getAdminToken() {
+  return crypto.createHmac('sha256', SERVER_SECRET).update('admin:' + (ADMIN_KEY || '')).digest('hex');
+}
+
+function readRawBody(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', chunk => {
+      size += chunk.length;
+      if (size > 64 * 1024) { reject(new Error('body-too-large')); req.destroy(); return; }
+      chunks.push(chunk);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+
+function renderAdminLogin(res, errorMsg = '') {
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const html = `<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Blast Royale — Login Admin</title>
+<style>
+  body { background:#0b0f19; color:#e2e8f0; font:14px/1.5 system-ui, sans-serif; display:flex; align-items:center; justify-content:center; min-height:100vh; margin:0; padding:16px; box-sizing:border-box; }
+  .box { background:#0f172a; border:1px solid #1e293b; border-radius:16px; padding:28px 32px; width:100%; max-width:360px; box-shadow:0 20px 25px -5px rgba(0,0,0,0.5); }
+  h1 { font-size:18px; color:#34d399; margin:0 0 8px; }
+  p { font-size:12px; color:#64748b; margin:0 0 18px; }
+  input { width:100%; background:#1e293b; border:1px solid #334155; border-radius:8px; padding:10px 12px; color:#fff; font-size:14px; box-sizing:border-box; margin-bottom:14px; }
+  input:focus { outline:none; border-color:#34d399; }
+  button { width:100%; background:#059669; color:#fff; border:none; border-radius:8px; padding:10px; font-weight:bold; cursor:pointer; font-size:14px; transition:background .15s; }
+  button:hover { background:#10b981; }
+  .err { background:#450a0a; border:1px solid #991b1b; color:#fca5a5; padding:8px 12px; border-radius:8px; font-size:12px; margin-bottom:14px; }
+</style></head>
+<body>
+  <div class="box">
+    <h1>🔐 Painel do Organizador</h1>
+    <p>Acesso restrito. A chave fica em data/admin-key.txt no servidor.</p>
+    ${errorMsg ? `<div class="err">${esc(errorMsg)}</div>` : ''}
+    <form method="POST" action="/admin">
+      <input type="password" name="key" placeholder="Chave de acesso" required autofocus autocomplete="current-password" />
+      <button type="submit">Entrar no Painel</button>
+    </form>
+  </div>
+</body></html>`;
+  res.writeHead(200, {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Cache-Control': 'no-store',
+    ...SECURITY_HEADERS
+  });
+  res.end(html);
+}
+
+/* Painel do organizador: /admin — agora protegido com cookie HttpOnly e formulário seguro.
+   Evita vazamento da chave em URLs, histórico e logs de proxy. */
+async function serveAdmin(req, res, url) {
+  // Logout
+  if (url.searchParams.get('action') === 'logout') {
+    res.writeHead(302, {
+      'Location': '/admin',
+      'Set-Cookie': 'blast_admin_session=; HttpOnly; SameSite=Strict; Path=/admin; Max-Age=0',
+      'Cache-Control': 'no-store'
+    });
+    return res.end();
   }
+
+  // Redefinir Torneio / Mata-mata via admin
+  if (url.searchParams.get('action') === 'reset_bracket') {
+    const cookies = parseCookies(req);
+    const authHeader = String(req.headers.authorization || '');
+    const hasValidCookie = cookies.blast_admin_session && cookies.blast_admin_session === getAdminToken();
+    const hasValidHeader = authHeader.startsWith('Bearer ') && authHeader.slice(7).trim() === ADMIN_KEY;
+    if (hasValidCookie || hasValidHeader) {
+      const period = bracketPeriodKey();
+      const st = bracketPeriods.get(period);
+      if (st) {
+        st.seeds = null;
+        st.seedUids = null;
+        st.frozenAt = 0;
+        st.frozenBy = null;
+        st.winners = {};
+        st.claims = {};
+      }
+      bracketResults.clear();
+      bracketRooms.clear();
+      bracketQueue.clear();
+      bracketDiskFlush();
+      console.log('[ADMIN] Torneio redefinido via painel:', period);
+      res.writeHead(302, { 'Location': '/admin?reset=ok', 'Cache-Control': 'no-store' });
+      return res.end();
+    }
+  }
+
+  // Login via POST (formulário ou JSON)
+  if (req.method === 'POST') {
+    let submittedKey = '';
+    try {
+      const raw = await readRawBody(req);
+      try {
+        const parsed = JSON.parse(raw);
+        submittedKey = String(parsed.key || '').trim();
+      } catch (e) {
+        const params = new URLSearchParams(raw);
+        submittedKey = String(params.get('key') || '').trim();
+      }
+    } catch (e) {}
+
+    if (ADMIN_KEY && submittedKey === ADMIN_KEY) {
+      res.writeHead(302, {
+        'Location': '/admin',
+        'Set-Cookie': `blast_admin_session=${getAdminToken()}; HttpOnly; SameSite=Strict; Path=/admin; Max-Age=86400`,
+        'Cache-Control': 'no-store'
+      });
+      return res.end();
+    }
+    return renderAdminLogin(res, 'Chave incorreta. Verifique data/admin-key.txt no servidor.');
+  }
+
+  if (req.method !== 'GET' && req.method !== 'HEAD') return sendText(res, 405, 'Method not allowed');
+
+  // Suporte legado a ?key=... mas limpa da URL imediatamente via redirecionamento 302 + Cookie HttpOnly
+  const keyParam = String(url.searchParams.get('key') || '').trim();
+  if (keyParam) {
+    if (ADMIN_KEY && keyParam === ADMIN_KEY) {
+      res.writeHead(302, {
+        'Location': '/admin',
+        'Set-Cookie': `blast_admin_session=${getAdminToken()}; HttpOnly; SameSite=Strict; Path=/admin; Max-Age=86400`,
+        'Cache-Control': 'no-store'
+      });
+      return res.end();
+    }
+    return renderAdminLogin(res, 'Chave inválida fornecida na URL.');
+  }
+
+  // Validação de sessão por Cookie ou Authorization Bearer
+  const cookies = parseCookies(req);
+  const authHeader = String(req.headers.authorization || '');
+  const hasValidCookie = cookies.blast_admin_session && cookies.blast_admin_session === getAdminToken();
+  const hasValidHeader = authHeader.startsWith('Bearer ') && authHeader.slice(7).trim() === ADMIN_KEY;
+  if (!hasValidCookie && !hasValidHeader) {
+    return renderAdminLogin(res);
+  }
+
+  // Dashboard autenticado
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const today = statsStore.days[statsDayKey()] || { matches: 0, online: 0, bots: 0, uids: 0, newUids: 0 };
   const days = Object.keys(statsStore.days).sort().reverse().slice(0, 21);
@@ -2509,7 +2763,10 @@ function serveAdmin(req, res, url) {
 <title>Blast Royale — Painel</title>
 <style>
   body { background:#0b0f19; color:#e2e8f0; font:14px/1.5 system-ui, sans-serif; margin:0; padding:20px; }
-  h1 { font-size:20px; margin:0 0 4px; color:#34d399; }
+  .header { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:4px; }
+  h1 { font-size:20px; margin:0; color:#34d399; }
+  .btn-logout { color:#f87171; font-size:12px; text-decoration:none; padding:5px 12px; border:1px solid #7f1d1d; border-radius:8px; background:#450a0a; font-weight:600; transition:background .15s; }
+  .btn-logout:hover { background:#7f1d1d; }
   h2 { font-size:15px; margin:26px 0 8px; color:#94a3b8; text-transform:uppercase; letter-spacing:.06em; }
   .cards { display:flex; flex-wrap:wrap; gap:10px; margin-top:14px; }
   .card { background:#0f172a; border:1px solid #1e293b; border-radius:12px; padding:12px 16px; min-width:130px; }
@@ -2520,7 +2777,13 @@ function serveAdmin(req, res, url) {
   th { color:#64748b; font-size:11px; text-transform:uppercase; }
   .muted { color:#475569; font-size:12px; margin-top:20px; }
 </style></head><body>
-<h1>💥 Blast Royale — Painel</h1>
+<div class="header">
+  <h1>💥 Blast Royale — Painel</h1>
+  <div style="display:flex; align-items:center; gap:8px;">
+    <a href="/admin?action=reset_bracket" onclick="return confirm('Deseja realmente zerar o mata-mata e agendamentos deste mês?')" style="color:#fcd34d; font-size:12px; text-decoration:none; padding:5px 12px; border:1px solid #78350f; border-radius:8px; background:#451a03; font-weight:600;">🔄 Resetar Torneio</a>
+    <a href="/admin?action=logout" class="btn-logout">Sair 🚪</a>
+  </div>
+</div>
 <div class="muted">Atualizado em ${new Date().toISOString()} · reinicia os contadores do dia à meia-noite (BRT)</div>
 <div class="cards">
   <div class="card"><b>${today.matches || 0}</b><span>Partidas hoje</span></div>
@@ -2533,7 +2796,7 @@ function serveAdmin(req, res, url) {
 <table><tr><th>Dia</th><th>Partidas</th><th>Online</th><th>Bots</th><th>Jogadores</th><th>Novos</th></tr>${dayRows || '<tr><td colspan="6">Sem dados ainda.</td></tr>'}</table>
 <h2>🏆 Top da temporada (G8 do mês)</h2>
 <table><tr><th>#</th><th>Jogador</th><th>PTS do mês</th><th>V</th><th>D</th></tr>${seasonRows || '<tr><td colspan="5">Sem partidas pontuadas ainda.</td></tr>'}</table>
-<div class="muted">Dica: abra esta página no celular e adicione aos favoritos. Mantenha a chave só pra você.</div>
+<div class="muted">Sessão protegida por cookie HttpOnly. A chave nunca fica visível na URL.</div>
 </body></html>`;
   res.writeHead(200, {
     'Content-Type': 'text/html; charset=utf-8',
@@ -2635,7 +2898,12 @@ const server = http.createServer((req, res) => {
   try { url = new URL(req.url, `http://${req.headers.host || 'localhost'}`); }
   catch (err) { return sendText(res, 400, 'Bad request'); }
 
-  if (url.pathname === '/admin') return serveAdmin(req, res, url);
+  if (url.pathname === '/admin') {
+    serveAdmin(req, res, url).catch(err => {
+      sendText(res, 500, 'Admin error: ' + (err && err.message));
+    });
+    return;
+  }
 
   if (url.pathname.startsWith('/api/')) {
     handleApi(req, res, url).catch(err => {

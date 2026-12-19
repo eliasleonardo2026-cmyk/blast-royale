@@ -275,7 +275,14 @@ body.spectating #floatingJoystickContainer { display: none !important; }
 .schedule-actions { display: flex; gap: 0.35rem; }
 .schedule-propose { flex: 1; padding: 0.6rem; border-radius: 0.65rem; background: #1e293b; border: 1px solid #475569; color: #e2e8f0; font-size: 0.58rem; font-weight: 800; letter-spacing: 0.05em; cursor: pointer; }
 .schedule-accept { flex: 1; padding: 0.6rem; border-radius: 0.65rem; background: linear-gradient(90deg, #10b981, #2dd4bf); border: none; color: #04140f; font-size: 0.58rem; font-weight: 800; letter-spacing: 0.05em; cursor: pointer; }
+.schedule-clear { flex: 1; padding: 0.6rem; border-radius: 0.65rem; background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.4); color: #fca5a5; font-size: 0.58rem; font-weight: 800; letter-spacing: 0.05em; cursor: pointer; transition: background .15s; }
+.schedule-clear:hover { background: rgba(239, 68, 68, 0.28); color: #fff; }
 .schedule-status { min-height: 1.1rem; font-size: 0.58rem; font-weight: 700; color: #fbbf24; text-align: center; }
+
+.champ-toolbar { margin: 0.5rem 0; }
+.bracket-reset-btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.3rem; padding: 0.45rem 0.8rem; border-radius: 0.7rem; background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.35); color: #fca5a5; font-size: 0.62rem; font-weight: 800; letter-spacing: 0.04em; cursor: pointer; transition: transform .12s, background .15s; }
+.bracket-reset-btn:hover { background: rgba(239, 68, 68, 0.25); color: #fff; }
+.bracket-reset-btn:active { transform: scale(0.97); }
 
 /* ---------- Loja visual ---------- */
 .shop-panel { display: flex; flex-direction: column; gap: 0.6rem; background: rgba(2, 6, 23, 0.55); border: 1px solid #1e293b; border-radius: 1rem; padding: 0.7rem; }

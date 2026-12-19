@@ -416,6 +416,15 @@ const GameState = (() => {
     const p = state.profile;
     if (!p.nick && remote.nick) p.nick = String(remote.nick).trim().slice(0, 15);
     if (remote.avatar) p.avatar = remote.avatar;
+    // Chave Pix: adota a nuvem sempre que houver valor válido (sobrevive à
+    // troca de aparelho) e espelha no localStorage para o auto-preenchimento.
+    if (remote.pix && typeof remote.pix === 'string') {
+      const pixVal = remote.pix.trim().slice(0, 140);
+      if (pixVal) {
+        p.pix = pixVal;
+        try { localStorage.setItem('blast-pix-key', pixVal); } catch (e) {}
+      }
+    }
     // Tutorial: se a nuvem diz que já fez, marca localmente
     if (remote.tutorialDone) prefs.tutorialDone = true;
     if (remote.competitive && typeof remote.competitive === 'object') {
@@ -983,6 +992,38 @@ const GameState = (() => {
     save();
     return sched;
   }
+  function clearSchedule(id) {
+    if (state.bracket && state.bracket.schedules && state.bracket.schedules[id]) {
+      delete state.bracket.schedules[id];
+      save();
+      return true;
+    }
+    return false;
+  }
+  function resetBracket() {
+    if (!state.bracket) state.bracket = {};
+    state.bracket.schedules = {};
+    state.bracket.results = {};
+    state.bracket.live = {};
+    state.champSeeds = null;
+    save();
+    return true;
+  }
+  function getPixKey() {
+    if (state.profile && state.profile.pix) return state.profile.pix;
+    try { return localStorage.getItem('blast-pix-key') || ''; } catch (e) { return ''; }
+  }
+  function setPixKey(pix) {
+    const clean = String(pix || '').trim().slice(0, 140);
+    if (!state.profile) state.profile = {};
+    state.profile.pix = clean;
+    try {
+      if (clean) localStorage.setItem('blast-pix-key', clean);
+      else localStorage.removeItem('blast-pix-key');
+    } catch (e) {}
+    save();
+    return clean;
+  }
   function isLive(id) { return !!state.bracket.live[id]; }
   function setLive(id, on) { if (on) state.bracket.live[id] = true; else delete state.bracket.live[id]; save(); }
   function getBracketResult(id) { return (state.bracket.results && state.bracket.results[id]) || null; }
@@ -1078,7 +1119,8 @@ const GameState = (() => {
     validateNick, setLeague, mergeRemoteProfile, cloudPayload,
     trophyRank, ensureCopa, claimCopaReward, claimChampReward, weekKey, monthKey,
     masteryInfo, addMastery, trophyRoadList, trophyRoadClaimable, claimTrophyRoad,
-    claimDaily, getSchedule, proposeSchedule, acceptSchedule, nextOccurrence,
+    claimDaily, getSchedule, proposeSchedule, acceptSchedule, clearSchedule, resetBracket, nextOccurrence,
+    getPixKey, setPixKey,
     isLive, setLive, countdownText,
     getBracketResult, setBracketResult,
     getChampSeeds, setChampSeeds,

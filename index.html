@@ -4,10 +4,10 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
 <title>Blast Royale — Tactical Bomb Arena</title>
-<link rel="stylesheet" href="tailwind.css?v=181" />
-<link rel="stylesheet" href="style.css?v=181" />
-<link rel="stylesheet" href="ui-extra.css?v=181" />
-<link rel="stylesheet" href="lobby-mobile.css?v=181" />
+<link rel="stylesheet" href="tailwind.css?v=182" />
+<link rel="stylesheet" href="style.css?v=182" />
+<link rel="stylesheet" href="ui-extra.css?v=182" />
+<link rel="stylesheet" href="lobby-mobile.css?v=182" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,600;0,700;1,700&family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
@@ -478,6 +478,7 @@
           <button id="btnLobbySocial" type="button" class="lobby-icon-btn" title="Chat" aria-label="Chat">💬</button>
           <button id="btnLobbySettings" type="button" class="lobby-icon-btn" title="Ajustes" aria-label="Ajustes">⚙️</button>
           <button id="btnLobbyFullscreen" type="button" class="lobby-icon-btn" title="Tela cheia" aria-label="Tela cheia">⛶</button>
+          <button id="btnMobilePix" type="button" class="lobby-icon-btn" title="Chave Pix" aria-label="Chave Pix">💰</button>
           <button id="btnLobbyLang" type="button" class="lobby-icon-btn lobby-lang-btn" title="Idioma"><span id="lobbyLangLabel">PT</span></button>
         </div>
         <span id="lobbyTopTrophies" class="lobby-top-trophies" title="Troféus">🏆 <b>0</b></span>
@@ -493,6 +494,7 @@
       <span id="modeBadge" class="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-400 font-display font-bold text-[10px] tracking-wider whitespace-nowrap overflow-hidden text-ellipsis">BATTLE ROYALE • 16 LUTADORES</span>
       <span id="modeTime" class="px-2 py-1 rounded-lg bg-slate-800/60 border border-slate-700 text-slate-300 font-display font-bold text-[10px] tracking-wider whitespace-nowrap">≈ 4–6 min</span>
       <div class="flex items-center gap-1.5 shrink-0">
+        <button id="btnHeaderPix" type="button" title="Cadastrar Chave Pix" class="w-8 h-8 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-sm active:scale-90 transition font-bold" aria-label="Chave Pix">💰</button>
         <button id="btnOpenSocial" type="button" title="Mensagens e Amigos" class="w-8 h-8 rounded-lg bg-slate-800 border border-slate-700 text-sm active:scale-90 transition" onclick="if(window.SocialUI)SocialUI.open()">💬<span id="socialBadge" class="social-badge hidden"></span></button>
         <button id="btnAchievements" type="button" title="Conquistas" class="w-8 h-8 rounded-lg bg-slate-800 border border-slate-700 text-sm active:scale-90 transition">🏆</button>
         <button id="btnOpenSettings" type="button" title="Ajustes" class="w-8 h-8 rounded-lg bg-slate-800 border border-slate-700 text-sm active:scale-90 transition">⚙️</button>
@@ -719,6 +721,9 @@
             </div>
             <div id="champPrizeNoteTxt" class="champ-banner-note">Prêmios via Pix • acumuláveis • combinação de resultado = desclassificação</div>
             <button id="btnChampClaim" type="button" class="champ-claim-btn hidden" data-i18n="champClaimOpen">💰 RESGATAR PRÊMIO</button>
+          </div>
+          <div class="champ-toolbar flex flex-wrap items-center justify-between gap-2 my-2">
+            <button id="btnResetBracket" type="button" class="bracket-reset-btn" data-i18n="bracketResetBtn" title="Redefinir confrontos e agendamentos">🔄 REDEFINIR TORNEIO</button>
           </div>
           <div class="champ-count-row"><span id="champCountdown" class="champ-count"></span></div>
           <div id="champReminder" class="champ-reminder hidden">
@@ -1244,8 +1249,57 @@
     <div class="schedule-actions">
       <button id="btnSchedulePropose" type="button" class="schedule-propose" data-i18n="bracketPropose">PROPOR HORÁRIO</button>
       <button id="btnScheduleAccept" type="button" class="schedule-accept" data-i18n="bracketAccept">ACEITAR PROPOSTA</button>
+      <button id="btnScheduleClear" type="button" class="schedule-clear hidden" data-i18n="bracketClear">APAGAR HORÁRIO</button>
     </div>
     <p id="scheduleStatus" class="schedule-status"></p>
+  </div>
+</div>
+
+<!-- ================= CADASTRAR CHAVE PIX (MODAL) ================= -->
+<div id="pixModal" class="hidden fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-4">
+  <div class="pix-card w-full max-w-sm bg-slate-900 border-2 border-slate-700 rounded-3xl p-5 text-left shadow-2xl relative">
+    <div class="flex items-center justify-between mb-3 border-b border-slate-800 pb-2.5">
+      <h2 class="font-display font-extrabold text-white text-base sm:text-lg uppercase tracking-wide flex items-center gap-2">
+        <span>🔑</span> <span data-i18n="pixModalTitle">CADASTRAR CHAVE PIX</span>
+      </h2>
+      <button id="btnPixClose" type="button" class="text-slate-400 hover:text-white text-base px-2 py-1 rounded-lg" aria-label="Fechar">✕</button>
+    </div>
+
+    <p class="text-xs text-slate-300 mb-3 leading-relaxed">
+      Cadastre sua chave Pix para receber os prêmios do Campeonato e da Liga direto na sua conta bancária.
+    </p>
+
+    <label class="block mb-2.5">
+      <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Tipo de Chave</span>
+      <select id="pixTypeSelect" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-slate-100 text-xs font-semibold focus:border-cyan-400 outline-none">
+        <option value="auto">Detecção automática</option>
+        <option value="cpf">CPF</option>
+        <option value="email">E-mail</option>
+        <option value="phone">Telefone / Celular</option>
+        <option value="random">Chave Aleatória (EVP)</option>
+      </select>
+    </label>
+
+    <label class="block mb-3">
+      <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Sua Chave Pix</span>
+      <input id="pixKeyInput" type="text" maxlength="140" autocomplete="off" spellcheck="false" placeholder="Ex: seu-email@exemplo.com ou CPF" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-slate-100 text-xs font-mono focus:border-cyan-400 outline-none placeholder:text-slate-600" />
+    </label>
+
+    <div id="pixCurrentBadge" class="hidden mb-3 p-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs flex items-center justify-between">
+      <span class="truncate">Chave ativa: <b id="pixCurrentVal" class="font-mono"></b></span>
+      <span class="text-emerald-400 text-xs">✓</span>
+    </div>
+
+    <div class="flex flex-col gap-2">
+      <button id="btnPixSave" type="button" class="w-full py-2.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-cyan-400 text-slate-950 font-display font-extrabold text-xs uppercase tracking-wider active:scale-95 transition shadow-lg">
+        💾 SALVAR CHAVE PIX
+      </button>
+      <button id="btnPixRemove" type="button" class="hidden w-full py-2 rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-300 font-display font-bold text-xs uppercase tracking-wider hover:bg-rose-500/25 active:scale-95 transition">
+        🗑️ REMOVER CHAVE
+      </button>
+    </div>
+
+    <p id="pixStatus" class="text-center text-xs mt-2 text-slate-400 min-h-[1.1rem]"></p>
   </div>
 </div>
 
@@ -1538,18 +1592,18 @@
   </div>
 </div>
 
-<script src="characters.js?v=181"></script>
+<script src="characters.js?v=182"></script>
     <!-- Módulos do jogo (ordem importa: scripts clássicos compartilham o escopo global).
      Gerados por tools/split-script.js a partir do antigo script.js monólito. -->
-<script src="js/core.js?v=181"></script>
-<script src="js/state.js?v=181"></script>
-<script src="js/arena.js?v=181"></script>
-<script src="js/hud.js?v=181"></script>
-<script src="js/lobby.js?v=181"></script>
-<script src="js/loop.js?v=181"></script>
-<script src="script2.js?v=181"></script>
-<script src="firebase-sync.js?v=181"></script>
-<script src="social.js?v=181"></script>
+<script src="js/core.js?v=182"></script>
+<script src="js/state.js?v=182"></script>
+<script src="js/arena.js?v=182"></script>
+<script src="js/hud.js?v=182"></script>
+<script src="js/lobby.js?v=182"></script>
+<script src="js/loop.js?v=182"></script>
+<script src="script2.js?v=182"></script>
+<script src="firebase-sync.js?v=182"></script>
+<script src="social.js?v=182"></script>
 <!-- Filtros SVG para simulação de daltonismo (acessibilidade) -->
 <svg width="0" height="0" style="position:absolute">
   <defs>

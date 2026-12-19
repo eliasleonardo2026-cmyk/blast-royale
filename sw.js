@@ -1,5 +1,5 @@
 // Deve acompanhar o ?v= dos scripts e estilos em index.html.
-const APP_VERSION = 181;
+const APP_VERSION = 182;
 const CACHE = `blast-royale-v1.${APP_VERSION}.0`;
 const versioned = url => `${url}?v=${APP_VERSION}`;
 const APP_SHELL = [
@@ -7,6 +7,7 @@ const APP_SHELL = [
   './index.html',
   ...[
     // Módulos do jogo (o antigo script.js virou 6 arquivos — veja tools/split-script.js).
+    './characters.js',
     './js/core.js',
     './js/state.js',
     './js/arena.js',

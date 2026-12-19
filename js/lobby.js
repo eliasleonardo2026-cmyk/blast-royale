@@ -884,7 +884,8 @@ function openChampClaim(type) {
   const modal = document.getElementById('champClaimModal');
   if (modal) modal.classList.remove('hidden');
   const input = document.getElementById('champPixInput');
-  if (input) { input.value = ''; input.focus(); }
+  const savedPix = (GameState && GameState.getPixKey) ? GameState.getPixKey() : '';
+  if (input) { input.value = savedPix; input.focus(); }
 }
 
 function closeChampClaim() {
@@ -902,6 +903,7 @@ async function champClaimSubmit() {
     if (input) input.focus();
     return;
   }
+  if (GameState && GameState.setPixKey) GameState.setPixKey(pix);
   const type = champUI.claimType || (champPendingPrizes()[0] || {}).type || '';
   if (!type) { closeChampClaim(); return; }
   const btn = document.getElementById('btnChampClaimSend');
@@ -2028,6 +2030,8 @@ function openScheduleModal(id) {
     if (daySel) daySel.value = String(sched.day);
     if (timeSel) timeSel.value = sched.time;
   }
+  const clearBtn = document.getElementById('btnScheduleClear');
+  if (clearBtn) clearBtn.classList.toggle('hidden', !sched);
   const status = document.getElementById('scheduleStatus');
   if (status) {
     status.textContent = sched
@@ -2046,6 +2050,18 @@ function closeScheduleModal() {
   scheduleTarget = null;
 }
 
+function clearScheduleFromModal() {
+  if (!scheduleTarget) return;
+  const dict = I18N[currentLang] || {};
+  GameState.clearSchedule(scheduleTarget);
+  const status = document.getElementById('scheduleStatus');
+  if (status) status.textContent = dict.bracketScheduleCleared || 'Horário agendado apagado com sucesso!';
+  const clearBtn = document.getElementById('btnScheduleClear');
+  if (clearBtn) clearBtn.classList.add('hidden');
+  renderBracket();
+  if (typeof showToast === 'function') showToast(dict.bracketScheduleCleared || 'Horário agendado apagado com sucesso!');
+}
+
 function proposeScheduleFromModal() {
   if (!scheduleTarget) return;
   const daySel = document.getElementById('schedDay');
@@ -2054,6 +2070,8 @@ function proposeScheduleFromModal() {
   const sched = GameState.proposeSchedule(scheduleTarget, Number(daySel ? daySel.value : 6), timeSel ? timeSel.value : '19:30');
   const status = document.getElementById('scheduleStatus');
   if (status) status.textContent = (dict.bracketProposed || '').replace('{d}', dayName(sched.day)).replace('{t}', sched.time) + ' — ' + (dict.bracketWaitingAccept || '');
+  const clearBtn = document.getElementById('btnScheduleClear');
+  if (clearBtn) clearBtn.classList.remove('hidden');
   renderBracket();
 }
 
@@ -2064,7 +2082,122 @@ function acceptScheduleFromModal() {
   if (!sched) return;
   const status = document.getElementById('scheduleStatus');
   if (status) status.textContent = (dict.bracketAccepted || '') + ' ' + (dict.bracketSet || '{d} • {t}').replace('{d}', dayName(sched.day)).replace('{t}', sched.time);
+  const clearBtn = document.getElementById('btnScheduleClear');
+  if (clearBtn) clearBtn.classList.remove('hidden');
   renderBracket();
+}
+
+function handleResetBracket() {
+  const dict = I18N[currentLang] || {};
+  const msg = dict.bracketResetConfirm || 'Deseja realmente redefinir o torneio? Todos os resultados e agendamentos da chave serão apagados.';
+  if (!confirm(msg)) return;
+  GameState.resetBracket();
+  if (typeof bracketServer !== 'undefined') {
+    bracketServer.seeds = null;
+    bracketServer.winners = {};
+  }
+  try {
+    if (typeof netApi === 'function') {
+      netApi('/api/bracket/reset', {}, 'POST').catch(() => {});
+    }
+  } catch (e) {}
+  renderBracket();
+  if (typeof showToast === 'function') {
+    showToast(dict.bracketResetDone || 'Torneio redefinido com sucesso!');
+  }
+}
+
+function updatePixPlaceholder() {
+  const sel = document.getElementById('pixTypeSelect');
+  const input = document.getElementById('pixKeyInput');
+  if (!sel || !input) return;
+  const type = sel.value;
+  const map = {
+    cpf: '000.000.000-00',
+    email: 'seu-email@dominio.com',
+    phone: '(11) 99999-9999',
+    random: 'Chave aleatória (EVP)',
+    auto: 'CPF, e-mail, celular ou chave aleatória'
+  };
+  input.placeholder = map[type] || map.auto;
+}
+
+function openPixModal() {
+  const modal = document.getElementById('pixModal');
+  const input = document.getElementById('pixKeyInput');
+  const current = (GameState && GameState.getPixKey) ? GameState.getPixKey() : '';
+  const currentBadge = document.getElementById('pixCurrentBadge');
+  const currentVal = document.getElementById('pixCurrentVal');
+  const removeBtn = document.getElementById('btnPixRemove');
+  const status = document.getElementById('pixStatus');
+  updatePixPlaceholder();
+  if (input) input.value = current;
+  if (currentBadge && currentVal) {
+    currentBadge.classList.toggle('hidden', !current);
+    currentVal.textContent = current;
+  }
+  if (removeBtn) removeBtn.classList.toggle('hidden', !current);
+  if (status) status.textContent = '';
+  if (modal) modal.classList.remove('hidden');
+}
+
+function closePixModal() {
+  const modal = document.getElementById('pixModal');
+  if (modal) modal.classList.add('hidden');
+}
+
+function savePixKeyFromModal() {
+  const input = document.getElementById('pixKeyInput');
+  const status = document.getElementById('pixStatus');
+  const dict = I18N[currentLang] || {};
+  const val = String(input && input.value ? input.value : '').trim();
+  if (!val) {
+    if (status) { status.textContent = 'Digite uma chave Pix válida.'; status.style.color = '#fca5a5'; }
+    return;
+  }
+  if (GameState && GameState.setPixKey) GameState.setPixKey(val);
+  const claimInput = document.getElementById('champPixInput');
+  if (claimInput) claimInput.value = val;
+  try {
+    if (typeof netApi === 'function' && typeof netIdentityPayload === 'function') {
+      netIdentityPayload().then(ident => {
+        netApi('/api/profile/pix', { pix: val, ...ident }, 'POST').catch(() => {});
+      }).catch(() => {});
+    }
+  } catch (e) {}
+  if (status) { status.textContent = dict.pixSaved || 'Chave Pix salva com sucesso!'; status.style.color = '#6ee7b7'; }
+  const currentBadge = document.getElementById('pixCurrentBadge');
+  const currentVal = document.getElementById('pixCurrentVal');
+  const removeBtn = document.getElementById('btnPixRemove');
+  if (currentBadge && currentVal) {
+    currentBadge.classList.remove('hidden');
+    currentVal.textContent = val;
+  }
+  if (removeBtn) removeBtn.classList.remove('hidden');
+  renderProfile();
+  if (typeof showToast === 'function') showToast(dict.pixSaved || 'Chave Pix salva com sucesso!');
+  setTimeout(closePixModal, 700);
+}
+
+function removePixKeyFromModal() {
+  if (GameState && GameState.setPixKey) GameState.setPixKey('');
+  const input = document.getElementById('pixKeyInput');
+  if (input) input.value = '';
+  const currentBadge = document.getElementById('pixCurrentBadge');
+  const removeBtn = document.getElementById('btnPixRemove');
+  const status = document.getElementById('pixStatus');
+  if (currentBadge) currentBadge.classList.add('hidden');
+  if (removeBtn) removeBtn.classList.add('hidden');
+  if (status) { status.textContent = 'Chave Pix removida.'; status.style.color = '#cbd5e1'; }
+  try {
+    if (typeof netApi === 'function' && typeof netIdentityPayload === 'function') {
+      netIdentityPayload().then(ident => {
+        netApi('/api/profile/pix', { pix: '', ...ident }, 'POST').catch(() => {});
+      }).catch(() => {});
+    }
+  } catch (e) {}
+  renderProfile();
+  if (typeof showToast === 'function') showToast('Chave Pix removida.');
 }
 
 const MODE_ICONS = { SOLO: '👤', DUEL: '🥊', TEAM1v1: '🥊', TEAM2v2: '⚔️', TEAM3v3: '🛡️', TEAM4v4: '🛡️', LOCAL: '👥', ONLINE: '🌐' };
@@ -2541,6 +2674,16 @@ function bindUI() {
   onEl('btnScheduleClose', 'click', closeScheduleModal);
   onEl('btnSchedulePropose', 'click', proposeScheduleFromModal);
   onEl('btnScheduleAccept', 'click', acceptScheduleFromModal);
+  onEl('btnScheduleClear', 'click', clearScheduleFromModal);
+  onEl('btnResetBracket', 'click', handleResetBracket);
+  onEl('btnHeaderPix', 'click', openPixModal);
+  onEl('btnMobilePix', 'click', openPixModal);
+  onEl('btnPixClose', 'click', closePixModal);
+  onEl('btnPixSave', 'click', savePixKeyFromModal);
+  onEl('btnPixRemove', 'click', removePixKeyFromModal);
+  onEl('pixTypeSelect', 'change', updatePixPlaceholder);
+  const pixModal = document.getElementById('pixModal');
+  if (pixModal) pixModal.addEventListener('click', e => { if (e.target === pixModal) closePixModal(); });
   const scheduleModal = document.getElementById('scheduleModal');
   if (scheduleModal) scheduleModal.addEventListener('click', e => { if (e.target === scheduleModal) closeScheduleModal(); });
 

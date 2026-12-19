@@ -12,10 +12,14 @@ Campos na raiz do documento (além de `nick`, `avatar`, `competitive` etc.):
 - `nome` — nickname
 - `email` — e-mail da conta Google (somente contas Google)
 - `uid` — mesmo uid do documento
+- `pix` — chave Pix do jogador (para premiações); string, máx. 140 chars
+- `pixUpdatedAt` — carimbo da última gravação da chave Pix (somente via endpoint
+  `/api/profile/pix`, que usa Admin SDK no servidor)
 
-Se a regra de `users` usa `hasOnly([...])`, inclua `nome`, `email` e `uid`.
-O cliente tem fallback: se a regra recusar os campos novos, ele regrava sem
-eles para não perder perfil/economia.
+Se a regra de `users` usa `hasOnly([...])`, inclua `nome`, `email`, `uid` e
+**`pix`** (e `pixUpdatedAt` se manter o endpoint Admin). O cliente tem fallback:
+se a regra recusar os campos novos, ele regrava sem eles para não perder
+perfil/economia.
 
 ## `ranking/{nomeLimpo_uid6}`
 

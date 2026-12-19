@@ -483,9 +483,23 @@ function initArena(isDemo = false, modeId = null, mapId = null) {
   wakeLockSync();
   // Partida real começa travada até a contagem terminar. Offline roda a
   // contagem local; online espera o estado autoritativo do servidor.
+  match.offlineTicket = null;
   if (!isDemo && cfg.id !== 'TUTORIAL') {
     lockMatchControls(true);
-    if (!isOnlineMode(cfg.id) && !match.netRole) startLocalMatchCountdown();
+    if (!isOnlineMode(cfg.id) && !match.netRole) {
+      startLocalMatchCountdown();
+      try {
+        const baseTicket = String(window.BLAST_SERVER || location.origin || '').replace(/\/+$/, '');
+        const FTicket = window.FirebaseSync;
+        fetch(baseTicket + '/api/ranked/offline/ticket', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ uid: (FTicket && FTicket.uid) || '' })
+        }).then(r => r.json()).then(d => {
+          if (d && d.ticket) match.offlineTicket = d.ticket;
+        }).catch(() => {});
+      } catch (e) {}
+    }
   }
   // Evento rotativo: só partidas iniciadas pelo card JOGAR EVENTO entram
   // na contagem deste ciclo de 3 horas.
@@ -2890,9 +2904,18 @@ function renderEndRankedLine(win) {
       const idToken = await F.getIdToken();
       const base = String(window.BLAST_SERVER || location.origin || '').replace(/\/+$/, '');
       const matchId = match.matchId || (match.matchId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
+      const duration = Math.round(match.elapsedTime || 0);
       const res = await fetch(base + '/api/ranked/offline', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ placement, matchId, name: GameState.state.profile.nick || '', uid: F.uid, idToken })
+        body: JSON.stringify({
+          placement,
+          matchId,
+          duration,
+          ticket: match.offlineTicket || undefined,
+          name: GameState.state.profile.nick || '',
+          uid: F.uid,
+          idToken
+        })
       });
       const data = await res.json().catch(() => ({}));
       match.rankedPending = false;

@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
+    "test": "node test-ranking-rules.js",
     "art:skins": "node tools/art/gen-skins.js",
     "audio:music": "node tools/audio/gen-music.js"
   },
