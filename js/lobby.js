@@ -866,6 +866,7 @@ function renderChampExtras() {
     champUI.autoOpened = true;
     openChampClaim(pending[0].type);
   }
+  renderWalletPrizeLine();
 }
 
 function openChampClaim(type) {
@@ -912,7 +913,7 @@ async function champClaimSubmit() {
   try {
     const data = await netApi('/api/champ/claim', { type, pix, ...(await netIdentityPayload()) }, 'POST', 9000);
     bracketServer.claims = bracketServer.claims || {};
-    bracketServer.claims[type] = { amount: data.amount, at: Date.now() };
+    bracketServer.claims[type] = { uid: champMyUid(), amount: data.amount, at: Date.now(), paidAt: 0 };
     if (status) {
       status.textContent = data.duplicate
         ? (dict.champClaimDuplicate || '✅ Este prêmio já foi registrado.')
@@ -2135,6 +2136,9 @@ function openPixModal() {
   if (removeBtn) removeBtn.classList.toggle('hidden', !current);
   if (status) status.textContent = '';
   if (modal) modal.classList.remove('hidden');
+  // 💰 Carteira: saldo dos convites + situação do prêmio do mês.
+  refreshBracketServerState();
+  refreshWallet();
 }
 
 function closePixModal() {
@@ -2194,6 +2198,213 @@ function removePixKeyFromModal() {
   } catch (e) {}
   renderProfile();
   if (typeof showToast === 'function') showToast('Chave Pix removida.');
+}
+
+/* ========================= CARTEIRA PIX (v186) ========================= */
+/* Saldo do jogador: bônus de convites + prêmio da liga, com a chave Pix.
+   Nada de dinheiro é decidido no cliente: tudo vem do servidor. */
+let walletData = null;
+let walletLoading = false;
+
+function walletFmtMoney(n) {
+  return 'R$ ' + (Number(n) || 0).toFixed(2).replace('.', ',');
+}
+function walletFmtDay(ts) {
+  if (!ts) return '—';
+  const d = new Date(Number(ts) - 3 * 60 * 60 * 1000).toISOString().slice(0, 10).split('-');
+  return d[2] + '/' + d[1] + '/' + d[0];
+}
+function walletRefCode() {
+  try { return String(localStorage.getItem('blast-invite-ref') || '').toUpperCase(); } catch (e) { return ''; }
+}
+async function refreshWallet() {
+  const loginBox = document.getElementById('walletNeedLogin');
+  const mainBox = document.getElementById('walletMain');
+  const fs = window.FirebaseSync;
+  const ready = !!champMyUid() && !!(fs && fs.isGoogle);
+  if (loginBox) loginBox.classList.toggle('hidden', ready);
+  if (mainBox) mainBox.classList.toggle('hidden', !ready);
+  renderWalletPrizeLine();
+  if (!ready || walletLoading) return;
+  walletLoading = true;
+  try {
+    const data = await netApi('/api/invite/state', { name: bracketNick(), ...(await netIdentityPayload()) }, 'POST', 9000);
+    if (data && data.ok) { walletData = data; renderWallet(); }
+  } catch (e) { /* offline: mantém o que já tinha */ }
+  walletLoading = false;
+}
+function renderWalletPrizeLine() {
+  const el = document.getElementById('walletLeagueVal');
+  const btn = document.getElementById('btnWalletPrize');
+  if (!el) return;
+  const dict = I18N[currentLang] || {};
+  const uid = champMyUid();
+  const seedUids = Array.isArray(bracketServer.seedUids) ? bracketServer.seedUids : [];
+  const isWinner = !!uid && !!seedUids[0] && String(seedUids[0]) === uid;
+  const claim = bracketServer.claims && bracketServer.claims.table;
+  const mine = claim && String(claim.uid || '') === uid ? claim : null;
+  let txt = dict.walletPrizeDispute || 'em disputa — o 1º do mês leva o prêmio';
+  let showBtn = false;
+  if (mine && mine.paidAt) txt = (dict.walletPrizePaid || '✅ pago em {d}').replace('{d}', walletFmtDay(mine.paidAt));
+  else if (mine) txt = dict.walletPrizeSent || '📨 resgate enviado — aguardando pagamento';
+  else if (isWinner) { txt = (dict.walletPrizeWon || 'GANHO! Toque para resgatar'); showBtn = true; }
+  el.textContent = txt;
+  if (btn) btn.classList.toggle('hidden', !showBtn);
+}
+function renderWallet() {
+  const data = walletData;
+  const dict = I18N[currentLang] || {};
+  if (!data) return;
+  const t = data.totals || {};
+  const codeEl = document.getElementById('inviteCodeVal');
+  const totalEl = document.getElementById('walletTotalVal');
+  const invEl = document.getElementById('walletInvitesVal');
+  const claimBtn = document.getElementById('btnWalletClaim');
+  const noteEl = document.getElementById('walletClaimNote');
+  const byRow = document.getElementById('inviteByRow');
+  const byVal = document.getElementById('inviteByVal');
+  const applyBox = document.getElementById('inviteApplyBox');
+  const codeInput = document.getElementById('inviteCodeInput');
+  const histWrap = document.getElementById('inviteHistoryWrap');
+  const histEl = document.getElementById('inviteHistory');
+  if (codeEl) codeEl.textContent = data.code || '—';
+  if (totalEl) totalEl.textContent = walletFmtMoney(t.available);
+  if (invEl) {
+    const credited = (data.friends || []).filter(f => f.credited).length;
+    invEl.textContent = walletFmtMoney(t.earned) + ' • ' + credited + ' ' + (dict.inviteFriendsOn || 'amigos');
+  }
+  if (claimBtn) claimBtn.classList.toggle('hidden', !(t.available > 0.009));
+  if (noteEl) {
+    const bits = [];
+    if (t.pending > 0.009) bits.push((dict.walletPendingPix || '📨 {n} aguardando pagamento').replace('{n}', walletFmtMoney(t.pending)));
+    if (t.paid > 0.009) bits.push((dict.walletPaidPix || '✅ {n} já pagos').replace('{n}', walletFmtMoney(t.paid)));
+    noteEl.textContent = bits.join(' • ');
+    noteEl.classList.toggle('hidden', bits.length === 0);
+  }
+  if (byRow && byVal) {
+    byRow.classList.toggle('hidden', !data.invitedBy);
+    if (data.invitedBy) byVal.textContent = data.invitedBy.name || '—';
+  }
+  if (applyBox) applyBox.classList.toggle('hidden', !!data.invitedBy);
+  if (codeInput && !codeInput.value && !data.invitedBy) {
+    const ref = walletRefCode();
+    if (ref) codeInput.value = ref;
+  }
+  if (histEl && histWrap) {
+    const lines = [];
+    (data.bonuses || []).slice().reverse().slice(0, 5).forEach(b => {
+      lines.push('🎟️ +' + walletFmtMoney(b.amount) + ' — ' + (b.fromName || 'amigo') + ' — ' + walletFmtDay(b.at));
+    });
+    (data.friends || []).filter(f => !f.credited).slice(-5).reverse().forEach(f => {
+      lines.push((f.capped ? '🔒 ' : '⏳ ') + (f.name || 'amigo') + ' — ' + (f.capped
+        ? (dict.inviteCappedNote || 'limite do mês atingido')
+        : (f.matches || 0) + '/' + (data.minMatches || 3) + ' ' + (dict.inviteMatches || 'partidas')));
+    });
+    histEl.innerHTML = lines.length ? lines.map(l => escapeHtml(l)).join('<br>') : '';
+    histWrap.classList.toggle('hidden', !lines.length);
+  }
+}
+async function walletRequestPayout() {
+  const dict = I18N[currentLang] || {};
+  const status = document.getElementById('pixStatus');
+  const pixInput = document.getElementById('pixKeyInput');
+  const pix = String((GameState && GameState.getPixKey ? GameState.getPixKey() : '') || (pixInput && pixInput.value) || '').trim();
+  if (!pix) {
+    if (status) { status.textContent = dict.champClaimMissing || 'Informe sua chave Pix.'; status.style.color = '#fca5a5'; }
+    if (pixInput) pixInput.focus();
+    return;
+  }
+  if (GameState && GameState.setPixKey) GameState.setPixKey(pix);
+  try {
+    const data = await netApi('/api/invite/claim', { pix, name: bracketNick(), ...(await netIdentityPayload()) }, 'POST', 9000);
+    if (data && data.ok) {
+      showToast(dict.inviteClaimSent || '✅ Pix solicitado! O organizador fará o pagamento.');
+      refreshWallet();
+    } else if (data && data.error === 'missing-pix') {
+      if (status) { status.textContent = dict.champClaimMissing || 'Informe sua chave Pix.'; status.style.color = '#fca5a5'; }
+    } else if (data && (data.error === 'nothing' || data.error === 'duplicate')) {
+      showToast(dict.walletClaimNothing || 'Nada a solicitar por enquanto.');
+      refreshWallet();
+    } else if (data && data.error === 'google-only') {
+      showToast(dict.inviteNeedLogin || 'Entre com Google para usar a carteira.');
+      refreshWallet();
+    }
+  } catch (err) {
+    if (err && err.status === 403) {
+      showToast(dict.inviteNeedLogin || 'Entre com Google para usar a carteira.');
+      refreshWallet();
+    } else {
+      showToast(dict.serverErrorMsg || 'Falha no servidor. Tente novamente.');
+    }
+  }
+}
+function walletCopyInviteCode() {
+  const code = walletData && walletData.code;
+  if (!code) return;
+  const done = () => showToast((I18N[currentLang] || {}).inviteCopied || 'Código copiado!');
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(code).then(done).catch(done);
+  } else done();
+}
+function walletShareInviteLink() {
+  const code = walletData && walletData.code;
+  if (!code) return;
+  const dict = I18N[currentLang] || {};
+  const url = location.origin + location.pathname + '?ref=' + encodeURIComponent(code);
+  const text = (dict.inviteShareText || '🎮 Joga Blast Royale comigo! Usa meu código {c} e a gente joga junto:').replace('{c}', code);
+  if (navigator.share) {
+    navigator.share({ title: 'Blast Royale', text, url }).catch(() => {});
+    return;
+  }
+  const full = text + ' ' + url;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(full).then(() => showToast(dict.inviteLinkCopied || 'Link copiado!')).catch(() => {});
+  } else {
+    showToast(url);
+  }
+}
+async function walletApplyInviteCode() {
+  const dict = I18N[currentLang] || {};
+  const input = document.getElementById('inviteCodeInput');
+  const code = String(input && input.value ? input.value : '').trim().toUpperCase();
+  if (!code) return;
+  try {
+    const data = await netApi('/api/invite/apply', { code, name: bracketNick(), ...(await netIdentityPayload()) }, 'POST', 9000);
+    if (data && data.ok) {
+      try { localStorage.removeItem('blast-invite-ref'); } catch (e) {}
+      showToast((dict.inviteApplied || '🎟️ Convite de {name} aplicado! Ele ganha R$ 1,50 quando você jogar {n} partidas.')
+        .replace('{name}', data.invitedBy || '—').replace('{n}', String(data.minMatches || 3)));
+      if (input) input.value = '';
+      refreshWallet();
+      return;
+    }
+    const err = data && data.error;
+    const msg = err === 'already' ? (dict.inviteAlready || 'Você já usou um código de convite.')
+      : err === 'self' ? (dict.inviteSelf || 'Você não pode usar seu próprio código.')
+        : err === 'google-only' ? (dict.inviteNeedLogin || 'Entre com Google para usar códigos de convite.')
+          : (dict.inviteInvalid || 'Código não encontrado. Confira com quem te convidou.');
+    showToast(msg);
+    if (err === 'google-only') refreshWallet();
+  } catch (err) {
+    const emsg = err && err.status === 403
+      ? (dict.inviteNeedLogin || 'Entre com Google para usar códigos de convite.')
+      : (dict.serverErrorMsg || 'Falha no servidor. Tente novamente.');
+    showToast(emsg);
+    if (err && err.status === 403) refreshWallet();
+  }
+}
+function walletLoginGoogle() {
+  const fs = window.FirebaseSync;
+  if (!fs || typeof fs.loginWithGoogle !== 'function') {
+    showToast((I18N[currentLang] || {}).walletLoginUnavailable || 'Login indisponível neste dispositivo.');
+    return;
+  }
+  Promise.resolve(fs.loginWithGoogle()).then(res => {
+    if (res && res.ok === false && res.error && res.error !== 'redirect') {
+      showToast((I18N[currentLang] || {}).walletLoginFail || 'Não deu para entrar com Google. Tente de novo.');
+    }
+    setTimeout(refreshWallet, 1200);
+  }).catch(() => {});
 }
 
 const MODE_ICONS = { SOLO: '👤', DUEL: '🥊', TEAM1v1: '🥊', TEAM2v2: '⚔️', TEAM3v3: '🛡️', TEAM4v4: '🛡️', LOCAL: '👥', ONLINE: '🌐' };
@@ -2680,6 +2891,25 @@ function bindUI() {
   onEl('pixTypeSelect', 'change', updatePixPlaceholder);
   const pixModal = document.getElementById('pixModal');
   if (pixModal) pixModal.addEventListener('click', e => { if (e.target === pixModal) closePixModal(); });
+  // 💰 Carteira Pix: saldo, convites e resgate.
+  onEl('btnWalletLogin', 'click', walletLoginGoogle);
+  onEl('btnWalletClaim', 'click', walletRequestPayout);
+  onEl('btnWalletPrize', 'click', () => openChampClaim('table'));
+  onEl('btnInviteCopy', 'click', walletCopyInviteCode);
+  onEl('btnInviteShare', 'click', walletShareInviteLink);
+  onEl('btnInviteApply', 'click', walletApplyInviteCode);
+  const inviteCodeInputEl = document.getElementById('inviteCodeInput');
+  if (inviteCodeInputEl) {
+    inviteCodeInputEl.addEventListener('keydown', e => { if (e.key === 'Enter') walletApplyInviteCode(); });
+  }
+  // 🎟️ Link de convite (?ref=CODE): guarda o código e avisa o jogador.
+  try {
+    const refParam = new URLSearchParams(location.search).get('ref');
+    if (refParam) {
+      localStorage.setItem('blast-invite-ref', String(refParam).trim().toUpperCase().slice(0, 12));
+      setTimeout(() => showToast((I18N[currentLang] || {}).inviteRefToast || '🎟️ Você foi convidado! Abra a Carteira 💰 e confirme o código.'), 2600);
+    }
+  } catch (e) { /* sem localStorage: segue sem o convite */ }
   const scheduleModal = document.getElementById('scheduleModal');
   if (scheduleModal) scheduleModal.addEventListener('click', e => { if (e.target === scheduleModal) closeScheduleModal(); });
 

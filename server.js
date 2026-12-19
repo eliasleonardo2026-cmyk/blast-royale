@@ -852,6 +852,8 @@ function applyRankedResults(room, snap) {
     const antes = rankedRowOf(rp.uid).points;
     const row = applyRankedDelta(rp.uid, delta, { win: placement === 1, name: rp.name });
     if (!row) return;
+    // 🎟️ Convites: partida pontuada conta pro bônus de quem convidou este jogador.
+    inviteCountMatch(rp.uid, rp.name);
     room.scoredUids.add(rp.uid);
     // 📊 Painel: conta a partida ONLINE uma vez por sala.
     if (!room.statsCounted) { room.statsCounted = true; statsMatch(rp.uid, 'online'); }
@@ -1723,6 +1725,7 @@ function champOnlineLists() {
 function champClaimsPublic(st) {
   const out = {};
   const src = st && st.claims && typeof st.claims === 'object' ? st.claims : {};
+  const paid = st && st.paid && typeof st.paid === 'object' ? st.paid : {};
   Object.keys(src).forEach(k => {
     const c = src[k];
     if (!c || typeof c !== 'object') return;
@@ -1730,10 +1733,112 @@ function champClaimsPublic(st) {
       uid: String(c.uid || ''),
       nome: String(c.nome || '').slice(0, 24),
       amount: Number(c.amount) || 0,
-      at: Number(c.at) || 0
+      at: Number(c.at) || 0,
+      paidAt: Number(paid[k]) || 0
     };
   });
   return out;
+}
+
+/* ------------------- CONVITES: R$ 1,50 POR AMIGO ---------------------- */
+/* Cada conta Google ganha um código próprio. O amigo usa o código no app e,
+   quando completa 3 partidas pontuadas, o convidador ganha R$ 1,50 — no
+   máximo 10 bônus por mês (R$ 15). O pagamento é manual, via Pix, igual ao
+   prêmio do mês: o jogador solicita, o organizador paga no painel /admin. */
+const INVITE_BONUS = 1.5;
+const INVITE_MAX_PER_MONTH = 10;
+const INVITE_MIN_MATCHES = 3;
+const INVITE_FILE = path.join(ROOT, 'data', 'invites.json');
+const INVITE_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+let inviteStore = { users: {}, codes: {} };
+let inviteSaveTimer = null;
+
+function inviteDiskLoad() {
+  try {
+    const data = JSON.parse(fs.readFileSync(INVITE_FILE, 'utf8'));
+    if (data && data.users && data.codes) inviteStore = { users: data.users, codes: data.codes };
+  } catch (err) { /* primeiro boot: começa vazio */ }
+}
+function inviteDiskWrite() {
+  try {
+    fs.mkdirSync(path.dirname(INVITE_FILE), { recursive: true });
+    const tmp = INVITE_FILE + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(inviteStore));
+    fs.renameSync(tmp, INVITE_FILE);
+  } catch (err) {
+    console.warn('convites: falha ao gravar em disco:', err && err.message);
+  }
+}
+function inviteSave() {
+  if (inviteSaveTimer) return;
+  inviteSaveTimer = setTimeout(() => { inviteSaveTimer = null; inviteDiskWrite(); }, 300);
+  if (inviteSaveTimer.unref) inviteSaveTimer.unref();
+}
+function inviteGenCode() {
+  for (let tries = 0; tries < 50; tries++) {
+    let code = '';
+    for (let i = 0; i < 6; i++) code += INVITE_CODE_CHARS[Math.floor(Math.random() * INVITE_CODE_CHARS.length)];
+    if (!inviteStore.codes[code]) return code;
+  }
+  return 'X' + Date.now().toString(36).toUpperCase().slice(-5);
+}
+function inviteUser(uid, name) {
+  const key = String(uid || '').slice(0, 64);
+  if (!key) return null;
+  let u = inviteStore.users[key];
+  if (!u) {
+    u = { code: inviteGenCode(), name: '', invitedBy: '', matches: 0, credited: false, bonuses: [], requests: [], friends: [] };
+    inviteStore.users[key] = u;
+    inviteStore.codes[u.code] = key;
+  }
+  if (!Array.isArray(u.bonuses)) u.bonuses = [];
+  if (!Array.isArray(u.requests)) u.requests = [];
+  if (!Array.isArray(u.friends)) u.friends = [];
+  if (name) u.name = String(name).slice(0, 24);
+  return u;
+}
+function inviteUidByCode(code) {
+  const key = String(code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
+  return key ? String(inviteStore.codes[key] || '') : '';
+}
+function inviteTotals(u) {
+  const r2 = n => Math.round((Number(n) || 0) * 100) / 100;
+  const bonuses = u && Array.isArray(u.bonuses) ? u.bonuses : [];
+  const requests = u && Array.isArray(u.requests) ? u.requests : [];
+  const earned = r2(bonuses.reduce((s, b) => s + (Number(b.amount) || 0), 0));
+  const requested = r2(requests.reduce((s, x) => s + (Number(x.amount) || 0), 0));
+  const pending = r2(requests.reduce((s, x) => s + (x.paidAt ? 0 : Number(x.amount) || 0), 0));
+  const paid = r2(requests.reduce((s, x) => s + (x.paidAt ? Number(x.amount) || 0 : 0), 0));
+  const month = bracketPeriodKey();
+  const monthEarned = r2(bonuses.reduce((s, b) => s + (bracketPeriodKey(new Date(Number(b.at) || 0)) === month ? Number(b.amount) || 0 : 0), 0));
+  return { earned, requested, pending, paid, available: r2(Math.max(0, earned - requested)), monthEarned };
+}
+/* Chamado quando uma partida pontuada termina (online ou vs bots): conta a
+   partida do convidado e libera o bônus do convidador na 3ª. */
+function inviteCountMatch(uid, name) {
+  const key = String(uid || '');
+  const u = key ? inviteStore.users[key] : null;
+  if (!u || !u.invitedBy || u.credited) return;
+  u.matches = Math.max(0, Number(u.matches) || 0) + 1;
+  if (name) u.name = String(name).slice(0, 24);
+  const inviter = inviteStore.users[u.invitedBy];
+  if (inviter) {
+    const f = Array.isArray(inviter.friends) ? inviter.friends.find(x => x && String(x.uid) === key) : null;
+    if (f) { f.matches = u.matches; if (u.name) f.name = u.name; }
+    if (u.matches >= INVITE_MIN_MATCHES) {
+      u.credited = true;
+      const totals = inviteTotals(inviter);
+      if (totals.monthEarned + INVITE_BONUS <= INVITE_MAX_PER_MONTH + 1e-9) {
+        inviter.bonuses.push({ fromUid: key, fromName: u.name || (f && f.name) || '', amount: INVITE_BONUS, at: Date.now() });
+        if (f) f.credited = true;
+        console.log('[INVITE_BONUS]', { inviter: u.invitedBy, friend: key, amount: INVITE_BONUS });
+      } else {
+        if (f) f.capped = true;
+        console.log('[INVITE_CAPPED]', { inviter: u.invitedBy, friend: key, month: bracketPeriodKey() });
+      }
+    }
+  }
+  inviteSave();
 }
 
 function bracketPeriodPrune() {
@@ -2113,6 +2218,8 @@ async function handleApi(req, res, url) {
     const delta = rankedPointsForPlacement(placement, 1);
     const row = applyRankedDelta(ident.uid, delta, { win: placement === 1, name });
     if (!row) return sendJson(res, 500, { ok: false, error: 'ranked-failed' });
+    // 🎟️ Convites: partida pontuada conta pro bônus de quem convidou este jogador.
+    inviteCountMatch(ident.uid, name);
     const ranked = {
       t: 'ranked', type: 'rankingUpdated', delta, points: row.points, wins: row.wins, matches: row.matches,
       ...rankedSeasonFields(row),
@@ -2432,6 +2539,90 @@ async function handleApi(req, res, url) {
     return sendJson(res, 200, { ok: true, amount: claim.amount, period, nome: claim.nome });
   }
 
+  /* 🎟️ Convites: estado do jogador (código, bônus, histórico). */
+  if (parts[1] === 'invite' && parts[2] === 'state' && req.method === 'POST') {
+    if (!rateLimit('invite:' + ip, 60, 60000)) return sendJson(res, 429, { ok: false, error: 'rate-limited' });
+    const body = await readBody(req);
+    const ident = await verifyIdentity(body);
+    if (!ident.uid || !ident.google) return sendJson(res, 403, { ok: false, error: 'google-only' });
+    const name = sanitizeName(body.name, ident.uid.slice(0, 6));
+    const u = inviteUser(ident.uid, name);
+    const totals = inviteTotals(u);
+    // Mantém o nome do convidado atualizado no painel do convidador.
+    const inviter = u.invitedBy ? inviteStore.users[u.invitedBy] : null;
+    if (inviter) {
+      const f = (inviter.friends || []).find(x => x && String(x.uid) === String(ident.uid));
+      if (f) { f.name = u.name || f.name || ''; f.matches = Number(u.matches) || 0; }
+    }
+    inviteSave();
+    return sendJson(res, 200, {
+      ok: true,
+      code: u.code,
+      invitedBy: u.invitedBy ? { name: (inviter && inviter.name) || String(u.invitedBy).slice(0, 6) } : null,
+      matches: Number(u.matches) || 0,
+      minMatches: INVITE_MIN_MATCHES,
+      bonusPerFriend: INVITE_BONUS,
+      maxPerMonth: INVITE_MAX_PER_MONTH,
+      monthEarned: totals.monthEarned,
+      totals: { earned: totals.earned, available: totals.available, pending: totals.pending, paid: totals.paid },
+      friends: (u.friends || []).slice(-20).map(f => ({ name: String(f.name || '').slice(0, 24), matches: Number(f.matches) || 0, credited: !!f.credited, capped: !!f.capped, at: Number(f.at) || 0 })),
+      bonuses: (u.bonuses || []).slice(-20).map(b => ({ fromName: String(b.fromName || '').slice(0, 24), amount: Number(b.amount) || 0, at: Number(b.at) || 0 })),
+      requests: (u.requests || []).slice(-10).map(x => ({ amount: Number(x.amount) || 0, at: Number(x.at) || 0, paidAt: Number(x.paidAt) || 0 }))
+    });
+  }
+
+  /* 🎟️ Convites: usar o código de um amigo (uma única vez por conta). */
+  if (parts[1] === 'invite' && parts[2] === 'apply' && req.method === 'POST') {
+    if (!rateLimit('invite:' + ip, 20, 60000)) return sendJson(res, 429, { ok: false, error: 'rate-limited' });
+    const body = await readBody(req);
+    const ident = await verifyIdentity(body);
+    if (!ident.uid || !ident.google) return sendJson(res, 403, { ok: false, error: 'google-only' });
+    const name = sanitizeName(body.name, ident.uid.slice(0, 6));
+    const me = inviteUser(ident.uid, name);
+    if (me.invitedBy) return sendJson(res, 200, { ok: false, error: 'already' });
+    const inviterUid = inviteUidByCode(body.code);
+    if (!inviterUid) return sendJson(res, 200, { ok: false, error: 'invalid' });
+    if (inviterUid === String(ident.uid)) return sendJson(res, 200, { ok: false, error: 'self' });
+    const inviter = inviteStore.users[inviterUid];
+    if (!inviter) return sendJson(res, 200, { ok: false, error: 'invalid' });
+    me.invitedBy = inviterUid;
+    me.matches = 0;
+    me.credited = false;
+    if (!inviter.friends.some(f => f && String(f.uid) === String(ident.uid))) {
+      inviter.friends.push({ uid: String(ident.uid), name: me.name || name, matches: 0, credited: false, at: Date.now() });
+    }
+    inviteSave();
+    console.log('[INVITE_APPLY]', { inviter: inviterUid, friend: ident.uid });
+    return sendJson(res, 200, { ok: true, invitedBy: inviter.name || '—', minMatches: INVITE_MIN_MATCHES, bonus: INVITE_BONUS });
+  }
+
+  /* 🎟️ Convites: solicitar o pagamento do saldo acumulado via Pix. */
+  if (parts[1] === 'invite' && parts[2] === 'claim' && req.method === 'POST') {
+    if (!rateLimit('invite:' + ip, 20, 60000)) return sendJson(res, 429, { ok: false, error: 'rate-limited' });
+    const body = await readBody(req);
+    const ident = await verifyIdentity(body);
+    if (!ident.uid || !ident.google) return sendJson(res, 403, { ok: false, error: 'google-only' });
+    const name = sanitizeName(body.name, ident.uid.slice(0, 6));
+    const u = inviteUser(ident.uid, name);
+    const totals = inviteTotals(u);
+    if (totals.available < 0.01) return sendJson(res, 200, { ok: false, error: 'nothing' });
+    const pix = String(body.pix || '').trim().slice(0, 140);
+    if (!pix) return sendJson(res, 200, { ok: false, error: 'missing-pix' });
+    const entry = { id: Date.now(), amount: totals.available, pix, at: Date.now(), paidAt: 0 };
+    u.requests.push(entry);
+    inviteSave();
+    if (adminDb) {
+      try {
+        await adminDb.collection('payouts').doc('invite-' + u.code + '-' + entry.id).set({
+          period: bracketPeriodKey(), type: 'invite', uid: ident.uid,
+          nome: u.name || name, pix, amount: entry.amount, at: new Date(entry.at)
+        });
+      } catch (err) { console.warn('[INVITE_CLAIM_DB_ERROR]', err && err.message); }
+    }
+    console.log('[INVITE_CLAIM]', { uid: ident.uid, nome: u.name || name, amount: entry.amount });
+    return sendJson(res, 200, { ok: true, amount: entry.amount });
+  }
+
   if (parts[1] === 'rooms' && parts.length === 2 && req.method === 'POST') {
     if (!rateLimit('rooms:' + ip, 12, 60000)) return sendJson(res, 429, { ok: false, error: 'rate-limited' });
     const body = await readBody(req);
@@ -2736,6 +2927,26 @@ async function serveAdmin(req, res, url) {
     }
   }
 
+  // Bônus de convites: marcar pagamento / desfazer (só o organizador)
+  if (url.searchParams.get('action') === 'invite_paid') {
+    if (adminAuthed) {
+      const uid = String(url.searchParams.get('uid') || '').slice(0, 64);
+      const rid = Number(url.searchParams.get('id') || 0);
+      const undo = url.searchParams.get('undo') === '1';
+      const u = inviteStore.users[uid];
+      if (u && Array.isArray(u.requests)) {
+        const r = u.requests.find(x => x && Number(x.id) === rid);
+        if (r) {
+          r.paidAt = undo ? 0 : Date.now();
+          inviteSave();
+          console.log('[ADMIN] Convite', uid, rid, undo ? 'reaberto' : 'marcado como pago');
+        }
+      }
+      res.writeHead(302, { 'Location': '/admin?paid=ok', 'Cache-Control': 'no-store' });
+      return res.end();
+    }
+  }
+
   // Login via POST (formulário ou JSON)
   if (req.method === 'POST') {
     let submittedKey = '';
@@ -2825,6 +3036,29 @@ async function serveAdmin(req, res, url) {
       : `<a href="/admin?action=mark_paid&period=${period}&type=${type}" style="color:#34d399">marcar pago</a>`;
     return `<tr><td>${esc(period)}</td><td>${type === 'table' ? '1º da tabela' : 'Campeão da chave'}</td><td>${esc(c.nome || '')}</td><td>R$ ${Number(c.amount) || 0}</td><td>${fmtWhen(c.at)}</td><td style="font-family:monospace; word-break:break-all">${pix}</td><td>${paidTxt} · ${btn}</td></tr>`;
   }).join('');
+  // 🎟️ Bônus de convites: pedidos de Pix feitos pelos convidadores.
+  const inviteReq = [];
+  let invitePendingTotal = 0;
+  try {
+    Object.keys(inviteStore.users).forEach(uid => {
+      const u = inviteStore.users[uid] || {};
+      (Array.isArray(u.requests) ? u.requests : []).forEach(r => {
+        const paidAt = Number(r.paidAt) || 0;
+        if (!paidAt) invitePendingTotal += Number(r.amount) || 0;
+        inviteReq.push({ uid, u, r, paidAt });
+      });
+    });
+  } catch (e) { /* sem convites ainda */ }
+  inviteReq.sort((a, b) => (Number(b.r.at) || 0) - (Number(a.r.at) || 0));
+  invitePendingTotal = Math.round(invitePendingTotal * 100) / 100;
+  const inviteRows = inviteReq.slice(0, 30).map(({ uid, u, r, paidAt }) => {
+    const pix = r.pix ? esc(String(r.pix)) : '—';
+    const paidTxt = paidAt ? `✅ pago ${fmtWhen(paidAt).slice(0, 10)}` : '⬜ em aberto';
+    const btn = paidAt
+      ? `<a href="/admin?action=invite_paid&uid=${esc(uid)}&id=${Number(r.id) || 0}&undo=1" style="color:#94a3b8">desfazer</a>`
+      : `<a href="/admin?action=invite_paid&uid=${esc(uid)}&id=${Number(r.id) || 0}" style="color:#34d399">marcar pago</a>`;
+    return `<tr><td>${esc(u.name || String(uid).slice(0, 6))}</td><td>R$ ${(Number(r.amount) || 0).toFixed(2)}</td><td>${fmtWhen(r.at)}</td><td style="font-family:monospace; word-break:break-all">${pix}</td><td>${paidTxt} · ${btn}</td></tr>`;
+  }).join('');
   const html = `<!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -2865,12 +3099,15 @@ async function serveAdmin(req, res, url) {
   <div class="card"><b>${prizeFrozen ? '✅' : '⏳'}</b><span>${prizeFrozen ? 'Tabela congelada' : (daysLeft > 0 ? `Congela em ${daysLeft} dia(s)` : 'Congela hoje')}</span></div>
   <div class="card"><b>${esc(prizeWinner)}</b><span>${prizeFrozen ? 'Vencedor do mês (1º)' : '1º lugar agora'}</span></div>
   <div class="card"><b>R$ ${CHAMP_PRIZES.table}</b><span>Prêmio via Pix</span></div>
+  <div class="card"><b>R$ ${invitePendingTotal.toFixed(2)}</b><span>Convites a pagar</span></div>
 </div>
 <div class="muted" style="margin-top:8px">${prizeFrozen
   ? `Tabela congelada em ${fmtWhen(prizeSt.frozenAt)}. O vencedor resgata pelo app (botão RESGATAR PRÊMIO na Tabela da Liga) e a chave Pix aparece em "Resgates do prêmio" abaixo.`
   : `A tabela congela no dia ${freezeDay} (BRT). Quem estiver em 1º nesse dia leva R$ ${CHAMP_PRIZES.table} via Pix.`}</div>
 <h2>💸 Resgates do prêmio</h2>
 <table><tr><th>Mês</th><th>Prêmio</th><th>Jogador</th><th>Valor</th><th>Resgatado em</th><th>Chave Pix</th><th>Situação</th></tr>${claimRows || '<tr><td colspan="7">Ninguém resgatou ainda. Depois do congelamento, o vencedor vê o botão RESGATAR PRÊMIO no app.</td></tr>'}</table>
+<h2>🎟️ Bônus de convites (R$ 1,50 por amigo que joga 3 partidas)</h2>
+<table><tr><th>Convidante</th><th>Valor</th><th>Pedido em</th><th>Chave Pix</th><th>Situação</th></tr>${inviteRows || '<tr><td colspan="5">Nenhum pedido de bônus ainda. O bônus libera quando o amigo convidado completa 3 partidas pontuadas.</td></tr>'}</table>
 <h2>Últimos dias</h2>
 <table><tr><th>Dia</th><th>Partidas</th><th>Online</th><th>Bots</th><th>Jogadores</th><th>Novos</th></tr>${dayRows || '<tr><td colspan="6">Sem dados ainda.</td></tr>'}</table>
 <h2>🏆 Top da Liga do mês (PTS do mês)</h2>
@@ -3229,6 +3466,7 @@ setInterval(() => {
 }, 60 * 1000).unref();
 
 bracketDiskLoad();
+inviteDiskLoad();
 bracketPrune();
 
 server.on('error', err => {

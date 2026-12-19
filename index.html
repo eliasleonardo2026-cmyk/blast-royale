@@ -4,10 +4,10 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
 <title>Blast Royale — Tactical Bomb Arena</title>
-<link rel="stylesheet" href="tailwind.css?v=185" />
-<link rel="stylesheet" href="style.css?v=185" />
-<link rel="stylesheet" href="ui-extra.css?v=185" />
-<link rel="stylesheet" href="lobby-mobile.css?v=185" />
+<link rel="stylesheet" href="tailwind.css?v=186" />
+<link rel="stylesheet" href="style.css?v=186" />
+<link rel="stylesheet" href="ui-extra.css?v=186" />
+<link rel="stylesheet" href="lobby-mobile.css?v=186" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,600;0,700;1,700&family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
@@ -1200,51 +1200,90 @@
   </div>
 </div>
 
-<!-- ================= CADASTRAR CHAVE PIX (MODAL) ================= -->
+<!-- ================= CARTEIRA PIX (MODAL) ================= -->
 <div id="pixModal" class="hidden fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-4">
-  <div class="pix-card w-full max-w-sm bg-slate-900 border-2 border-slate-700 rounded-3xl p-5 text-left shadow-2xl relative">
+  <div class="pix-card w-full max-w-sm bg-slate-900 border-2 border-slate-700 rounded-3xl p-5 text-left shadow-2xl relative" style="max-height:88vh; overflow-y:auto;">
     <div class="flex items-center justify-between mb-3 border-b border-slate-800 pb-2.5">
       <h2 class="font-display font-extrabold text-white text-base sm:text-lg uppercase tracking-wide flex items-center gap-2">
-        <span>🔑</span> <span data-i18n="pixModalTitle">CADASTRAR CHAVE PIX</span>
+        <span>💰</span> <span data-i18n="walletTitle">CARTEIRA PIX</span>
       </h2>
       <button id="btnPixClose" type="button" class="text-slate-400 hover:text-white text-base px-2 py-1 rounded-lg" aria-label="Fechar">✕</button>
     </div>
 
-    <p class="text-xs text-slate-300 mb-3 leading-relaxed">
-      Cadastre sua chave Pix para receber os prêmios do Campeonato e da Liga direto na sua conta bancária.
-    </p>
-
-    <label class="block mb-2.5">
-      <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Tipo de Chave</span>
-      <select id="pixTypeSelect" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-slate-100 text-xs font-semibold focus:border-cyan-400 outline-none">
-        <option value="auto">Detecção automática</option>
-        <option value="cpf">CPF</option>
-        <option value="email">E-mail</option>
-        <option value="phone">Telefone / Celular</option>
-        <option value="random">Chave Aleatória (EVP)</option>
-      </select>
-    </label>
-
-    <label class="block mb-3">
-      <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Sua Chave Pix</span>
-      <input id="pixKeyInput" type="text" maxlength="140" autocomplete="off" spellcheck="false" placeholder="Ex: seu-email@exemplo.com ou CPF" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-slate-100 text-xs font-mono focus:border-cyan-400 outline-none placeholder:text-slate-600" />
-    </label>
-
-    <div id="pixCurrentBadge" class="hidden mb-3 p-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs flex items-center justify-between">
-      <span class="truncate">Chave ativa: <b id="pixCurrentVal" class="font-mono"></b></span>
-      <span class="text-emerald-400 text-xs">✓</span>
+    <div id="walletNeedLogin" class="hidden mb-3 p-3 rounded-2xl bg-amber-500/10 border border-amber-500/30">
+      <p class="text-xs text-amber-200 leading-relaxed mb-2" data-i18n="walletNeedLogin">Entre com sua conta Google para receber por Pix e ganhar bônus de convites.</p>
+      <button id="btnWalletLogin" type="button" class="w-full py-2 rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 font-display font-extrabold text-xs uppercase tracking-wider active:scale-95 transition">🔓 <span data-i18n="walletLoginBtn">ENTRAR COM GOOGLE</span></button>
     </div>
 
-    <div class="flex flex-col gap-2">
-      <button id="btnPixSave" type="button" class="w-full py-2.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-cyan-400 text-slate-950 font-display font-extrabold text-xs uppercase tracking-wider active:scale-95 transition shadow-lg">
-        💾 SALVAR CHAVE PIX
-      </button>
-      <button id="btnPixRemove" type="button" class="hidden w-full py-2 rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-300 font-display font-bold text-xs uppercase tracking-wider hover:bg-rose-500/25 active:scale-95 transition">
-        🗑️ REMOVER CHAVE
-      </button>
-    </div>
+    <div id="walletMain">
+      <div class="mb-3 p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/30">
+        <div class="text-[10px] font-bold text-emerald-300/80 uppercase tracking-wider" data-i18n="walletTotal">A RECEBER</div>
+        <div id="walletTotalVal" class="font-display font-extrabold text-2xl text-emerald-300 leading-tight">R$ 0,00</div>
+        <div class="mt-1.5 flex flex-col gap-1 text-xs text-slate-300">
+          <span>🎟️ <span data-i18n="walletInvitesLine">Convites</span>: <b id="walletInvitesVal">—</b></span>
+          <span>🏆 <span data-i18n="walletLeagueLine">Liga do mês</span>: <b id="walletLeagueVal">—</b></span>
+        </div>
+        <button id="btnWalletPrize" type="button" class="hidden w-full mt-2.5 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 font-display font-extrabold text-xs uppercase tracking-wider active:scale-95 transition" data-i18n="champClaimOpen">💰 RESGATAR PRÊMIO</button>
+        <button id="btnWalletClaim" type="button" class="hidden w-full mt-2 py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-400 text-slate-950 font-display font-extrabold text-xs uppercase tracking-wider active:scale-95 transition" data-i18n="walletClaimBtn">💸 SOLICITAR PIX</button>
+        <p id="walletClaimNote" class="hidden text-[10px] text-slate-400 mt-1.5"></p>
+      </div>
 
-    <p id="pixStatus" class="text-center text-xs mt-2 text-slate-400 min-h-[1.1rem]"></p>
+      <label class="block mb-2.5">
+        <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Tipo de Chave</span>
+        <select id="pixTypeSelect" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-slate-100 text-xs font-semibold focus:border-cyan-400 outline-none">
+          <option value="auto">Detecção automática</option>
+          <option value="cpf">CPF</option>
+          <option value="email">E-mail</option>
+          <option value="phone">Telefone / Celular</option>
+          <option value="random">Chave Aleatória (EVP)</option>
+        </select>
+      </label>
+
+      <label class="block mb-3">
+        <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Sua Chave Pix</span>
+        <input id="pixKeyInput" type="text" maxlength="140" autocomplete="off" spellcheck="false" placeholder="Ex: seu-email@exemplo.com ou CPF" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-slate-100 text-xs font-mono focus:border-cyan-400 outline-none placeholder:text-slate-600" />
+      </label>
+
+      <div id="pixCurrentBadge" class="hidden mb-3 p-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs flex items-center justify-between">
+        <span class="truncate">Chave ativa: <b id="pixCurrentVal" class="font-mono"></b></span>
+        <span class="text-emerald-400 text-xs">✓</span>
+      </div>
+
+      <div class="flex flex-col gap-2">
+        <button id="btnPixSave" type="button" class="w-full py-2.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-cyan-400 text-slate-950 font-display font-extrabold text-xs uppercase tracking-wider active:scale-95 transition shadow-lg">
+          💾 SALVAR CHAVE PIX
+        </button>
+        <button id="btnPixRemove" type="button" class="hidden w-full py-2 rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-300 font-display font-bold text-xs uppercase tracking-wider hover:bg-rose-500/25 active:scale-95 transition">
+          🗑️ REMOVER CHAVE
+        </button>
+      </div>
+
+      <div class="mt-3 p-3 rounded-2xl bg-cyan-500/10 border border-cyan-500/30">
+        <div class="text-[10px] font-bold text-cyan-300/80 uppercase tracking-wider mb-1.5" data-i18n="inviteTitle">CONVIDE AMIGOS • R$ 1,50 P/ AMIGO</div>
+        <div class="flex items-center justify-between gap-2 mb-2">
+          <span class="text-[11px] text-slate-300" data-i18n="inviteYourCode">Seu código de convite</span>
+          <b id="inviteCodeVal" class="font-display font-extrabold text-sm text-cyan-300 tracking-widest">—</b>
+        </div>
+        <div class="flex gap-2 mb-2">
+          <button id="btnInviteCopy" type="button" class="flex-1 py-1.5 rounded-xl bg-slate-800 border border-cyan-600/50 text-cyan-200 font-display font-bold text-[10px] uppercase tracking-wider active:scale-95 transition" data-i18n="inviteCopy">📋 COPIAR</button>
+          <button id="btnInviteShare" type="button" class="flex-1 py-1.5 rounded-xl bg-cyan-500 text-slate-950 font-display font-extrabold text-[10px] uppercase tracking-wider active:scale-95 transition" data-i18n="inviteShare">📤 COMPARTILHAR</button>
+        </div>
+        <p id="inviteByRow" class="hidden text-[11px] text-slate-300 mb-1">✅ <span data-i18n="inviteByLabel">Convidado por</span>: <b id="inviteByVal" class="text-cyan-300">—</b></p>
+        <div id="inviteApplyBox">
+          <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1" data-i18n="inviteEnterLabel">Tem um código de convite?</span>
+          <div class="flex gap-2">
+            <input id="inviteCodeInput" type="text" maxlength="12" autocomplete="off" spellcheck="false" placeholder="XXXXXX" class="flex-1 min-w-0 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-slate-100 text-xs font-mono uppercase focus:border-cyan-400 outline-none placeholder:text-slate-600" />
+            <button id="btnInviteApply" type="button" class="px-3 py-2 rounded-xl bg-cyan-500 text-slate-950 font-display font-extrabold text-[10px] uppercase tracking-wider active:scale-95 transition" data-i18n="inviteApply">USAR</button>
+          </div>
+        </div>
+        <p class="text-[10px] text-slate-400 mt-1.5" data-i18n="inviteBonusNote">R$ 1,50 por amigo que jogar 3 partidas • máx. R$ 15 por mês</p>
+        <div id="inviteHistoryWrap" class="hidden mt-2 border-t border-slate-700/60 pt-1.5">
+          <div id="inviteHistory" class="text-[10px] text-slate-400 leading-relaxed"></div>
+        </div>
+      </div>
+
+      <p id="pixStatus" class="text-center text-xs mt-2.5 text-slate-400 min-h-[1.1rem]"></p>
+    </div>
   </div>
 </div>
 
@@ -1537,18 +1576,18 @@
   </div>
 </div>
 
-<script src="characters.js?v=185"></script>
+<script src="characters.js?v=186"></script>
     <!-- Módulos do jogo (ordem importa: scripts clássicos compartilham o escopo global).
      Gerados por tools/split-script.js a partir do antigo script.js monólito. -->
-<script src="js/core.js?v=185"></script>
-<script src="js/state.js?v=185"></script>
-<script src="js/arena.js?v=185"></script>
-<script src="js/hud.js?v=185"></script>
-<script src="js/lobby.js?v=185"></script>
-<script src="js/loop.js?v=185"></script>
-<script src="script2.js?v=185"></script>
-<script src="firebase-sync.js?v=185"></script>
-<script src="social.js?v=185"></script>
+<script src="js/core.js?v=186"></script>
+<script src="js/state.js?v=186"></script>
+<script src="js/arena.js?v=186"></script>
+<script src="js/hud.js?v=186"></script>
+<script src="js/lobby.js?v=186"></script>
+<script src="js/loop.js?v=186"></script>
+<script src="script2.js?v=186"></script>
+<script src="firebase-sync.js?v=186"></script>
+<script src="social.js?v=186"></script>
 <!-- Filtros SVG para simulação de daltonismo (acessibilidade) -->
 <svg width="0" height="0" style="position:absolute">
   <defs>
