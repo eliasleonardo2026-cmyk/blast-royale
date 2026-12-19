@@ -2273,9 +2273,14 @@ function renderWallet() {
     const credited = (data.friends || []).filter(f => f.credited).length;
     invEl.textContent = walletFmtMoney(t.earned) + ' • ' + credited + ' ' + (dict.inviteFriendsOn || 'amigos');
   }
-  if (claimBtn) claimBtn.classList.toggle('hidden', !(t.available > 0.009));
+  const minPayout = Number(data.minPayout) || 5;
+  if (claimBtn) claimBtn.classList.toggle('hidden', !(t.available >= minPayout - 1e-9));
   if (noteEl) {
     const bits = [];
+    if (t.available > 0.009 && t.available < minPayout - 1e-9) {
+      bits.push((dict.walletMinToWithdraw || '🎯 Faltam {x} pra poder sacar (mín. {y})')
+        .replace('{x}', walletFmtMoney(minPayout - t.available)).replace('{y}', walletFmtMoney(minPayout)));
+    }
     if (t.pending > 0.009) bits.push((dict.walletPendingPix || '📨 {n} aguardando pagamento').replace('{n}', walletFmtMoney(t.pending)));
     if (t.paid > 0.009) bits.push((dict.walletPaidPix || '✅ {n} já pagos').replace('{n}', walletFmtMoney(t.paid)));
     noteEl.textContent = bits.join(' • ');
@@ -2322,6 +2327,11 @@ async function walletRequestPayout() {
       refreshWallet();
     } else if (data && data.error === 'missing-pix') {
       if (status) { status.textContent = dict.champClaimMissing || 'Informe sua chave Pix.'; status.style.color = '#fca5a5'; }
+    } else if (data && data.error === 'below-min') {
+      showToast((dict.walletMinToWithdraw || '🎯 Faltam {x} pra poder sacar (mín. {y})')
+        .replace('{x}', walletFmtMoney((Number(data.min) || 5) - (Number(data.available) || 0)))
+        .replace('{y}', walletFmtMoney(Number(data.min) || 5)));
+      refreshWallet();
     } else if (data && (data.error === 'nothing' || data.error === 'duplicate')) {
       showToast(dict.walletClaimNothing || 'Nada a solicitar por enquanto.');
       refreshWallet();

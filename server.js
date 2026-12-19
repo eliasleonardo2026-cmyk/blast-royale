@@ -1748,6 +1748,7 @@ function champClaimsPublic(st) {
 const INVITE_BONUS = 1.5;
 const INVITE_MAX_PER_MONTH = 10;
 const INVITE_MIN_MATCHES = 3;
+const INVITE_MIN_PAYOUT = 5; // mínimo (R$) pra solicitar o saque dos convites
 const INVITE_FILE = path.join(ROOT, 'data', 'invites.json');
 const INVITE_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 let inviteStore = { users: {}, codes: {} };
@@ -2563,6 +2564,7 @@ async function handleApi(req, res, url) {
       minMatches: INVITE_MIN_MATCHES,
       bonusPerFriend: INVITE_BONUS,
       maxPerMonth: INVITE_MAX_PER_MONTH,
+      minPayout: INVITE_MIN_PAYOUT,
       monthEarned: totals.monthEarned,
       totals: { earned: totals.earned, available: totals.available, pending: totals.pending, paid: totals.paid },
       friends: (u.friends || []).slice(-20).map(f => ({ name: String(f.name || '').slice(0, 24), matches: Number(f.matches) || 0, credited: !!f.credited, capped: !!f.capped, at: Number(f.at) || 0 })),
@@ -2606,6 +2608,9 @@ async function handleApi(req, res, url) {
     const u = inviteUser(ident.uid, name);
     const totals = inviteTotals(u);
     if (totals.available < 0.01) return sendJson(res, 200, { ok: false, error: 'nothing' });
+    if (totals.available < INVITE_MIN_PAYOUT - 1e-9) {
+      return sendJson(res, 200, { ok: false, error: 'below-min', min: INVITE_MIN_PAYOUT, available: totals.available });
+    }
     const pix = String(body.pix || '').trim().slice(0, 140);
     if (!pix) return sendJson(res, 200, { ok: false, error: 'missing-pix' });
     const entry = { id: Date.now(), amount: totals.available, pix, at: Date.now(), paidAt: 0 };
