@@ -28,7 +28,8 @@ function nf(name) {
 /* ================================================================ RETA FINAL */
 /* Tema de confronto da reta final: synthwave/arcade, 108 BPM, Dm, 16
    compassos (~35,6 s de loop). Melodia marcante (quadrada, sem brilho
-   extremo), baixo pulsando no contratempo e groove limpo. */
+   extremo), baixo pulsando no contratempo e groove limpo. Sem FX de ruído
+   (nada de riser/prato por cima) — só os instrumentos. */
 function buildFinal() {
   const BPM = 108;
   const beat = 60 / BPM;
@@ -70,7 +71,7 @@ function buildFinal() {
     for (let bt = 0; bt < 4; bt++) S.kickDrum(buf, t0 + bt * beat, { gain: 0.45, f1: 48 });
     S.snareDrum(buf, t0 + beat, { gain: 0.26 });
     S.snareDrum(buf, t0 + beat * 3, { gain: 0.3 });
-    for (let e = 0; e < 4; e++) S.hat(buf, t0 + (e + 0.5) * beat, { gain: 0.09 });
+    for (let e = 0; e < 4; e++) S.hat(buf, t0 + (e + 0.5) * beat, { gain: 0.07 });
     // Arpejo suave só na segunda metade: movimento sem peso.
     if (b >= 8) {
       const notes = [CHORDS[ci][0], CHORDS[ci][2], CHORDS[ci][1], CHORDS[ci][2]];
@@ -83,8 +84,12 @@ function buildFinal() {
         });
       }
     }
-    if (b === 0 || b === 8) S.crash(buf, t0, { gain: 0.14 });
-    if (b === 7 || b === 15) S.noiseBurst(buf, { t: t0 + beat * 2.6, dur: 0.5, r: 0.1, gain: 0.09, hp: 300, sweepTo: 2800, rise: 0.15, seed: 51 + b });
+    if (b === 7) {
+      // Virada pro refrão só na música: walk-up de baixo subindo (sem ruído).
+      S.note(buf, { t: t0 + beat * 2, dur: beat * 0.45, f: nf('D2'), type: 'saw', detune: 3, a: 0.004, d: 0.06, s: 0.6, r: 0.05, gain: 0.15, filter: { fc: 520, q: 1.2, env: 1.4, envDecay: 0.05 } });
+      S.note(buf, { t: t0 + beat * 2.5, dur: beat * 0.45, f: nf('F2'), type: 'saw', detune: 3, a: 0.004, d: 0.06, s: 0.6, r: 0.05, gain: 0.15, filter: { fc: 520, q: 1.2, env: 1.4, envDecay: 0.05 } });
+      S.note(buf, { t: t0 + beat * 3, dur: beat * 0.9, f: nf('A2'), type: 'saw', detune: 3, a: 0.004, d: 0.08, s: 0.6, r: 0.08, gain: 0.15, filter: { fc: 560, q: 1.2, env: 1.4, envDecay: 0.05 } });
+    }
   }
 
   // Tema principal: frase A (compassos 1–8) e variação B (9–16).
