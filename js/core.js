@@ -300,7 +300,8 @@ const I18N = {
     inviteNotNew: "🔒 Esse código é só para jogador novo — sua conta já jogou 3+ partidas.",
     inviteNewOnly: "🔒 Códigos de convite são só para jogador novo (sua conta já tem partidas).",
     inviteNeedLogin: "Entre com Google para usar códigos de convite.",
-    inviteBonusNote: "R$ 1,50 por amigo que jogar 3 partidas • máx. R$ 15/mês • saque mín. R$ 5",
+    inviteBonusNote: "R$ 1,50 pra você e R$ 1,50 pro seu amigo • ele precisa jogar 3 partidas • máx. R$ 15/mês • saque mín. R$ 5",
+    inviteOwnProgress: "🎁 Cumpra {n} partidas e ganhe R$ 1,50! Progresso: {m}/{n}",
     inviteRefToast: "🎟️ Você foi convidado! Abra a Carteira 💰 e confirme o código.",
     inviteRefNeedLogin: "🎟️ Você foi convidado! Entre com Google (Ajustes → Conta) pra ativar o código.",
     inviteFriendsOn: "amigos",
@@ -695,7 +696,8 @@ const I18N = {
     inviteNotNew: "🔒 This code is for new players only — your account already played 3+ matches.",
     inviteNewOnly: "🔒 Invite codes are for new players only (your account already has matches).",
     inviteNeedLogin: "Sign in with Google to use invite codes.",
-    inviteBonusNote: "R$ 1.50 per friend who plays 3 matches • max R$ 15/month • min payout R$ 5",
+    inviteBonusNote: "R$ 1.50 for you and R$ 1.50 for your friend • friend must play 3 matches • max R$ 15/month • min payout R$ 5",
+    inviteOwnProgress: "🎁 Play {n} matches and earn R$ 1.50! Progress: {m}/{n}",
     inviteRefToast: "🎟️ You were invited! Open the Wallet 💰 and confirm the code.",
     inviteRefNeedLogin: "🎟️ You were invited! Sign in with Google (Settings → Account) to activate the code.",
     inviteFriendsOn: "friends",
@@ -1181,6 +1183,13 @@ class MusicPlayer {
     const started = el.play();
     if (started && started.catch) started.catch(() => {});
     this._fade(el, this._level(), 900);
+  }
+  // 🎵 v196: música só no lobby — desvanece e para a trilha atual.
+  stop(ms = 420) {
+    const el = this.current ? this.els[this.current] : null;
+    this.current = null;
+    if (!el) return;
+    this._fade(el, 0, ms, () => { try { el.pause(); } catch (e) {} });
   }
   _fade(el, target, ms, done) {
     clearInterval(el._fadeTimer);

@@ -701,8 +701,10 @@ function initArena(isDemo = false, modeId = null, mapId = null) {
   if (chatToggleBtn) chatToggleBtn.classList.toggle('hidden', !online);
   const hudChatP = document.getElementById('hudChatPanel');
   if (hudChatP) hudChatP.classList.add('hidden');
-  MUSIC.play(isDemo ? 'menu' : 'battle');
-  if (!isDemo) MUSIC.unlock(); // Garante que o áudio da partida toque mesmo sem interação prévia.
+  // 🎵 v196: música SÓ no lobby. Na partida (e na tela de resultado) fica
+  // silêncio — só os SFX de jogo tocam.
+  if (isDemo) MUSIC.play('menu');
+  else MUSIC.stop();
   updateRotateGate();
   if (!isDemo) {
     if (match.eventMode && rotEv) {
@@ -3086,7 +3088,7 @@ function endMatch(win, isTeamMode = false, opts = {}) {
     renderPodium(!!winner);
     UI.endModal.classList.remove('hidden');
     renderEndRankedLine(!!winner);
-    if (winner) SFX.playVictory(); else SFX.playDefeat();
+    // 🎵 v196: resultado em silêncio total (sem fanfarra de vitória/derrota).
     let localSummary = null;
     if (shouldRecord) localSummary = recordCareer({ win: ownerWon, kills: human ? human.kills : 0, mode: match.mode, time: match.elapsedTime, competitive: false, league: false });
     updateEndLeagueLine(localSummary);
@@ -3094,7 +3096,6 @@ function endMatch(win, isTeamMode = false, opts = {}) {
     updateEndXpLine();
     renderEndStreakLine();
     renderEndMasteryLine(localSummary);
-    MUSIC.play('menu');
     return;
   }
 
@@ -3110,7 +3111,6 @@ function endMatch(win, isTeamMode = false, opts = {}) {
     renderPodium(false);
     UI.endModal.classList.remove('hidden');
     renderEndRankedLine(false);
-    SFX.playHit();
     const drawSummary = opts.record !== false
       ? recordCareer({ win: false, draw: true, kills: human ? human.kills : 0, mode: match.mode, time: match.elapsedTime, competitive: false, league: false })
       : null;
@@ -3119,7 +3119,6 @@ function endMatch(win, isTeamMode = false, opts = {}) {
     updateEndXpLine();
     renderEndStreakLine();
     renderEndMasteryLine(drawSummary);
-    MUSIC.play('menu');
     return;
   }
 
@@ -3170,8 +3169,7 @@ function endMatch(win, isTeamMode = false, opts = {}) {
   UI.endModal.classList.remove('hidden');
   renderEndRankedLine(win);
   
-  if (win) SFX.playVictory(); else SFX.playDefeat();
-  
+  // 🎵 v196: sem fanfarra no resultado (silêncio total).
   const myKills = human ? human.kills : 0;
   let leagueSummary = null;
   if (shouldRecord) {
@@ -3241,7 +3239,6 @@ function endMatch(win, isTeamMode = false, opts = {}) {
     }
   }
   updateEndXpLine();
-  MUSIC.play('menu');
   updateRotateGate();
 }
 
@@ -3777,8 +3774,7 @@ function finishTutorial() {
   // Tutorial não conta maestria: garante que a linha não fique com texto antigo.
   if (typeof renderEndMasteryLine === 'function') renderEndMasteryLine(null);
   UI.endModal.classList.remove('hidden');
-  SFX.playVictory();
-  MUSIC.play('menu');
+  // 🎵 v196: tutorial também termina em silêncio (música volta só no lobby).
 }
 
 function exitTutorial() {

@@ -168,14 +168,6 @@ function updateCombatHype() {
     if (SFX.playFinalTwo) SFX.playFinalTwo();
   }
   match.lastAliveSeen = aliveNow;
-  // 🎵 Trilha dinâmica: com 2–3 vivos a música acelera (reta final) e volta
-  // ao normal se a contagem subir (não acontece em BR, mas protege duelos).
-  if (!match.demoMode && match.running && !match.ended && (match.mode === 'SOLO' || isOnlineMode(match.mode))) {
-    const musicWant = aliveNow <= 3 ? 'final' : 'battle';
-    if (MUSIC.current !== musicWant && (MUSIC.current === 'battle' || MUSIC.current === 'final')) {
-      MUSIC.play(musicWant);
-    }
-  }
 }
 
 /* ========================================================================

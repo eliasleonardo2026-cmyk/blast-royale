@@ -2305,6 +2305,18 @@ function renderWallet() {
     byRow.classList.toggle('hidden', !data.invitedBy);
     if (data.invitedBy) byVal.textContent = data.invitedBy.name || '—';
   }
+  // 🎁 Bônus dos dois lados: progresso do CONVIDADO até as 3 partidas.
+  const ownProg = document.getElementById('inviteOwnProgress');
+  if (ownProg) {
+    const m = Number(data.matches) || 0;
+    const need = Number(data.minMatches) || 3;
+    const show = !!data.invitedBy && !data.ownBonus && m < need;
+    ownProg.classList.toggle('hidden', !show);
+    if (show) {
+      ownProg.textContent = (dict.inviteOwnProgress || '🎁 Cumpra {n} partidas e ganhe R$ 1,50! Progresso: {m}/{n}')
+        .replace('{n}', String(need)).replace('{m}', String(m));
+    }
+  }
   const newOnly = data.canApply === false && !data.invitedBy;
   if (applyBox) applyBox.classList.toggle('hidden', !!data.invitedBy || newOnly);
   const newNote = document.getElementById('inviteNewOnlyNote');

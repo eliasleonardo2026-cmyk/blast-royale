@@ -1829,6 +1829,13 @@ function inviteCountMatch(uid, name) {
     if (f) { f.matches = u.matches; if (u.name) f.name = u.name; }
     if (u.matches >= INVITE_MIN_MATCHES) {
       u.credited = true;
+      // 🎁 Bônus dos DOIS lados (v196): o convidado também ganha R$ 1,50 pelas
+      // mesmas 3 partidas — independe do teto do convidado (ele fez a parte dele).
+      if (!u.ownBonus) {
+        u.ownBonus = true;
+        u.bonuses.push({ fromUid: '', fromName: 'Bônus de boas-vindas', amount: INVITE_BONUS, at: Date.now() });
+        console.log('[INVITE_OWN_BONUS]', { friend: key, amount: INVITE_BONUS });
+      }
       const totals = inviteTotals(inviter);
       if (totals.monthEarned + INVITE_BONUS <= INVITE_MAX_PER_MONTH + 1e-9) {
         inviter.bonuses.push({ fromUid: key, fromName: u.name || (f && f.name) || '', amount: INVITE_BONUS, at: Date.now() });
@@ -2562,6 +2569,7 @@ async function handleApi(req, res, url) {
       ok: true,
       code: u.code,
       canApply,
+      ownBonus: !!u.ownBonus,
       invitedBy: u.invitedBy ? { name: (inviter && inviter.name) || String(u.invitedBy).slice(0, 6) } : null,
       matches: Number(u.matches) || 0,
       minMatches: INVITE_MIN_MATCHES,
