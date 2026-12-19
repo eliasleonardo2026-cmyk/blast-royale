@@ -1705,3 +1705,10 @@ button.road-status.claim:active { transform: scale(0.94); }
   text-transform: uppercase;
 }
 .end-share:active { transform: scale(0.96); }
+
+/* ---------- Links legais (modal de ajustes, v188) ---------- */
+.legal-links { display: flex; flex-direction: column; gap: 6px; }
+.legal-links a { display: block; padding: 9px 12px; border-radius: 12px; background: #1e293b;
+  border: 1px solid #334155; color: #cbd5e1; font-size: 0.68rem; font-weight: 700;
+  text-transform: uppercase; letter-spacing: 0.04em; text-decoration: none; }
+.legal-links a:active { transform: scale(0.97); }
