@@ -2196,8 +2196,18 @@ async function handleApi(req, res, url) {
     });
   }
 
-  // Redefinir o torneio (limpa seeds congeladas, vencedores e salas da chave)
+  // Redefinir o torneio (limpa seeds congeladas, vencedores e salas da chave).
+  // 🛡️ Ação destrutiva GLOBAL: exige a chave do organizador (ADMIN_KEY), via
+  // header Authorization: Bearer <chave> ou campo "key" no corpo. Sem isso,
+  // qualquer jogador poderia apagar o campeonato inteiro.
   if (parts[1] === 'bracket' && parts[2] === 'reset' && req.method === 'POST') {
+    if (!rateLimit('bracket-reset:' + ip, 10, 60000)) return sendJson(res, 429, { ok: false, error: 'rate-limited' });
+    const body = await readBody(req);
+    const headerKey = String(req.headers['authorization'] || '').replace(/^Bearer\s+/i, '').trim();
+    const provided = headerKey || String((body && body.key) || '').trim();
+    if (!ADMIN_KEY || provided !== ADMIN_KEY) {
+      return sendJson(res, 403, { ok: false, error: 'forbidden' });
+    }
     const period = bracketPeriodKey();
     const st = bracketPeriods.get(period);
     if (st) {
@@ -2216,12 +2226,18 @@ async function handleApi(req, res, url) {
     return sendJson(res, 200, { ok: true, reset: true, period });
   }
 
-  // Cadastro de chave Pix do jogador
+  // Cadastro de chave Pix do jogador. 🛡️ Só conta Google VERIFICADA (idToken
+  // validado no identitytoolkit) pode gravar: o uid do token manda, nunca o
+  // uid do corpo — senão qualquer um sequestraria a Pix de outro jogador.
   if (parts[1] === 'profile' && parts[2] === 'pix' && req.method === 'POST') {
+    if (!rateLimit('profile-pix:' + ip, 30, 60000)) return sendJson(res, 429, { ok: false, error: 'rate-limited' });
     const body = await readBody(req);
     const pix = String((body && body.pix) || '').trim().slice(0, 140);
     const ident = await verifyIdentity(body);
-    if (ident && ident.uid && adminDb) {
+    if (!ident.uid || !ident.google) {
+      return sendJson(res, 403, { ok: false, error: 'auth-required' });
+    }
+    if (adminDb) {
       try {
         await adminDb.collection('users').doc(ident.uid).set({ pix, pixUpdatedAt: new Date() }, { merge: true });
       } catch (e) {

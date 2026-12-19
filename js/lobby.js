@@ -2096,15 +2096,37 @@ function handleResetBracket() {
     bracketServer.seeds = null;
     bracketServer.winners = {};
   }
+  renderBracket();
+  // Reset OFICIAL no servidor (apaga a chave para todos): exige a chave do
+  // organizador. Sem ela, só a visão deste aparelho é limpa. A chave fica
+  // guardada para as próximas vezes (só neste navegador).
+  let adminKey = '';
+  try { adminKey = String(localStorage.getItem('blast-admin-key') || ''); } catch (e) {}
+  if (!adminKey) {
+    const ask = prompt(dict.bracketResetKeyAsk || 'Chave do organizador (para zerar o torneio no servidor — deixe vazio para limpar só este aparelho):');
+    if (ask == null) { if (typeof showToast === 'function') showToast(dict.bracketResetDone || 'Torneio redefinido com sucesso!'); return; }
+    adminKey = String(ask).trim();
+    if (adminKey) { try { localStorage.setItem('blast-admin-key', adminKey); } catch (e) {} }
+  }
+  if (!adminKey) {
+    if (typeof showToast === 'function') showToast(dict.bracketResetLocal || 'Visão local redefinida. Digite a chave de organizador para zerar no servidor.');
+    return;
+  }
   try {
     if (typeof netApi === 'function') {
-      netApi('/api/bracket/reset', {}, 'POST').catch(() => {});
+      netApi('/api/bracket/reset', { key: adminKey }, 'POST').then(d => {
+        if (d && d.ok) {
+          if (typeof showToast === 'function') showToast(dict.bracketResetDone || 'Torneio redefinido com sucesso!');
+        } else {
+          try { localStorage.removeItem('blast-admin-key'); } catch (e) {}
+          if (typeof showToast === 'function') showToast(dict.bracketResetBadKey || 'Chave incorreta: só este aparelho foi limpo.');
+        }
+      }).catch(() => {
+        try { localStorage.removeItem('blast-admin-key'); } catch (e) {}
+        if (typeof showToast === 'function') showToast(dict.bracketResetBadKey || 'Chave incorreta: só este aparelho foi limpo.');
+      });
     }
   } catch (e) {}
-  renderBracket();
-  if (typeof showToast === 'function') {
-    showToast(dict.bracketResetDone || 'Torneio redefinido com sucesso!');
-  }
 }
 
 function updatePixPlaceholder() {
