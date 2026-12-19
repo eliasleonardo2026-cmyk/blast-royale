@@ -1,0 +1,37 @@
+KIT DA LOJA — BLAST ROYALE (dez/2026)
+=====================================
+
+DECISÕES FINAIS
+- Nome na Play Store: "Blast Royale: Bomb Arena"
+  (dentro do jogo continua "BLAST ROYALE"; só o título da ficha muda)
+- E-mail público de contato: blastroyale.suporte@gmail.com (Gmail do projeto)
+- Nome de desenvolvedor sugerido: Blast Royale Studio
+
+PÁGINAS OBRIGATÓRIAS (colar no Play Console)
+- Política de Privacidade:  https://177-52-161-107.sslip.io/privacidade.html
+- Regulamento dos Prêmios:  https://177-52-161-107.sslip.io/regulamento.html
+- Exclusão de Conta/Dados:  https://177-52-161-107.sslip.io/excluir-conta.html
+
+ARTES (pasta store/)
+- feature-graphic.png ........ 1024x500 (obrigatória)
+- screenshots/01-lobby.png ... 960x540
+- screenshots/02-liga-premio.png  960x540
+- (mínimo 2 screenshots; depois dá pra trocar por fotos tiradas do celular)
+
+CANDIDATAS DE MÚSICA (escolha revisitável)
+- store/audio-candidatas/ (trap, chiptune, épico, funk — funk foi a escolhida)
+
+LEMBRETES DA PLAY
+- Abrir a conta de desenvolvedor com o Gmail do projeto + verificação em 2 etapas
+- Taxa única de US$ 25
+- Conta pessoal nova: teste fechado com 12 testadores por 14 dias seguidos
+  ANTES de liberar produção (teste interno não conta)
+- NÃO vender moedas/digital por PIX dentro do app (exigiria Google Play Billing)
+- Dinheiro real é prêmio de habilidade (participação gratuita) — declarar nos
+  formulários; regulamento público já cobre isso
+- Se o domínio mudar (ex.: blastroyale.com.br), atualizar as 3 URLs acima no console
+
+PRÓXIMOS PASSOS
+1. Revisão geral de bugs no jogo (combinada antes do pacote)
+2. Kit AAB/TWA (PWABuilder ou Bubblewrap) + assetlinks.json no domínio
+3. Domínio próprio (recomendado antes da ficha ficar pública)
