@@ -1530,9 +1530,9 @@ function champTableFreezeDue(d = new Date()) {
   return day >= Math.min(30, last);
 }
 
-/* Estado da chave em disco: seeds congeladas e vencedores sobrevivem a um
-   restart do processo. O disco do Render é efêmero (some a cada deploy),
-   mas o placar do mês não se perde num crash ou reinício simples. */
+/* Estado do mês em disco: congelamento, vencedores e resgates do prêmio
+   sobrevivem a um restart. O disco é efêmero num deploy, mas nada disso se
+   perde num crash ou reinício simples do processo. */
 const BRACKET_DISK_FILE = path.join(ROOT, 'data', 'bracket-state.json');
 let bracketSaveTimer = null;
 
@@ -1550,7 +1550,8 @@ function bracketDiskLoad() {
         frozenAt: Number(st.frozenAt) || 0,
         winners: st.winners && typeof st.winners === 'object' ? st.winners : {},
         winnerUids: st.winnerUids && typeof st.winnerUids === 'object' ? st.winnerUids : {},
-        claims: st.claims && typeof st.claims === 'object' ? st.claims : {}
+        claims: st.claims && typeof st.claims === 'object' ? st.claims : {},
+        paid: st.paid && typeof st.paid === 'object' ? st.paid : {}
       });
     });
     (Array.isArray(data.results) ? data.results : []).forEach(pair => {
@@ -2678,6 +2679,11 @@ function renderAdminLogin(res, errorMsg = '') {
 /* Painel do organizador: /admin — agora protegido com cookie HttpOnly e formulário seguro.
    Evita vazamento da chave em URLs, histórico e logs de proxy. */
 async function serveAdmin(req, res, url) {
+  const adminCookies = parseCookies(req);
+  const adminAuthHeader = String(req.headers.authorization || '');
+  const adminAuthed = !!((adminCookies.blast_admin_session && adminCookies.blast_admin_session === getAdminToken())
+    || (adminAuthHeader.startsWith('Bearer ') && adminAuthHeader.slice(7).trim() === ADMIN_KEY));
+
   // Logout
   if (url.searchParams.get('action') === 'logout') {
     res.writeHead(302, {
@@ -2688,13 +2694,10 @@ async function serveAdmin(req, res, url) {
     return res.end();
   }
 
-  // Redefinir Torneio / Mata-mata via admin
+  // Redefinir congelamento do mês via admin. Os resgates do prêmio (claims)
+  // NUNCA são apagados por aqui: são o registro do que foi prometido/pago.
   if (url.searchParams.get('action') === 'reset_bracket') {
-    const cookies = parseCookies(req);
-    const authHeader = String(req.headers.authorization || '');
-    const hasValidCookie = cookies.blast_admin_session && cookies.blast_admin_session === getAdminToken();
-    const hasValidHeader = authHeader.startsWith('Bearer ') && authHeader.slice(7).trim() === ADMIN_KEY;
-    if (hasValidCookie || hasValidHeader) {
+    if (adminAuthed) {
       const period = bracketPeriodKey();
       const st = bracketPeriods.get(period);
       if (st) {
@@ -2703,14 +2706,32 @@ async function serveAdmin(req, res, url) {
         st.frozenAt = 0;
         st.frozenBy = null;
         st.winners = {};
-        st.claims = {};
       }
       bracketResults.clear();
       bracketRooms.clear();
       bracketQueue.clear();
       bracketDiskFlush();
-      console.log('[ADMIN] Torneio redefinido via painel:', period);
+      console.log('[ADMIN] Congelamento/resultados redefinidos via painel:', period);
       res.writeHead(302, { 'Location': '/admin?reset=ok', 'Cache-Control': 'no-store' });
+      return res.end();
+    }
+  }
+
+  // Resgate do prêmio: marcar como pago / desfazer (só o organizador)
+  if (url.searchParams.get('action') === 'mark_paid') {
+    if (adminAuthed) {
+      const per = String(url.searchParams.get('period') || bracketPeriodKey());
+      const type = url.searchParams.get('type') === 'bracket' ? 'bracket' : 'table';
+      const undo = url.searchParams.get('undo') === '1';
+      const st = bracketPeriods.get(per);
+      if (st) {
+        st.paid = st.paid && typeof st.paid === 'object' ? st.paid : {};
+        if (undo) delete st.paid[type];
+        else st.paid[type] = Date.now();
+        bracketDiskFlush();
+        console.log('[ADMIN] Resgate', per, type, undo ? 'reaberto' : 'marcado como pago');
+      }
+      res.writeHead(302, { 'Location': '/admin?paid=ok', 'Cache-Control': 'no-store' });
       return res.end();
     }
   }
@@ -2757,11 +2778,7 @@ async function serveAdmin(req, res, url) {
   }
 
   // Validação de sessão por Cookie ou Authorization Bearer
-  const cookies = parseCookies(req);
-  const authHeader = String(req.headers.authorization || '');
-  const hasValidCookie = cookies.blast_admin_session && cookies.blast_admin_session === getAdminToken();
-  const hasValidHeader = authHeader.startsWith('Bearer ') && authHeader.slice(7).trim() === ADMIN_KEY;
-  if (!hasValidCookie && !hasValidHeader) {
+  if (!adminAuthed) {
     return renderAdminLogin(res);
   }
 
@@ -2773,13 +2790,41 @@ async function serveAdmin(req, res, url) {
     const d = statsStore.days[day] || {};
     return `<tr><td>${esc(day)}</td><td>${d.matches || 0}</td><td>${d.online || 0}</td><td>${d.bots || 0}</td><td>${d.uids || 0}</td><td>${d.newUids || 0}</td></tr>`;
   }).join('');
-  let seasonRows = '';
+  let seasonTop = [];
   try {
-    const rows = champSeedRowsFromStore()
+    seasonTop = champSeedRowsFromStore()
       .sort((a, b) => b.points - a.points || b.wins - a.wins || a.losses - b.losses || a.name.localeCompare(b.name))
       .slice(0, 10);
-    seasonRows = rows.map((r, i) => `<tr><td>${i + 1}º</td><td>${esc(r.name)}</td><td>${r.points}</td><td>${r.wins}</td><td>${r.losses}</td></tr>`).join('');
   } catch (e) { /* sem placar ainda */ }
+  const seasonRows = seasonTop.map((r, i) => `<tr><td>${i + 1}º</td><td>${esc(r.name)}</td><td>${r.points}</td><td>${r.wins}</td><td>${r.losses}</td></tr>`).join('');
+  // 💰 Premiação da Liga do mês: status do congelamento + resgates do prêmio.
+  const prizePeriod = bracketPeriodKey();
+  const prizeSt = bracketPeriods.get(prizePeriod) || null;
+  const prizeFrozen = !!(prizeSt && Array.isArray(prizeSt.seeds) && prizeSt.seeds.length >= 2);
+  const prizeWinner = prizeFrozen ? String(prizeSt.seeds[0]) : (seasonTop[0] ? seasonTop[0].name : '—');
+  const brtNow = brtDateNow();
+  const brtLastDay = new Date(Date.UTC(brtNow.getUTCFullYear(), brtNow.getUTCMonth() + 1, 0)).getUTCDate();
+  const freezeDay = Math.min(30, brtLastDay);
+  const daysLeft = Math.max(0, freezeDay - brtNow.getUTCDate());
+  const fmtWhen = ts => ts ? new Date(Number(ts) - 3 * 60 * 60 * 1000).toISOString().replace('T', ' ').slice(0, 16) + ' BRT' : '—';
+  const claimList = [];
+  bracketPeriods.forEach((st, per) => {
+    const cl = st && st.claims;
+    if (!cl || typeof cl !== 'object') return;
+    Object.keys(cl).forEach(type => {
+      if (!cl[type]) return;
+      claimList.push({ period: per, type, c: cl[type], paidAt: Number(st.paid && st.paid[type]) || 0 });
+    });
+  });
+  claimList.sort((a, b) => (Number(b.c.at) || 0) - (Number(a.c.at) || 0));
+  const claimRows = claimList.slice(0, 20).map(({ period, type, c, paidAt }) => {
+    const pix = c.pix ? esc(String(c.pix)) : '—';
+    const paidTxt = paidAt ? `✅ pago ${fmtWhen(paidAt).slice(0, 10)}` : '⬜ em aberto';
+    const btn = paidAt
+      ? `<a href="/admin?action=mark_paid&period=${period}&type=${type}&undo=1" style="color:#94a3b8">desfazer</a>`
+      : `<a href="/admin?action=mark_paid&period=${period}&type=${type}" style="color:#34d399">marcar pago</a>`;
+    return `<tr><td>${esc(period)}</td><td>${type === 'table' ? '1º da tabela' : 'Campeão da chave'}</td><td>${esc(c.nome || '')}</td><td>R$ ${Number(c.amount) || 0}</td><td>${fmtWhen(c.at)}</td><td style="font-family:monospace; word-break:break-all">${pix}</td><td>${paidTxt} · ${btn}</td></tr>`;
+  }).join('');
   const html = `<!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -2803,7 +2848,7 @@ async function serveAdmin(req, res, url) {
 <div class="header">
   <h1>💥 Blast Royale — Painel</h1>
   <div style="display:flex; align-items:center; gap:8px;">
-    <a href="/admin?action=reset_bracket" onclick="return confirm('Deseja realmente zerar o mata-mata e agendamentos deste mês?')" style="color:#fcd34d; font-size:12px; text-decoration:none; padding:5px 12px; border:1px solid #78350f; border-radius:8px; background:#451a03; font-weight:600;">🔄 Resetar Torneio</a>
+    <a href="/admin?action=reset_bracket" onclick="return confirm('Zerar o congelamento e os resultados deste mês? Os resgates do prêmio (Pix) são mantidos.')" style="color:#fcd34d; font-size:12px; text-decoration:none; padding:5px 12px; border:1px solid #78350f; border-radius:8px; background:#451a03; font-weight:600;">🔄 Resetar congelamento</a>
     <a href="/admin?action=logout" class="btn-logout">Sair 🚪</a>
   </div>
 </div>
@@ -2815,9 +2860,20 @@ async function serveAdmin(req, res, url) {
   <div class="card"><b>${Object.keys(statsStore.seen).length}</b><span>Jogadores total</span></div>
   <div class="card"><b>${Object.keys(rankedStore).length}</b><span>Na liga</span></div>
 </div>
+<h2>💰 Premiação da Liga — ${esc(prizePeriod)}</h2>
+<div class="cards">
+  <div class="card"><b>${prizeFrozen ? '✅' : '⏳'}</b><span>${prizeFrozen ? 'Tabela congelada' : (daysLeft > 0 ? `Congela em ${daysLeft} dia(s)` : 'Congela hoje')}</span></div>
+  <div class="card"><b>${esc(prizeWinner)}</b><span>${prizeFrozen ? 'Vencedor do mês (1º)' : '1º lugar agora'}</span></div>
+  <div class="card"><b>R$ ${CHAMP_PRIZES.table}</b><span>Prêmio via Pix</span></div>
+</div>
+<div class="muted" style="margin-top:8px">${prizeFrozen
+  ? `Tabela congelada em ${fmtWhen(prizeSt.frozenAt)}. O vencedor resgata pelo app (botão RESGATAR PRÊMIO na Tabela da Liga) e a chave Pix aparece em "Resgates do prêmio" abaixo.`
+  : `A tabela congela no dia ${freezeDay} (BRT). Quem estiver em 1º nesse dia leva R$ ${CHAMP_PRIZES.table} via Pix.`}</div>
+<h2>💸 Resgates do prêmio</h2>
+<table><tr><th>Mês</th><th>Prêmio</th><th>Jogador</th><th>Valor</th><th>Resgatado em</th><th>Chave Pix</th><th>Situação</th></tr>${claimRows || '<tr><td colspan="7">Ninguém resgatou ainda. Depois do congelamento, o vencedor vê o botão RESGATAR PRÊMIO no app.</td></tr>'}</table>
 <h2>Últimos dias</h2>
 <table><tr><th>Dia</th><th>Partidas</th><th>Online</th><th>Bots</th><th>Jogadores</th><th>Novos</th></tr>${dayRows || '<tr><td colspan="6">Sem dados ainda.</td></tr>'}</table>
-<h2>🏆 Top da temporada (G8 do mês)</h2>
+<h2>🏆 Top da Liga do mês (PTS do mês)</h2>
 <table><tr><th>#</th><th>Jogador</th><th>PTS do mês</th><th>V</th><th>D</th></tr>${seasonRows || '<tr><td colspan="5">Sem partidas pontuadas ainda.</td></tr>'}</table>
 <div class="muted">Sessão protegida por cookie HttpOnly. A chave nunca fica visível na URL.</div>
 </body></html>`;
