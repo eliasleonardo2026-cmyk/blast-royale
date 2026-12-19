@@ -841,7 +841,7 @@ function renderChampExtras() {
   const titleEl = document.getElementById('champPrizeTitleTxt');
   if (titleEl) titleEl.textContent = dict.champPrizeTitle || 'LIGA DO MÊS • PRÊMIO REAL';
   const tableEl = document.getElementById('champPrizeTableTxt');
-  if (tableEl) tableEl.textContent = (dict.champPrizeTable || '{n} pro 1º da TABELA (congela dia 30)').replace('{n}', champPrizeMoney('table'));
+  if (tableEl) tableEl.textContent = (dict.champPrizeTable || '{n} pro 1º da TABELA').replace('{n}', champPrizeMoney('table'));
   const bracketEl = document.getElementById('champPrizeBracketTxt');
   if (bracketEl) bracketEl.textContent = (dict.champPrizeBracket || '{n} pro CAMPEÃO DA CHAVE').replace('{n}', champPrizeMoney('bracket'));
   const noteEl = document.getElementById('champPrizeNoteTxt');

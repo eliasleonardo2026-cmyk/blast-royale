@@ -317,7 +317,7 @@ const I18N = {
     bracketAwaitRival: "⏳ AGUARDANDO ADVERSÁRIO",
     // 💰 Campeonato com prêmio real (dinheiro) — tabela deitada + chave.
     champPrizeTitle: "LIGA DO MÊS • PRÊMIO REAL",
-    champPrizeTable: "{n} pro 1º da TABELA (congela dia 30)",
+    champPrizeTable: "{n} pro 1º da TABELA",
     champPrizeBracket: "{n} pro CAMPEÃO DA CHAVE (só gente real)",
     champPrizeNote: "Prêmio via Pix • combinação de resultado = desclassificação",
     champCountdownQual: "A tabela fecha em {t}",
@@ -713,7 +713,7 @@ const I18N = {
     bracketAwaitRival: "⏳ WAITING FOR OPPONENT",
     // 💰 Monthly championship with a real prize (money) — table + bracket.
     champPrizeTitle: "MONTH LEAGUE • REAL PRIZE",
-    champPrizeTable: "{n} for the #1 on the TABLE (freezes on the 30th)",
+    champPrizeTable: "{n} for the #1 on the TABLE",
     champPrizeBracket: "{n} for the BRACKET CHAMPION (real players only)",
     champPrizeNote: "Payout via Pix • match-fixing = disqualification",
     champCountdownQual: "The table closes in {t}",
