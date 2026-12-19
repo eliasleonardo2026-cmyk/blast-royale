@@ -2225,11 +2225,26 @@ async function refreshWallet() {
   if (loginBox) loginBox.classList.toggle('hidden', ready);
   if (mainBox) mainBox.classList.toggle('hidden', !ready);
   renderWalletPrizeLine();
+  // Prefill do código do link mesmo sem login (fluxo manual e pós-login).
+  const codeInputEl = document.getElementById('inviteCodeInput');
+  if (codeInputEl && !codeInputEl.value) {
+    const ref = walletRefCode();
+    if (ref) codeInputEl.value = ref;
+  }
   if (!ready || walletLoading) return;
   walletLoading = true;
   try {
     const data = await netApi('/api/invite/state', { name: bracketNick(), ...(await netIdentityPayload()) }, 'POST', 9000);
-    if (data && data.ok) { walletData = data; renderWallet(); }
+    if (data && data.ok) {
+      walletData = data;
+      renderWallet();
+      // 🎟️ Código do link ainda pendente: aplica direto (ou limpa, se já tem convidador).
+      try {
+        const pending = walletRefCode();
+        if (pending && data.invitedBy) localStorage.removeItem('blast-invite-ref');
+        else if (pending && !data.invitedBy) tryAutoApplyInvite();
+      } catch (e) {}
+    }
   } catch (e) { /* offline: mantém o que já tinha */ }
   walletLoading = false;
 }
@@ -2415,6 +2430,43 @@ function walletLoginGoogle() {
     }
     setTimeout(refreshWallet, 1200);
   }).catch(() => {});
+}
+
+/* 🎟️ Código de convite vindo do link (?ref=): aplica automaticamente assim
+   que houver conta Google — com aviso claro de sucesso ou de erro. */
+let inviteAutoTrying = false;
+async function tryAutoApplyInvite() {
+  const code = walletRefCode();
+  if (!code || inviteAutoTrying) return;
+  const fs = window.FirebaseSync;
+  if (!fs || !fs.isGoogle) return; // sem Google: tenta de novo depois do login
+  const dict = I18N[currentLang] || {};
+  const clearRef = () => { try { localStorage.removeItem('blast-invite-ref'); } catch (e) {} };
+  inviteAutoTrying = true;
+  try {
+    const data = await netApi('/api/invite/apply', { code, name: bracketNick(), ...(await netIdentityPayload()) }, 'POST', 9000);
+    if (data && data.ok) {
+      clearRef();
+      showToast((dict.inviteApplied || '🎟️ Convite de {name} aplicado! Ele ganha R$ 1,50 quando você jogar {n} partidas.')
+        .replace('{name}', data.invitedBy || '—').replace('{n}', String(data.minMatches || 3)));
+      inviteAutoTrying = false;
+      refreshWallet();
+      return;
+    }
+    if (data && data.error === 'already') {
+      clearRef();
+      showToast(dict.inviteAlready || 'Você já usou um código de convite.');
+    } else if (data && data.error === 'self') {
+      clearRef();
+      showToast(dict.inviteSelf || 'Você não pode usar seu próprio código.');
+    } else if (data && data.error === 'invalid') {
+      clearRef();
+      showToast(dict.inviteInvalid || 'Código não encontrado. Confira com quem te convidou.');
+    }
+  } catch (err) {
+    // Rede/403: guarda o código pra tentar de novo no próximo login/abertura.
+  }
+  inviteAutoTrying = false;
 }
 
 const MODE_ICONS = { SOLO: '👤', DUEL: '🥊', TEAM1v1: '🥊', TEAM2v2: '⚔️', TEAM3v3: '🛡️', TEAM4v4: '🛡️', LOCAL: '👥', ONLINE: '🌐' };
@@ -2912,12 +2964,19 @@ function bindUI() {
   if (inviteCodeInputEl) {
     inviteCodeInputEl.addEventListener('keydown', e => { if (e.key === 'Enter') walletApplyInviteCode(); });
   }
-  // 🎟️ Link de convite (?ref=CODE): guarda o código e avisa o jogador.
+  // 🎟️ Link de convite (?ref=CODE): aplica DIRETO com aviso de sucesso/erro.
   try {
     const refParam = new URLSearchParams(location.search).get('ref');
     if (refParam) {
       localStorage.setItem('blast-invite-ref', String(refParam).trim().toUpperCase().slice(0, 12));
-      setTimeout(() => showToast((I18N[currentLang] || {}).inviteRefToast || '🎟️ Você foi convidado! Abra a Carteira 💰 e confirme o código.'), 2600);
+      setTimeout(() => {
+        const fs = window.FirebaseSync;
+        if (fs && fs.isGoogle) {
+          tryAutoApplyInvite();
+        } else {
+          showToast((I18N[currentLang] || {}).inviteRefNeedLogin || '🎟️ Você foi convidado! Entre com Google (Ajustes → Conta) pra ativar o código.');
+        }
+      }, 2800);
     }
   } catch (e) { /* sem localStorage: segue sem o convite */ }
   const scheduleModal = document.getElementById('scheduleModal');
@@ -3235,6 +3294,8 @@ function bindUI() {
     window.FirebaseSync.refreshText = function() {
       origRefresh.apply(this, arguments);
       syncAccountPanel();
+      // 🎟️ Logou com Google (Ajustes ou Carteira): aplica o convite pendente.
+      tryAutoApplyInvite();
     };
   }
 

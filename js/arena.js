@@ -2517,16 +2517,15 @@ function updateAI(f, dt) {
    12. STORM, AIRDROPS & MATCH FLOW (COM VITÓRIA POR TIME)
    ======================================================================== */
 function updateStormAndAirdrops(dt) {
-  // Colapso Total: ~02:30 em diante a zona acelera para 1 anel a cada ~6 s,
-  // com aviso de 2,5 s, até o 3x3 central. Antes fechava 2 anéis por ciclo,
-  // com aviso de 1,2 s e cortando o ciclo em andamento para 2,5 s — o jogador
-  // via a zona "fechar do nada".
+  // Colapso Total: ~02:40 em diante a zona acelera para 1 anel a cada ~8 s,
+  // com aviso de 3,5 s, até o miolo do mapa. (v194: era 1 anel a cada 6 s
+  // desde 02:30 com aviso de 2,5 s — os jogadores acharam rápido demais.)
   const finalRing = MAX_RING - 2;
   const safeWidth = GRID_SIZE - 2 * match.safeRing;
-  if (!match.totalCollapse && (match.elapsedTime >= 150 || safeWidth <= 7 || match.safeRing >= finalRing - 1)) {
+  if (!match.totalCollapse && (match.elapsedTime >= 160 || safeWidth <= 7 || match.safeRing >= finalRing - 1)) {
     match.totalCollapse = true;
-    match.stormInterval = Math.min(match.stormInterval, 6);
-    match.warningDuration = Math.min(match.warningDuration, 2.5);
+    match.stormInterval = Math.min(match.stormInterval, 8);
+    match.warningDuration = Math.min(match.warningDuration, 3.5);
     // O ciclo em andamento continua com o aviso já dado (sem corte seco).
     if (UI.stormBanner) UI.stormBanner.classList.remove('hidden');
     if (typeof SFX.playWarning === 'function') SFX.playWarning();
@@ -2539,8 +2538,8 @@ function updateStormAndAirdrops(dt) {
   const aliveCount = fighters.filter(f => f.alive).length;
   if (!match.suddenDeath && aliveCount <= 4 && match.elapsedTime > 90) {
     match.suddenDeath = true;
-    match.stormInterval = Math.min(match.stormInterval, 6);
-    match.warningDuration = Math.min(match.warningDuration, 2.5);
+    match.stormInterval = Math.min(match.stormInterval, 8);
+    match.warningDuration = Math.min(match.warningDuration, 3.5);
     if (UI.stormBanner) UI.stormBanner.classList.remove('hidden');
     if (typeof SFX.playWarning === 'function') SFX.playWarning();
   }
