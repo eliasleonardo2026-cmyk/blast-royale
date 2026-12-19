@@ -2,7 +2,7 @@
    BLAST ROYALE — COMPOSITOR (gera a trilha com o motor synth.js)
    -------------------------------------------------------------------------
    Saída (audio/):
-     music_final.mp3      loop da reta final (Dm, 92 BPM, 16 compassos, ~41,7 s)
+     music_final.mp3      loop da reta final (Dm, 108 BPM, 16 compassos, ~35,6 s)
      stinger_victory.mp3  fanfarra de vitória (Dó maior, ~4 s)
      stinger_defeat.mp3   sting de derrota (Lá menor, ~3,4 s)
      stinger_final2.mp3   alarme do FINAL 2 (~2,2 s)
@@ -26,21 +26,20 @@ function nf(name) {
 }
 
 /* ================================================================ RETA FINAL */
-/* Tensão calma pra reta final: 92 BPM, Dm, 16 compassos (~41,7 s de loop).
-   A versão anterior era um refrão denso (riff agudo D5–F6 + bumbo em todos os
-   tempos + claps) que cansava em loop. Agora é atmosfera: drone grave, pad
-   lento, motivo de sinos médio com eco, percussão esparsa — menos evento por
-   segundo e sem brilho agudo. */
+/* Tema de confronto da reta final: synthwave/arcade, 108 BPM, Dm, 16
+   compassos (~35,6 s de loop). Melodia marcante (quadrada, sem brilho
+   extremo), baixo pulsando no contratempo e groove limpo. */
 function buildFinal() {
-  const BPM = 92;
+  const BPM = 108;
   const beat = 60 / BPM;
   const bar = beat * 4;
   const bars = 16;
   const dur = bar * bars;
   const buf = S.makeBuffer(dur);
-  const motif = S.makeBuffer(dur);
+  const lead = S.makeBuffer(dur);
+  const arp = S.makeBuffer(dur);
 
-  // Progressão: i VI III VII (2x) | i VI iv V (2x) — ciclo de 8 compassos.
+  // Progressão de 8 compassos: i VI III VII | i VI iv V.
   const CHORDS = [
     ['D3', 'F3', 'A3'], ['Bb2', 'D3', 'F3'], ['F2', 'A2', 'C3'], ['C3', 'E3', 'G3'],
     ['D3', 'F3', 'A3'], ['Bb2', 'D3', 'F3'], ['G2', 'Bb2', 'D3'], ['A2', 'C#3', 'E3']
@@ -50,74 +49,79 @@ function buildFinal() {
   for (let b = 0; b < bars; b++) {
     const t0 = b * bar;
     const ci = b % 8;
-    // Pad lento: ataque longo, corte baixo, quase sem brilho.
+    // Pad sustentado (corte médio-baixo, sem agudo).
     CHORDS[ci].forEach((nm, i) => {
       S.note(buf, {
-        t: t0, dur: bar * 0.98, f: nf(nm), type: 'tri', detune: 6,
-        a: 0.9, d: 1.2, s: 0.8, r: 0.9, gain: 0.05,
-        pan: i === 0 ? -0.55 : i === 2 ? 0.55 : 0,
-        filter: { fc: 720, q: 0.7, env: 0.18, envDecay: 1.6 }
+        t: t0, dur: bar * 0.96, f: nf(nm), type: 'tri', detune: 7,
+        a: 0.35, d: 0.8, s: 0.8, r: 0.5, gain: 0.05,
+        pan: i === 0 ? -0.5 : i === 2 ? 0.5 : 0,
+        filter: { fc: 900, q: 0.8, env: 0.15, envDecay: 1.4 }
       });
     });
-    // Sub-drone: fundamental longa por compasso + quinta suave na 2ª metade.
-    S.note(buf, {
-      t: t0, dur: bar * 0.5, f: nf(ROOTS[ci]), type: 'sine',
-      a: 0.05, d: 0.3, s: 0.8, r: 0.35, gain: 0.2,
-      filter: { fc: 300, q: 0.6, env: 0.1, envDecay: 0.4 }
-    });
-    S.note(buf, {
-      t: t0 + bar * 0.5, dur: bar * 0.5, f: nf(ROOTS[ci]) * 1.5, type: 'tri',
-      a: 0.08, d: 0.3, s: 0.7, r: 0.3, gain: 0.07
-    });
-    // Percussão esparsa: kick só no tempo 1; ticks bem baixos nos tempos 2 e 4.
-    S.kickDrum(buf, t0, { gain: 0.3, f1: 42 });
-    S.hat(buf, t0 + beat * 2, { gain: 0.05 });
-    S.hat(buf, t0 + beat * 3.5, { gain: 0.04 });
-    if (b === 7 || b === 15) {
-      // Virada: coração acelerado antes do meio e do loop.
-      S.kickDrum(buf, t0 + beat * 2, { gain: 0.26, f1: 42 });
-      S.kickDrum(buf, t0 + beat * 3, { gain: 0.3, f1: 42 });
+    // Baixo no contratempo (pump clássico): 4 notas por compasso.
+    for (let e = 0; e < 4; e++) {
+      S.note(buf, {
+        t: t0 + (e + 0.5) * beat, dur: beat * 0.4, f: nf(ROOTS[ci]), type: 'saw', detune: 3,
+        a: 0.004, d: 0.06, s: 0.6, r: 0.05, gain: 0.15,
+        filter: { fc: 520, q: 1.2, env: 1.4, envDecay: 0.05 }
+      });
     }
-    if (b === 4 || b === 12) S.boom(buf, t0, { f: 40, gain: 0.3, dur: 1.6 });
+    // Groove: kick nos tempos (moderado), caixa em 2 e 4, hats no contratempo.
+    for (let bt = 0; bt < 4; bt++) S.kickDrum(buf, t0 + bt * beat, { gain: 0.45, f1: 48 });
+    S.snareDrum(buf, t0 + beat, { gain: 0.26 });
+    S.snareDrum(buf, t0 + beat * 3, { gain: 0.3 });
+    for (let e = 0; e < 4; e++) S.hat(buf, t0 + (e + 0.5) * beat, { gain: 0.09 });
+    // Arpejo suave só na segunda metade: movimento sem peso.
+    if (b >= 8) {
+      const notes = [CHORDS[ci][0], CHORDS[ci][2], CHORDS[ci][1], CHORDS[ci][2]];
+      for (let s = 1; s < 16; s += 2) {
+        const nm = notes[(s >> 1) % 4];
+        S.note(arp, {
+          t: t0 + s * beat * 0.25, dur: beat * 0.22, f: nf(nm) * 2, type: 'tri',
+          gain: 0.05, pan: (s % 4 === 1) ? -0.4 : 0.4,
+          a: 0.004, d: 0.05, s: 0.4, r: 0.05
+        });
+      }
+    }
+    if (b === 0 || b === 8) S.crash(buf, t0, { gain: 0.14 });
+    if (b === 7 || b === 15) S.noiseBurst(buf, { t: t0 + beat * 2.6, dur: 0.5, r: 0.1, gain: 0.09, hp: 300, sweepTo: 2800, rise: 0.15, seed: 51 + b });
   }
 
-  // Motivo (sinos médios, D4..A4): 8 células esparsas com eco ping-pong.
-  const cells = [
-    [[0, 0, 'D4'], [0, 1.5, 'F4'], [0, 2.5, 'A4']],
-    [[0, 0, 'A4'], [0, 1.5, 'F4'], [0, 2.5, 'D4']],
-    [[0, 0, 'D4'], [0, 1.5, 'F4'], [0, 2.5, 'A4']],
-    [[0, 0, 'Bb3'], [0, 1.5, 'D4'], [0, 2.5, 'G4']],
-    [[0, 0, 'A4'], [0, 1.5, 'F4'], [0, 2.5, 'D4']],
-    [[0, 0, 'D4'], [0, 1.5, 'F4'], [0, 2.5, 'A4']],
-    [[0, 0, 'C#4'], [0, 1.5, 'E4'], [0, 2.75, 'A4', { vib: true }]],
-    [[0, 0, 'Bb3'], [0, 1.5, 'D4'], [0, 2.5, 'G4']]
+  // Tema principal: frase A (compassos 1–8) e variação B (9–16).
+  const T = [ // [compassoRel, batida, dur(batidas), nota]
+    [0, 0, 0.75, 'A4'], [0, 0.75, 0.75, 'D5'], [0, 1.5, 1, 'F5'], [0, 2.5, 1, 'E5'], [0, 3.5, 0.5, 'D5'],
+    [1, 0, 1, 'D5'], [1, 1, 1, 'F5'], [1, 2, 2, 'D5'],
+    [2, 0, 0.75, 'A4'], [2, 0.75, 0.75, 'C5'], [2, 1.5, 1, 'D5'], [2, 2.5, 1, 'F5'], [2, 3.5, 0.5, 'A5'],
+    [3, 0, 1.5, 'G5'], [3, 1.5, 1, 'F5'], [3, 2.5, 1.5, 'E5'],
+    [4, 0, 0.75, 'A4'], [4, 0.75, 0.75, 'D5'], [4, 1.5, 1, 'F5'], [4, 2.5, 1, 'E5'], [4, 3.5, 0.5, 'D5'],
+    [5, 0, 1, 'D5'], [5, 1, 1, 'C5'], [5, 2, 2, 'Bb4'],
+    [6, 0, 0.75, 'F5'], [6, 0.75, 0.75, 'E5'], [6, 1.5, 1, 'D5'], [6, 2.5, 1.5, 'C5'],
+    [7, 0, 3, 'D5'],
+    [8, 0, 0.75, 'D5'], [8, 0.75, 0.75, 'F5'], [8, 1.5, 1, 'A5'], [8, 2.5, 1, 'G5'], [8, 3.5, 0.5, 'F5'],
+    [9, 0, 1, 'D5'], [9, 1, 1, 'C5'], [9, 2, 2, 'Bb4'],
+    [10, 0, 1, 'A5'], [10, 1, 1, 'G5'], [10, 2, 2, 'F5'],
+    [11, 0, 2, 'E5'], [11, 2, 2, 'D5'],
+    [12, 0, 0.75, 'D5'], [12, 0.75, 0.75, 'F5'], [12, 1.5, 1, 'A5'], [12, 2.5, 1, 'G5'], [12, 3.5, 0.5, 'F5'],
+    [13, 0, 1, 'F5'], [13, 1, 1, 'G5'], [13, 2, 2, 'A5'],
+    [14, 0, 1, 'A5'], [14, 1, 1, 'G5'], [14, 2, 1, 'F5'], [14, 3, 1, 'E5'],
+    [15, 0, 3, 'D5']
   ];
-  cells.forEach((cell, k) => {
-    const baseBar = k * 2;
-    const pan = k % 2 === 0 ? 0.25 : -0.25;
-    for (const [rb, bt, nm, opt] of cell) {
-      S.note(motif, {
-        t: (baseBar + rb) * bar + bt * beat, dur: beat * 0.9, f: nf(nm),
-        type: 'sine', detune: 4, gain: 0.105,
-        a: 0.01, d: 0.5, s: 0.25, r: 0.6, pan,
-        vib: opt ? { f: 4.6, d: 8 } : { f: 4.4, d: 3 }
-      });
-    }
-  });
-  S.echo(motif, { time: beat * 0.75, fb: 0.26, mix: 0.3, spread: 1 });
-  for (let i = 0; i < buf.n; i++) { buf.L[i] += motif.L[i]; buf.R[i] += motif.R[i]; }
+  for (const [rb, bt, rt, nm] of T) {
+    S.note(lead, {
+      t: rb * bar + bt * beat, dur: rt * beat, f: nf(nm),
+      type: 'square', duty: 0.5, detune: 4, gain: 0.095,
+      a: 0.008, d: 0.12, s: 0.55, r: 0.1,
+      vib: { f: 5, d: 5 },
+      filter: { fc: 3000, q: 1.1, env: 0.7, envDecay: 0.05 }
+    });
+  }
+  S.echo(lead, { time: beat * 0.75, fb: 0.24, mix: 0.26, spread: 1 });
+  for (let i = 0; i < buf.n; i++) { buf.L[i] += lead.L[i] + arp.L[i]; buf.R[i] += lead.R[i] + arp.R[i]; }
 
-  // Sopros de ar e risers discretos nas viradas (sem sustos agudos).
-  S.noiseBurst(buf, { t: 3.6 * bar, dur: 2.2, r: 1.6, gain: 0.05, hp: 500, lp: 2400, seed: 61 });
-  S.noiseBurst(buf, { t: 11.6 * bar, dur: 2.2, r: 1.6, gain: 0.05, hp: 500, lp: 2400, seed: 62 });
-  S.noiseBurst(buf, { t: 7.4 * bar, dur: 0.6, r: 0.1, gain: 0.07, hp: 260, sweepTo: 2600, rise: 0.12, seed: 63 });
-  S.noiseBurst(buf, { t: 15.4 * bar, dur: 0.6, r: 0.1, gain: 0.08, hp: 280, sweepTo: 3000, rise: 0.12, seed: 64 });
-  S.crash(buf, 8 * bar, { gain: 0.07 });
-
-  S.reverb(buf, { mix: 0.22, size: 1.15 });
-  S.softClip(buf, 1.03);
-  S.normalize(buf, 0.8);
-  S.loopEdges(buf, 10);
+  S.reverb(buf, { mix: 0.15, size: 1 });
+  S.softClip(buf, 1.05);
+  S.normalize(buf, 0.85);
+  S.loopEdges(buf, 8);
   return buf;
 }
 
