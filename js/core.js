@@ -1115,7 +1115,7 @@ class MusicPlayer {
     this.muted = false;
     this.unlocked = false;
     this.bus = 0.55;
-    this.sceneGain = { menu: 1, battle: 0.8, final: 0.9 };
+    this.sceneGain = { menu: 1, battle: 0.8, final: 0.75 };
     this.duckUntil = 0;
     this._duckTimer = null;
   }
