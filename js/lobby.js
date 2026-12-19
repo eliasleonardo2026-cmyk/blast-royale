@@ -23,8 +23,7 @@ function setLobbySection(tab) {
   if (lobbyTab === 'progress') renderProgress();
   if (lobbyTab === 'hero') renderSkins();
   if (lobbyTab === 'profile') renderProfile();
-  if (lobbyTab === 'league') renderLeague();
-  if (lobbyTab === 'bracket') { renderBracket(); renderCopa(); refreshBracketServerState(); }
+  if (lobbyTab === 'league') { renderLeague(); renderChampExtras(); refreshBracketServerState(); }
   if (lobbyTab === 'shop') renderShop();
   if (lobbyTab === 'event') renderEventLobby();
   if (lobbyTab === 'online') {
@@ -35,8 +34,8 @@ function setLobbySection(tab) {
 }
 
 function switchLobbyTab(tab) {
-  // Competitivo exige nick: ONLINE e MATA-MATA abrem o modal de nick antes.
-  if ((tab === 'online' || tab === 'bracket') && !hasCompetitiveNick()) {
+  // Competitivo exige nick: ONLINE abre o modal de nick antes.
+  if (tab === 'online' && !hasCompetitiveNick()) {
     openNickGate(() => setLobbySection(tab));
     return;
   }
@@ -46,7 +45,7 @@ function switchLobbyTab(tab) {
 }
 
 /* ========================================================================
-   15.05 NICK COMPETITIVO — modal obrigatório para ONLINE / MATA-MATA
+   15.05 NICK COMPETITIVO — modal obrigatório para ONLINE
    ======================================================================== */
 let pendingNickAction = null;
 
@@ -418,7 +417,7 @@ function closePlayerStatsModal() {
 const bracketServer = {
   period: '', seeds: null, seedUids: null,
   winners: {}, winnerUids: {}, online: [], onlineNames: [],
-  claims: {}, prizes: { table: 30, bracket: 50 },
+  claims: {}, prizes: { table: 50, bracket: 50 },
   loadedAt: 0, loading: false, loadingAt: 0, tickAt: 0, sig: ''
 };
 
@@ -459,7 +458,7 @@ function applyBracketServerState(data) {
   bracketServer.claims = data.claims && typeof data.claims === 'object' ? data.claims : {};
   if (data.prizes && typeof data.prizes === 'object') {
     bracketServer.prizes = {
-      table: Number(data.prizes.table) || 30,
+      table: Number(data.prizes.table) || 50,
       bracket: Number(data.prizes.bracket) || 50
     };
   }
@@ -477,10 +476,10 @@ function applyBracketServerState(data) {
   bracketServer.sig = sig;
   return changed;
 }
-// Congela o Top 8 assim que a fase de mata-mata abre. O primeiro aparelho a
-// congelar vira a referência no servidor; ninguém mais muda a lista no mês.
+// Congela o Top 8 quando a tabela do mês fecha (fallback do congelamento
+// server-side). O primeiro aparelho a congelar vira a referência do mês.
 function bracketLockSeeds() {
-  if (champPhase() !== 'knockout') return;
+  if (champPhase() !== 'closed') return;
   const local = GameState.getChampSeeds();
   // Servidor já tem a lista oficial: não há o que publicar.
   if (bracketServer.seeds && bracketServer.seeds.length >= 2) return;
@@ -509,7 +508,7 @@ async function refreshBracketServerState(force = false) {
   try {
     const data = await netApi('/api/bracket/state', {}, 'POST', 6000);
     if (applyBracketServerState(data)) {
-      if (champPhase() === 'knockout' && !bracketServer.seeds) bracketLockSeeds();
+      if (champPhase() === 'closed' && !bracketServer.seeds) bracketLockSeeds();
       renderBracket();
     }
   } catch (e) { /* offline: a chave local continua valendo */ } finally {
@@ -779,9 +778,9 @@ function champMyUid() {
 }
 
 function champPrizeMoney(type) {
-  const prizes = bracketServer.prizes || { table: 30, bracket: 50 };
+  const prizes = bracketServer.prizes || { table: 50, bracket: 50 };
   const n = Number(type === 'bracket' ? prizes.bracket : prizes.table);
-  return 'R$ ' + (Number.isFinite(n) ? n : (type === 'bracket' ? 50 : 30));
+  return 'R$ ' + (Number.isFinite(n) ? n : 50);
 }
 
 function champPrizeText(type) {
@@ -799,7 +798,7 @@ function champPendingPrizes() {
   const claims = bracketServer.claims || {};
   const seedUids = Array.isArray(bracketServer.seedUids) ? bracketServer.seedUids : [];
   if (seedUids[0] && String(seedUids[0]) === uid && !claims.table) {
-    out.push({ type: 'table', amount: bracketServer.prizes.table || 30 });
+    out.push({ type: 'table', amount: bracketServer.prizes.table || 50 });
   }
   const champUid = (bracketServer.winnerUids && bracketServer.winnerUids.f1) || '';
   if (champUid && String(champUid) === uid && !claims.bracket) {
@@ -821,8 +820,10 @@ function champHeldTitles() {
 
 function champPhaseTarget(now = championshipNow()) {
   const phase = champPhase(now);
-  if (phase === 'qualifying') return new Date(now.getFullYear(), now.getMonth(), 25, 0, 0, 0);
-  if (phase === 'knockout') return new Date(now.getFullYear(), now.getMonth(), 28, 0, 0, 0);
+  if (phase === 'qualifying') {
+    const last = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+    return new Date(now.getFullYear(), now.getMonth(), Math.min(30, last), 0, 0, 0);
+  }
   return new Date(now.getFullYear(), now.getMonth() + 1, 1, 0, 0, 0);
 }
 
@@ -831,21 +832,20 @@ function champCountdownLine() {
   const now = championshipNow();
   const t = GameState.countdownText(champPhaseTarget(now).getTime());
   const phase = champPhase(now);
-  if (phase === 'qualifying') return (dict.champCountdownQual || 'Classificatória fecha em {t}').replace('{t}', t);
-  if (phase === 'knockout') return (dict.champCountdownKo || 'Mata-mata fecha em {t}').replace('{t}', t);
-  return (dict.champCountdownClosed || 'Próximo campeonato abre em {t}').replace('{t}', t);
+  if (phase === 'qualifying') return (dict.champCountdownQual || 'A tabela fecha em {t}').replace('{t}', t);
+  return (dict.champCountdownClosed || 'Próxima liga abre em {t}').replace('{t}', t);
 }
 
 function renderChampExtras() {
   const dict = I18N[currentLang] || {};
   const titleEl = document.getElementById('champPrizeTitleTxt');
-  if (titleEl) titleEl.textContent = dict.champPrizeTitle || 'CAMPEONATO DO MÊS • PRÊMIO REAL';
+  if (titleEl) titleEl.textContent = dict.champPrizeTitle || 'LIGA DO MÊS • PRÊMIO REAL';
   const tableEl = document.getElementById('champPrizeTableTxt');
-  if (tableEl) tableEl.textContent = (dict.champPrizeTable || '{n} pro 1º da TABELA').replace('{n}', champPrizeMoney('table'));
+  if (tableEl) tableEl.textContent = (dict.champPrizeTable || '{n} pro 1º da TABELA (congela dia 30)').replace('{n}', champPrizeMoney('table'));
   const bracketEl = document.getElementById('champPrizeBracketTxt');
   if (bracketEl) bracketEl.textContent = (dict.champPrizeBracket || '{n} pro CAMPEÃO DA CHAVE').replace('{n}', champPrizeMoney('bracket'));
   const noteEl = document.getElementById('champPrizeNoteTxt');
-  if (noteEl) noteEl.textContent = dict.champPrizeNote || 'Prêmios via Pix • acumuláveis • combinação de resultado = desclassificação';
+  if (noteEl) noteEl.textContent = dict.champPrizeNote || 'Prêmio via Pix • combinação de resultado = desclassificação';
   const countEl = document.getElementById('champCountdown');
   if (countEl) countEl.textContent = '⏱ ' + champCountdownLine();
   // 🏆 Campeão da chave: recompensa in-game única do mês (+1000 💰 +80 🏆).
@@ -1119,13 +1119,12 @@ async function startBracketMatch(id) {
 
 let champTab = 'weekly';
 function championshipNow() { return new Date(); }
-// Calendário do Campeonato do Mês: dias 1–24 pontos na Liga, 25–27 mata-mata,
-// 28 até o fim do mês encerrado. A Copa Relâmpago continua aos domingos.
+// Calendário da Liga do Mês: dias 1–29 somam pontos na tabela; no dia 30 (ou
+// no último dia de um mês curto) a tabela congela e o 1º leva o prêmio.
 function champPhase(date = championshipNow()) {
   const day = date.getDate();
-  if (day <= 24) return 'qualifying';
-  if (day <= 27) return 'knockout';
-  return 'closed';
+  const last = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
+  return day >= Math.min(30, last) ? 'closed' : 'qualifying';
 }
 function copaOpen(date = championshipNow()) { return date.getDay() === 0; }
 function copaReady() {
@@ -1984,7 +1983,6 @@ function onGameStateChanged() {
   refreshLobbyHeader();
   renderTrophyRoad();
   if (lobbyTab === 'league') renderLeague();
-  if (lobbyTab === 'bracket') { renderBracket(); renderCopa(); }
   if (lobbyTab === 'profile') renderProfile();
   if (lobbyTab === 'shop') renderShop();
   if (lobbyTab === 'event') renderEventLobby();
@@ -2837,7 +2835,6 @@ function bindUI() {
     const stats = document.getElementById('profileStats');
     if (stats && !stats.closest('.hidden')) renderProfile();
     if (lobbyTab === 'league') renderLeague();
-    if (lobbyTab === 'bracket') { renderBracket(); renderCopa(); }
     if (lobbyTab === 'hero') renderSkins();
     if (lobbyTab === 'progress') renderProgress();
     if (typeof refreshLobbyHeader === 'function' && document.getElementById('lobbyTopNick')) refreshLobbyHeader();

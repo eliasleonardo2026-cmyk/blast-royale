@@ -182,8 +182,8 @@ body.spectating #floatingJoystickContainer { display: none !important; }
 
 /* ---------- Tabela da liga ---------- */
 .league-panel { background: rgba(2, 6, 23, 0.55); border: 1px solid #1e293b; border-radius: 1rem; padding: 0.6rem; }
-.league-legend { display: flex; align-items: center; gap: 0.4rem; font-size: 0.56rem; font-weight: 700; color: #6ee7b7; padding: 0 0.2rem 0.45rem; }
-.league-g8-dot { width: 0.75rem; height: 0.3rem; border-radius: 999px; background: #10b981; box-shadow: 0 0 8px rgba(16, 185, 129, 0.7); }
+.league-legend { display: flex; align-items: center; gap: 0.4rem; font-size: 0.56rem; font-weight: 700; color: #fcd34d; padding: 0 0.2rem 0.45rem; }
+.league-g8-dot { width: 0.75rem; height: 0.3rem; border-radius: 999px; background: #fbbf24; box-shadow: 0 0 8px rgba(251, 191, 36, 0.7); }
 .league-table { display: flex; flex-direction: column; gap: 0.18rem; }
 .league-row {
   display: grid; grid-template-columns: 1.5rem 1fr 2.1rem 1.4rem 1.4rem 2.2rem; align-items: center; gap: 0.25rem;

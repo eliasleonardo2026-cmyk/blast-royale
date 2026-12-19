@@ -4,10 +4,10 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
 <title>Blast Royale — Tactical Bomb Arena</title>
-<link rel="stylesheet" href="tailwind.css?v=184" />
-<link rel="stylesheet" href="style.css?v=184" />
-<link rel="stylesheet" href="ui-extra.css?v=184" />
-<link rel="stylesheet" href="lobby-mobile.css?v=184" />
+<link rel="stylesheet" href="tailwind.css?v=185" />
+<link rel="stylesheet" href="style.css?v=185" />
+<link rel="stylesheet" href="ui-extra.css?v=185" />
+<link rel="stylesheet" href="lobby-mobile.css?v=185" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,600;0,700;1,700&family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
@@ -510,16 +510,6 @@
       <p id="careerStats" class="text-[10px] font-bold text-amber-300/90 mt-1" style="display:none"></p>
     </div>
 
-    <!-- Partida ao vivo no chaveamento -->
-    <button id="lobbyLiveBanner" type="button" class="lobby-live-banner hidden">
-      <span class="lobby-live-dot">🔴</span>
-      <span class="lobby-live-text">
-        <b data-i18n="lobbyLiveTitle">PARTIDA AO VIVO</b>
-        <span id="lobbyLiveMatch">—</span>
-      </span>
-      <span class="lobby-live-cta" data-i18n="lobbyLiveCta">ASSISTIR</span>
-    </button>
-
     <!-- Seções recolhíveis -->
     <section class="lobby-section" data-lobby-section="play">
       <button type="button" class="lobby-section-head" data-lobby-tab="play" aria-expanded="false">
@@ -681,69 +671,24 @@
         <span class="lobby-section-emoji">📊</span>
         <span class="lobby-section-text">
           <span class="lobby-section-title"><span class="ttl-full" data-i18n="tabLeague">TABELA DA LIGA</span><span class="ttl-short" data-i18n="navShortLeague">TABELA</span></span>
-          <span class="lobby-section-sub" data-i18n="tabLeagueSub">Liga ONLINE • +3 PTS por vitória</span>
+          <span class="lobby-section-sub" data-i18n="tabLeagueSub">Liga ONLINE • prêmio mensal pro 1º</span>
         </span>
         <span class="lobby-chevron">▾</span>
       </button>
       <div class="lobby-section-body hidden" data-lobby-body="league">
         <div class="league-panel">
-          <div class="league-legend"><span class="league-g8-dot"></span><span data-i18n="leagueG8">G8 — classificados ao mata-mata</span></div>
-          <p class="league-note" data-i18n="leagueNote">Tabela = pontos do MÊS (zera dia 1º) • até 15 partidas vs bots pontuam por dia, depois só ONLINE • 1º: +3 | 2º–3º: 0 | 4º–8º: -1 | 9º+: -2 • pode ficar negativo (piso -30) • apenas jogadores reais</p>
-          <div id="leagueTable" class="league-table"></div>
-        </div>
-      </div>
-    </section>
-
-    <section class="lobby-section" data-lobby-section="bracket">
-      <button type="button" class="lobby-section-head" data-lobby-tab="bracket" aria-expanded="false">
-        <span class="lobby-section-emoji">🏟️</span>
-        <span class="lobby-section-text">
-          <span class="lobby-section-title" data-i18n="tabBracket">TORNEIOS</span>
-          <span class="lobby-section-sub" data-i18n="tabBracketSub">Mensal + Copa de domingo</span>
-        </span>
-        <span class="lobby-chevron">▾</span>
-      </button>
-      <div class="lobby-section-body hidden" data-lobby-body="bracket">
-        <div class="champ-switch" id="champSwitch">
-          <button type="button" class="champ-tab active" data-champ="weekly">
-            🏆 <span data-i18n="champWeekly">CAMPEONATO DO MÊS</span>
-          </button>
-          <button type="button" class="champ-tab" data-champ="copa">
-            ⚡ <span data-i18n="champCopa">COPA RELÂMPAGO</span>
-          </button>
-        </div>
-        <div id="champWeekly">
           <div id="champBanner" class="champ-banner">
-            <div class="champ-banner-title">💰 <span id="champPrizeTitleTxt">CAMPEONATO DO MÊS • PRÊMIO REAL</span></div>
+            <div class="champ-banner-title">💰 <span id="champPrizeTitleTxt">LIGA DO MÊS • PRÊMIO REAL</span></div>
             <div class="champ-banner-prizes">
-              <span class="champ-prize-row">🥇 <b id="champPrizeTableTxt">R$ 30 pro 1º da TABELA</b></span>
-              <span class="champ-prize-row">🏆 <b id="champPrizeBracketTxt">R$ 50 pro CAMPEÃO DA CHAVE</b></span>
+              <span class="champ-prize-row">🥇 <b id="champPrizeTableTxt">R$ 50 pro 1º da TABELA</b></span>
             </div>
-            <div id="champPrizeNoteTxt" class="champ-banner-note">Prêmios via Pix • acumuláveis • combinação de resultado = desclassificação</div>
+            <div id="champPrizeNoteTxt" class="champ-banner-note">Prêmio via Pix • combinação de resultado = desclassificação</div>
             <button id="btnChampClaim" type="button" class="champ-claim-btn hidden" data-i18n="champClaimOpen">💰 RESGATAR PRÊMIO</button>
           </div>
-          <div class="champ-toolbar flex flex-wrap items-center justify-between gap-2 my-2">
-            <button id="btnResetBracket" type="button" class="bracket-reset-btn" data-i18n="bracketResetBtn" title="Redefinir confrontos e agendamentos">🔄 REDEFINIR TORNEIO</button>
-          </div>
           <div class="champ-count-row"><span id="champCountdown" class="champ-count"></span></div>
-          <div id="champReminder" class="champ-reminder hidden">
-            <span id="champReminderText"></span>
-            <button id="btnChampReminder" type="button" class="champ-reminder-btn" data-i18n="champReminderCta">JOGAR AGORA</button>
-          </div>
-          <div id="champPhase" class="champ-phase"></div>
-          <p id="champPhaseHint" class="champ-hint"></p>
-          <div class="bracket-panel">
-            <p class="bracket-hint" data-i18n="bracketHint">Fase 1 (dia 1–24): Liga ONLINE vale o G8 do mês. Fase 2 (dia 25–27): mata-mata PvP só para o Top 8.</p>
-            <div id="bracketBoard" class="bracket-board"></div>
-          </div>
-        </div>
-        <div id="champCopa" class="hidden">
-          <div id="copaPhase" class="champ-phase copa"></div>
-          <p id="copaHint" class="champ-hint"></p>
-          <div class="bracket-panel">
-            <div id="copaBoard" class="bracket-board"></div>
-            <p id="copaRewards" class="copa-reward"></p>
-          </div>
+          <div class="league-legend"><span class="league-g8-dot"></span><span data-i18n="leagueG8">🥇 1º do mês leva o prêmio via Pix</span></div>
+          <p class="league-note" data-i18n="leagueNote">Tabela = pontos do MÊS (zera dia 1º) • até 15 partidas vs bots pontuam por dia, depois só ONLINE • 1º: +3 | 2º–3º: 0 | 4º–8º: -1 | 9º+: -2 • pode ficar negativo (piso -30) • apenas jogadores reais</p>
+          <div id="leagueTable" class="league-table"></div>
         </div>
       </div>
     </section>
@@ -1592,18 +1537,18 @@
   </div>
 </div>
 
-<script src="characters.js?v=184"></script>
+<script src="characters.js?v=185"></script>
     <!-- Módulos do jogo (ordem importa: scripts clássicos compartilham o escopo global).
      Gerados por tools/split-script.js a partir do antigo script.js monólito. -->
-<script src="js/core.js?v=184"></script>
-<script src="js/state.js?v=184"></script>
-<script src="js/arena.js?v=184"></script>
-<script src="js/hud.js?v=184"></script>
-<script src="js/lobby.js?v=184"></script>
-<script src="js/loop.js?v=184"></script>
-<script src="script2.js?v=184"></script>
-<script src="firebase-sync.js?v=184"></script>
-<script src="social.js?v=184"></script>
+<script src="js/core.js?v=185"></script>
+<script src="js/state.js?v=185"></script>
+<script src="js/arena.js?v=185"></script>
+<script src="js/hud.js?v=185"></script>
+<script src="js/lobby.js?v=185"></script>
+<script src="js/loop.js?v=185"></script>
+<script src="script2.js?v=185"></script>
+<script src="firebase-sync.js?v=185"></script>
+<script src="social.js?v=185"></script>
 <!-- Filtros SVG para simulação de daltonismo (acessibilidade) -->
 <svg width="0" height="0" style="position:absolute">
   <defs>

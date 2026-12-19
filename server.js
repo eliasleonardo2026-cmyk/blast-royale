@@ -1516,12 +1516,19 @@ const bracketResults = new Map(); // code -> { slot, reports, confirmed, winner,
 const bracketPeriods = new Map(); // mês "YYYY-MM" -> { created, seeds, frozenAt, winners }
 const BRACKET_RESULT_TTL_MS = 60 * 60 * 1000;
 const BRACKET_PERIOD_TTL_MS = 60 * 24 * 60 * 60 * 1000;
-// Prêmios EM DINHEIRO do campeonato mensal (valores únicos no servidor; o
-// cliente só exibe). Acumuláveis: quem lidera a tabela E vence a chave leva
-// os dois. Pagamento pelo organizador via Pix (Firestore `payouts`).
-const CHAMP_PRIZES = { table: 30, bracket: 50 };
+// Prêmios EM DINHEIRO da liga mensal (valores únicos no servidor; o cliente
+// só exibe). Pagamento pelo organizador via Pix (Firestore `payouts`).
+// `bracket` fica guardado para quando o mata-mata voltar.
+const CHAMP_PRIZES = { table: 50, bracket: 50 };
 function brtDateNow(d = new Date()) { return new Date(d.getTime() - 3 * 60 * 60 * 1000); }
-function champKnockoutOpen(d = new Date()) { return brtDateNow(d).getUTCDate() >= 25; }
+// Dia do fechamento da tabela: dia 30 do mês (ou o último dia, em meses
+// curtos). A partir daí o placar do mês congela e o 1º vira o premiado.
+function champTableFreezeDue(d = new Date()) {
+  const brt = brtDateNow(d);
+  const day = brt.getUTCDate();
+  const last = new Date(Date.UTC(brt.getUTCFullYear(), brt.getUTCMonth() + 1, 0)).getUTCDate();
+  return day >= Math.min(30, last);
+}
 
 /* Estado da chave em disco: seeds congeladas e vencedores sobrevivem a um
    restart do processo. O disco do Render é efêmero (some a cada deploy),
@@ -1612,7 +1619,7 @@ function bracketPeriodStore(period) {
   return st;
 }
 
-/* Congelamento SERVIDOR-SIDE do Top 8 (dia 25+): a fonte autoritativa é a
+/* Congelamento SERVIDOR-SIDE do Top 8 (dia 30+, ou o último dia do mês): a fonte autoritativa é a
    coleção `ranking` do Firestore — a mesma que o servidor grava no fim de
    cada partida pontuada. Com dinheiro real em jogo, o envio do cliente vira
    só fallback (Firestore fora do ar). Sementes por UID: nick é exibição. */
@@ -2157,9 +2164,9 @@ async function handleApi(req, res, url) {
     const period = bracketPeriodKey();
     const st = bracketPeriodStore(period);
     // Congelamento do Top 8: o SERVIDOR tenta primeiro, lendo a fonte
-    // autoritativa (Firestore) no dia 25+. O envio do cliente virou apenas
+    // autoritativa (Firestore) no dia 30+. O envio do cliente virou apenas
     // fallback — envios seguintes recebem a lista já congelada.
-    if (!st.seeds && champKnockoutOpen()) {
+    if (!st.seeds && champTableFreezeDue()) {
       await bracketFreezeServer(period, st);
     }
     if (!st.seeds && Array.isArray(body.seeds)) {

@@ -5931,12 +5931,11 @@ window.onload = function () {
     setInterval(bracketTick, 1000);
     // Campeonato com prêmio real: banner, contagem, lembrete e resgate Pix.
     champTimersInit();
-    // Liga vem da nuvem depois do boot: com a fase 2 aberta, espera a tabela
-    // encher antes de congelar o Top 8 e depois alinha com o servidor.
+    // Liga vem da nuvem depois do boot: alinha o estado oficial do prêmio com
+    // o servidor e, no dia do fechamento, congela o Top 8 se ele ainda não veio.
     setTimeout(() => {
-      if (champPhase() !== 'knockout') return;
-      bracketLockSeeds();
       refreshBracketServerState(true);
+      if (champPhase() === 'closed') bracketLockSeeds();
     }, 8000);
     initArena(true, selectedMode, selectedMap);
     updateHUD();
