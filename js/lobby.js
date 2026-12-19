@@ -2305,7 +2305,10 @@ function renderWallet() {
     byRow.classList.toggle('hidden', !data.invitedBy);
     if (data.invitedBy) byVal.textContent = data.invitedBy.name || '—';
   }
-  if (applyBox) applyBox.classList.toggle('hidden', !!data.invitedBy);
+  const newOnly = data.canApply === false && !data.invitedBy;
+  if (applyBox) applyBox.classList.toggle('hidden', !!data.invitedBy || newOnly);
+  const newNote = document.getElementById('inviteNewOnlyNote');
+  if (newNote) newNote.classList.toggle('hidden', !newOnly);
   if (codeInput && !codeInput.value && !data.invitedBy) {
     const ref = walletRefCode();
     if (ref) codeInput.value = ref;
@@ -2406,8 +2409,9 @@ async function walletApplyInviteCode() {
     const err = data && data.error;
     const msg = err === 'already' ? (dict.inviteAlready || 'Você já usou um código de convite.')
       : err === 'self' ? (dict.inviteSelf || 'Você não pode usar seu próprio código.')
-        : err === 'google-only' ? (dict.inviteNeedLogin || 'Entre com Google para usar códigos de convite.')
-          : (dict.inviteInvalid || 'Código não encontrado. Confira com quem te convidou.');
+        : err === 'not-new' ? (dict.inviteNotNew || '🔒 Esse código é só para jogador novo — sua conta já jogou 3+ partidas.')
+          : err === 'google-only' ? (dict.inviteNeedLogin || 'Entre com Google para usar códigos de convite.')
+            : (dict.inviteInvalid || 'Código não encontrado. Confira com quem te convidou.');
     showToast(msg);
     if (err === 'google-only') refreshWallet();
   } catch (err) {
@@ -2459,6 +2463,9 @@ async function tryAutoApplyInvite() {
     } else if (data && data.error === 'self') {
       clearRef();
       showToast(dict.inviteSelf || 'Você não pode usar seu próprio código.');
+    } else if (data && data.error === 'not-new') {
+      clearRef();
+      showToast(dict.inviteNotNew || '🔒 Esse código é só para jogador novo — sua conta já jogou 3+ partidas.');
     } else if (data && data.error === 'invalid') {
       clearRef();
       showToast(dict.inviteInvalid || 'Código não encontrado. Confira com quem te convidou.');

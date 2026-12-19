@@ -1749,6 +1749,7 @@ const INVITE_BONUS = 1.5;
 const INVITE_MAX_PER_MONTH = 10;
 const INVITE_MIN_MATCHES = 3;
 const INVITE_MIN_PAYOUT = 5; // mínimo (R$) pra solicitar o saque dos convites
+const INVITE_NEW_MAX_MATCHES = 3; // só "jogador novo" (carreira com < 3 partidas) usa código
 const INVITE_FILE = path.join(ROOT, 'data', 'invites.json');
 const INVITE_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 let inviteStore = { users: {}, codes: {} };
@@ -2556,9 +2557,11 @@ async function handleApi(req, res, url) {
       if (f) { f.name = u.name || f.name || ''; f.matches = Number(u.matches) || 0; }
     }
     inviteSave();
+    const canApply = rankedRowOf(ident.uid).matches < INVITE_NEW_MAX_MATCHES;
     return sendJson(res, 200, {
       ok: true,
       code: u.code,
+      canApply,
       invitedBy: u.invitedBy ? { name: (inviter && inviter.name) || String(u.invitedBy).slice(0, 6) } : null,
       matches: Number(u.matches) || 0,
       minMatches: INVITE_MIN_MATCHES,
@@ -2582,6 +2585,11 @@ async function handleApi(req, res, url) {
     const name = sanitizeName(body.name, ident.uid.slice(0, 6));
     const me = inviteUser(ident.uid, name);
     if (me.invitedBy) return sendJson(res, 200, { ok: false, error: 'already' });
+    // 🎟️ Só jogador NOVO pode usar código (anti-farm): conta com 3+ partidas
+    // na carreira não entra como convidada.
+    if (rankedRowOf(ident.uid).matches >= INVITE_NEW_MAX_MATCHES) {
+      return sendJson(res, 200, { ok: false, error: 'not-new' });
+    }
     const inviterUid = inviteUidByCode(body.code);
     if (!inviterUid) return sendJson(res, 200, { ok: false, error: 'invalid' });
     if (inviterUid === String(ident.uid)) return sendJson(res, 200, { ok: false, error: 'self' });
