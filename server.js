@@ -393,7 +393,13 @@ async function serverSaveToFirestore(uid, meta, row) {
       leaguePoints: row.points,
       rankedWins: row.wins,
       rankedLosses: Math.max(0, row.matches - row.wins),
-      rankedMatches: row.matches
+      rankedMatches: row.matches,
+      // Temporada (Tabela do mês): pontos podem ser negativos (piso -30).
+      seasonMonth: String(row.seasonMonth || ''),
+      seasonPoints: Math.max(SEASON_MIN, Math.floor(Number(row.seasonPoints) || 0)),
+      seasonWins: Math.max(0, Math.floor(Number(row.seasonWins) || 0)),
+      seasonLosses: Math.max(0, Math.floor(Number(row.seasonMatches) || 0) - Math.max(0, Math.floor(Number(row.seasonWins) || 0))),
+      seasonMatches: Math.max(0, Math.floor(Number(row.seasonMatches) || 0))
     },
     rankedAt: new Date()
   };
@@ -404,6 +410,10 @@ async function serverSaveToFirestore(uid, meta, row) {
     pontos: row.points,
     vitorias: row.wins,
     derrotas: Math.max(0, row.matches - row.wins),
+    mes: String(row.seasonMonth || ''),
+    pontosMes: Math.max(SEASON_MIN, Math.floor(Number(row.seasonPoints) || 0)),
+    vitoriasMes: Math.max(0, Math.floor(Number(row.seasonWins) || 0)),
+    derrotasMes: Math.max(0, Math.floor(Number(row.seasonMatches) || 0) - Math.max(0, Math.floor(Number(row.seasonWins) || 0))),
     atualizadoEm: new Date()
   };
   try {
@@ -478,20 +488,37 @@ function rankedRowOf(uid) {
     wins: Math.max(0, Math.floor(Number(row.wins) || 0)),
     matches: Math.max(0, Math.floor(Number(row.matches) || 0)),
     name: String(row.name || '').slice(0, 24),
-    updated: Number(row.updated) || 0
+    updated: Number(row.updated) || 0,
+    seasonMonth: String(row.seasonMonth || ''),
+    seasonPoints: Math.max(SEASON_MIN, Math.floor(Number(row.seasonPoints) || 0)),
+    seasonWins: Math.max(0, Math.floor(Number(row.seasonWins) || 0)),
+    seasonMatches: Math.max(0, Math.floor(Number(row.seasonMatches) || 0))
   };
 }
 function applyRankedDelta(uid, delta, opts = {}) {
   if (!uid) return null;
   const row = rankedRowOf(uid);
-  row.points = Math.max(0, row.points + Math.floor(Number(delta) || 0));
-  if (opts.win) row.wins += 1;
+  const d = Math.floor(Number(delta) || 0);
+  // Virada de temporada (dia 1º, UTC-3): zera a corrida do mês; a carreira
+  // continua. Na 1ª temporada, linha antiga migra com o total (dez/26).
+  const mk = seasonKeyNow();
+  if (row.seasonMonth !== mk) {
+    const migrate = !row.seasonMonth && mk === SEASON_EPOCH;
+    row.seasonMonth = mk;
+    row.seasonPoints = migrate ? Math.max(0, row.points) : 0;
+    row.seasonWins = migrate ? row.wins : 0;
+    row.seasonMatches = migrate ? row.matches : 0;
+  }
+  row.points = Math.max(0, row.points + d);                       // carreira: piso 0 (v152)
+  row.seasonPoints = Math.max(SEASON_MIN, row.seasonPoints + d);  // temporada: aceita negativo (piso -30)
+  if (opts.win) { row.wins += 1; row.seasonWins += 1; }
   row.matches += 1;
+  row.seasonMatches += 1;
   if (opts.name) row.name = String(opts.name).slice(0, 24);
   row.updated = Date.now();
   rankedStore[uid] = row;
   saveRankedStore();
-  return { ...row, delta: Math.floor(Number(delta) || 0) };
+  return { ...row, delta: d };
 }
 // Teto diário de partidas contra bots que pontuam na tabela (campeonato com
 // prêmio real): as primeiras BOT_DAILY_CAP do dia valem pontos; da
@@ -540,6 +567,52 @@ function botCapConsume(uid) {
   saveBotCapStore();
   return { day: info.day, count, allowed: true };
 }
+// ---------------------------------------------------------------------------
+// TEMPORADA DA LIGA (campeonato mensal com prêmio real): a Tabela exibe os
+// pontos DO MÊS. A carreira (points) mantém o piso 0 da v152; a temporada
+// pode ficar negativa (piso SEASON_MIN) — perder para bot também custa.
+// Virada preguiçosa no dia 1º (UTC-3): a primeira pontuação do mês novo zera
+// a temporada de quem jogar; a 1ª temporada (dez/26) migra com o total.
+// ---------------------------------------------------------------------------
+const SEASON_MIN = -30;
+const SEASON_EPOCH = '2026-12';
+function seasonKeyNow() { return bracketPeriodKey(); }
+function seasonOf(row) {
+  const mk = seasonKeyNow();
+  const sm = String((row && row.seasonMonth) || '');
+  const nn = v => Math.max(0, Math.floor(Number(v) || 0));
+  const signed = v => Math.max(SEASON_MIN, Math.floor(Number(v) || 0));
+  if (sm === mk) {
+    return { month: mk, points: signed(row.seasonPoints), wins: nn(row.seasonWins), matches: nn(row.seasonMatches) };
+  }
+  if (!sm && mk === SEASON_EPOCH) {
+    // 1ª temporada: linha/doc ainda sem carimbo = os pontos de sempre são a temporada.
+    return { month: mk, points: Math.max(0, Math.floor(Number(row.points) || 0)), wins: nn(row.wins), matches: nn(row.matches) };
+  }
+  return { month: mk, points: 0, wins: 0, matches: 0 };
+}
+function rankedSeasonFields(row) {
+  const s = seasonOf(row);
+  return { seasonMonth: s.month, seasonPoints: s.points, seasonWins: s.wins, seasonMatches: s.matches };
+}
+// Migração da 1ª temporada: linhas antigas nascem com o total em dez/26
+// (nada muda em dezembro; a primeira virada de verdade é em 01/01).
+(function migrateSeasonOnce() {
+  let migrated = 0;
+  Object.keys(rankedStore).forEach(uid => {
+    const row = rankedStore[uid];
+    if (!row || typeof row !== 'object' || row.seasonMonth) return;
+    row.seasonMonth = SEASON_EPOCH;
+    row.seasonPoints = Math.max(0, Math.floor(Number(row.points) || 0));
+    row.seasonWins = Math.max(0, Math.floor(Number(row.wins) || 0));
+    row.seasonMatches = Math.max(0, Math.floor(Number(row.matches) || 0));
+    migrated++;
+  });
+  if (migrated) {
+    saveRankedStore();
+    console.log('[SEASON_MIGRATE]', { month: SEASON_EPOCH, rows: migrated });
+  }
+})();
 const identityCache = new Map();
 async function verifyIdentity(body) {
   const rawUid = String((body && body.uid) || '').slice(0, 64);
@@ -610,6 +683,7 @@ function sendRankedSync(room, role) {
     payload.points = row.points;
     payload.wins = row.wins;
     payload.matches = row.matches;
+    Object.assign(payload, rankedSeasonFields(row));
     payload.uid = peer.uid;
     payload.nome = peer.name || row.name || '';
     payload.email = String(peer.email || '').slice(0, 160);
@@ -688,13 +762,15 @@ function applyRankedResults(room, snap) {
     serverSaveToFirestore(rp.uid, meta, row).catch(err => {
       console.error('[RANK_SAVE_ERROR]', { roomId: room.code, uid: rp.uid, docPath: 'users/' + rp.uid, error: err && err.message, code: err && err.code });
     });
+    const seasonFields = rankedSeasonFields(row);
     const payload = {
       t: 'ranked', type: 'rankingUpdated', delta, points: row.points, wins: row.wins, matches: row.matches,
+      ...seasonFields,
       placement, reason: 'match', eligible: true,
       uid: rp.uid, nome: rp.name || row.name || '', email: String(rp.email || '').slice(0, 160)
     };
     sendToPeer(room, role, { ranked: payload, ...payload });
-    broadcastSockets(room, { type: 'rankingUpdated', uid: rp.uid, pontos: row.points, delta, placement });
+    broadcastSockets(room, { type: 'rankingUpdated', uid: rp.uid, pontos: row.points, pontosMes: seasonFields.seasonPoints, delta, placement });
   });
 }
 function rankedQuit(room, role, reason) {
@@ -751,13 +827,15 @@ function rankedQuit(room, role, reason) {
   });
   rp.points = row.points;
   rp.delta = delta;
+  const seasonFields = rankedSeasonFields(row);
   const payload = {
     t: 'ranked', type: 'rankingUpdated', delta: -2, points: row.points, wins: row.wins, matches: row.matches,
+    ...seasonFields,
     placement: null, reason: reason || 'quit', eligible: true,
     uid: rp.uid, nome: rp.name || row.name || '', email: String(rp.email || '').slice(0, 160)
   };
   sendToPeer(room, role, { ranked: payload, ...payload });
-  broadcastSockets(room, { type: 'rankingUpdated', uid: rp.uid, pontos: row.points, delta: -2, placement: null });
+  broadcastSockets(room, { type: 'rankingUpdated', uid: rp.uid, pontos: row.points, pontosMes: seasonFields.seasonPoints, delta: -2, placement: null });
   return payload;
 }
 
@@ -1430,27 +1508,59 @@ function bracketPeriodStore(period) {
    só fallback (Firestore fora do ar). Sementes por UID: nick é exibição. */
 const BRACKET_FREEZE_RETRY_MS = 60000;
 let bracketFreezeTriedAt = 0;
+/* Linhas do G8 a partir da FONTE única dos pontos (placar do servidor),
+   já normalizadas pela temporada (pontos do mês). */
+function champSeedRowsFromStore() {
+  const rows = [];
+  Object.keys(rankedStore).forEach(uid => {
+    const row = rankedStore[uid];
+    if (!row || typeof row !== 'object') return;
+    const name = String(row.name || '').trim().slice(0, 24);
+    if (!name || !uid) return;
+    const sv = seasonOf(row);
+    rows.push({ uid, name, points: sv.points, wins: sv.wins, losses: Math.max(0, sv.matches - sv.wins) });
+  });
+  return rows;
+}
+/* Fallback histórico: coleção `ranking` do Firestore, normalizada pelo mês
+   carimbado (docs antigos sem carimbo = temporada de dez/26). */
+async function champSeedRowsFromFirestore() {
+  const snap = await adminDb.collection('ranking').orderBy('pontos', 'desc').limit(60).get();
+  const byUid = new Map();
+  const mk = seasonKeyNow();
+  snap.forEach(doc => {
+    const d = doc.data() || {};
+    const uid = String(d.uid || '').trim();
+    if (!uid || byUid.has(uid)) return;
+    const name = String(d.nome || '').trim().slice(0, 24);
+    if (!name) return;
+    const sm = String(d.mes || '');
+    let points = 0, wins = 0, losses = 0;
+    if (sm === mk) {
+      points = Math.max(SEASON_MIN, Math.floor(Number(d.pontosMes) || 0));
+      wins = Math.max(0, Math.floor(Number(d.vitoriasMes) || 0));
+      losses = Math.max(0, Math.floor(Number(d.derrotasMes) || 0));
+    } else if (!sm && mk === SEASON_EPOCH) {
+      points = Math.max(0, Math.floor(Number(d.pontos) || 0));
+      wins = Math.max(0, Math.floor(Number(d.vitorias) || 0));
+      losses = Math.max(0, Math.floor(Number(d.derrotas) || 0));
+    }
+    byUid.set(uid, { uid, name, points, wins, losses });
+  });
+  return Array.from(byUid.values());
+}
 async function bracketFreezeServer(period, st) {
-  if (!adminDb || !st || st.seeds) return false;
+  if (!st || st.seeds) return false;
   if (Date.now() - bracketFreezeTriedAt < BRACKET_FREEZE_RETRY_MS) return false;
   bracketFreezeTriedAt = Date.now();
   try {
-    const snap = await adminDb.collection('ranking').orderBy('pontos', 'desc').limit(40).get();
-    const byUid = new Map();
-    snap.forEach(doc => {
-      const d = doc.data() || {};
-      const uid = String(d.uid || '').trim();
-      if (!uid || byUid.has(uid)) return;
-      const name = String(d.nome || '').trim().slice(0, 24);
-      if (!name) return;
-      byUid.set(uid, {
-        uid, name,
-        points: Math.max(0, Math.floor(Number(d.pontos) || 0)),
-        wins: Math.max(0, Math.floor(Number(d.vitorias) || 0)),
-        losses: Math.max(0, Math.floor(Number(d.derrotas) || 0))
-      });
-    });
-    const rows = Array.from(byUid.values()).sort((a, b) =>
+    let rows = champSeedRowsFromStore();
+    if (rows.length < 2 && adminDb) {
+      try { rows = await champSeedRowsFromFirestore(); } catch (err) {
+        console.warn('[BRACKET_FREEZE_FS_ERROR]', err && err.message);
+      }
+    }
+    rows.sort((a, b) =>
       b.points - a.points || b.wins - a.wins || a.losses - b.losses || a.name.localeCompare(b.name));
     if (rows.length < 2) return false;
     const top = rows.slice(0, 8);
@@ -1825,6 +1935,7 @@ async function handleApi(req, res, url) {
       const row0 = rankedRowOf(ident.uid);
       const ranked = {
         t: 'ranked', type: 'rankingUpdated', delta: 0, points: row0.points, wins: row0.wins, matches: row0.matches,
+        ...rankedSeasonFields(row0),
         placement, reason: 'bot', eligible: true, capped: true, limit: BOT_DAILY_CAP, used: cap.count,
         uid: ident.uid, nome: name, email: String(ident.email || body.email || '').slice(0, 160)
       };
@@ -1838,6 +1949,7 @@ async function handleApi(req, res, url) {
     if (!row) return sendJson(res, 500, { ok: false, error: 'ranked-failed' });
     const ranked = {
       t: 'ranked', type: 'rankingUpdated', delta, points: row.points, wins: row.wins, matches: row.matches,
+      ...rankedSeasonFields(row),
       placement, reason: 'bot', eligible: true,
       uid: ident.uid, nome: name, email: String(ident.email || body.email || '').slice(0, 160)
     };
@@ -1874,6 +1986,7 @@ async function handleApi(req, res, url) {
     return sendJson(res, 200, { ok: true, ranked: {
       t: 'ranked', sync: true, eligible: true,
       points: row.points, wins: row.wins, matches: row.matches,
+      ...rankedSeasonFields(row),
       uid: ident.uid, nome: row.name || name,
       email: String(ident.email || body.email || '').slice(0, 160)
     } });

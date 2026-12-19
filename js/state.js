@@ -176,7 +176,8 @@ const GameState = (() => {
       id: String((b && b.id) || name),
       name,
       avatar: (b && b.avatar) || '🐍',
-      points: n(b && b.points),
+      // Tabela = temporada: pontos podem ser negativos (piso -30 no servidor).
+      points: Number.isFinite(Number(b && b.points)) ? Math.floor(Number(b.points)) : 0,
       wins,
       losses,
       matches,
@@ -206,7 +207,11 @@ const GameState = (() => {
         leaguePoints: 0,
         rankedWins: 0,
         rankedLosses: 0,
-        trophies: Math.max(0, Number(state.profile.trophies) || 0)
+        trophies: Math.max(0, Number(state.profile.trophies) || 0),
+        seasonMonth: '',
+        seasonPoints: 0,
+        seasonWins: 0,
+        seasonMatches: 0
       };
     }
     const comp = state.profile.competitive;
@@ -215,6 +220,11 @@ const GameState = (() => {
       comp[k] = Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
     });
     if (comp.rankedMatches < comp.rankedWins + comp.rankedLosses) comp.rankedMatches = comp.rankedWins + comp.rankedLosses;
+    // Temporada (Tabela do mês): aceita negativo (piso -30 no servidor).
+    comp.seasonMonth = String(comp.seasonMonth || '').slice(0, 7);
+    comp.seasonPoints = Math.max(-30, Math.floor(Number(comp.seasonPoints) || 0));
+    comp.seasonWins = Math.max(0, Math.floor(Number(comp.seasonWins) || 0));
+    comp.seasonMatches = Math.max(comp.seasonWins, Math.floor(Number(comp.seasonMatches) || 0));
     // Estatísticas antigas do perfil eram misturadas com partidas contra bots.
     delete state.profile.points;
     delete state.profile.wins;
@@ -418,6 +428,14 @@ const GameState = (() => {
         rankedMatches: num(rc.rankedMatches),
         trophies: num(rc.trophies)
       };
+      // Temporada: só adota se o doc carrega o carimbo (doc antigo não pode
+      // apagar a temporada local antes do próximo sync do servidor).
+      if (rc.seasonMonth != null || rc.seasonPoints != null) {
+        rcVals.seasonMonth = String(rc.seasonMonth || '').slice(0, 7);
+        rcVals.seasonPoints = Math.max(-30, Math.floor(Number(rc.seasonPoints) || 0));
+        rcVals.seasonWins = num(rc.seasonWins);
+        rcVals.seasonMatches = num(rc.seasonMatches);
+      }
       // Fonte única é o servidor/Firestore: ao carregar, adota SEMPRE o valor
       // competitivo da nuvem. O localStorage nunca pode sobrescrever o
       // Firestore com pontos antigos (ex.: 4 preso sobre o 2 do servidor).
@@ -720,6 +738,31 @@ const GameState = (() => {
     save();
     return summary;
   }
+  // Temporada da Liga (Tabela do mês): pontos em UTC-3 com virada no dia 1º.
+  // A temporada aceita negativos (piso -30 no servidor); a carreira mantém 0.
+  const SEASON_EPOCH = '2026-12';
+  function seasonKeyNow() {
+    const brt = new Date(Date.now() - 3 * 60 * 60 * 1000);
+    return `${brt.getUTCFullYear()}-${String(brt.getUTCMonth() + 1).padStart(2, '0')}`;
+  }
+  function seasonViewOf(comp) {
+    const mk = seasonKeyNow();
+    const sm = String((comp && comp.seasonMonth) || '');
+    const nn = v => Math.max(0, Math.floor(Number(v) || 0));
+    const signed = v => Math.floor(Number(v) || 0);
+    if (sm === mk) {
+      const wins = nn(comp.seasonWins);
+      const matches = Math.max(nn(comp.seasonMatches), wins);
+      return { points: signed(comp.seasonPoints), wins, losses: Math.max(0, matches - wins), matches };
+    }
+    if (!sm && mk === SEASON_EPOCH) {
+      const wins = nn(comp.rankedWins);
+      const losses = nn(comp.rankedLosses);
+      const matches = Math.max(nn(comp.rankedMatches), wins + losses);
+      return { points: nn(comp.leaguePoints), wins, losses, matches };
+    }
+    return { points: 0, wins: 0, losses: 0, matches: 0 };
+  }
   function applyRanked(payload) {
     if (!payload || payload.eligible === false) return state.profile.competitive;
     const comp = state.profile.competitive;
@@ -729,6 +772,12 @@ const GameState = (() => {
     if (payload.wins != null) comp.rankedWins = num(payload.wins, comp.rankedWins);
     if (payload.matches != null) comp.rankedMatches = num(payload.matches, comp.rankedMatches || 0);
     comp.rankedLosses = Math.max(0, (comp.rankedMatches || 0) - (comp.rankedWins || 0));
+    // Temporada: também autoritativa do servidor — aqui PODE ser negativa.
+    const signed = (v, fallback) => Number.isFinite(Number(v)) ? Math.floor(Number(v)) : fallback;
+    if (payload.seasonMonth != null) comp.seasonMonth = String(payload.seasonMonth).slice(0, 7);
+    if (payload.seasonPoints != null) comp.seasonPoints = signed(payload.seasonPoints, comp.seasonPoints || 0);
+    if (payload.seasonWins != null) comp.seasonWins = num(payload.seasonWins, comp.seasonWins || 0);
+    if (payload.seasonMatches != null) comp.seasonMatches = num(payload.seasonMatches, comp.seasonMatches || 0);
     save();
     return comp;
   }
@@ -743,11 +792,13 @@ const GameState = (() => {
     const fsReady = !!(window.FirebaseSync && window.FirebaseSync.ready);
     const allowLocalRow = !fsReady || !!(window.FirebaseSync && window.FirebaseSync.isGoogle);
     if (!hasMe && active && allowLocalRow) {
-      const myMatches = Math.max(comp.rankedMatches || 0, comp.rankedWins + comp.rankedLosses);
+      // Linha local usa a TEMPORADA (é o que a Tabela exibe em 2026+).
+      const sv = seasonViewOf(comp);
+      const myMatches = Math.max(sv.matches, sv.wins + sv.losses);
       rows.push({
         id: 'me', me: true, name: state.profile.nick || (I18N[currentLang] || {}).nickFallback || 'JOGADOR', avatar: state.profile.avatar,
-        points: comp.leaguePoints, wins: comp.rankedWins, losses: comp.rankedLosses,
-        matches: myMatches, winRate: myMatches > 0 ? Math.round((comp.rankedWins / myMatches) * 100) : 0,
+        points: sv.points, wins: sv.wins, losses: sv.losses,
+        matches: myMatches, winRate: myMatches > 0 ? Math.round((sv.wins / myMatches) * 100) : 0,
         trophies: comp.trophies, cosmeticRank: cosmeticRarity('skins', state.skins.equipped)
       });
     }

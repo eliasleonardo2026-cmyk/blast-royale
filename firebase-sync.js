@@ -94,6 +94,18 @@
     if (!(window.firebase && firebase.initializeApp)) throw new Error('sdk');
   }
 
+  // Temporada da Tabela (campeonato mensal com prêmio real): a Tabela exibe
+  // os pontos DO MÊS em UTC-3; a virada é no dia 1º e a temporada aceita
+  // pontos negativos (piso -30 aplicado no servidor). A 1ª temporada (dez/26)
+  // usa o total como placar para docs ainda sem carimbo de mês.
+  const SEASON_EPOCH = '2026-12';
+  function seasonKeyNow() {
+    const brt = new Date(Date.now() - 3 * 60 * 60 * 1000);
+    return brt.getUTCFullYear() + '-' + String(brt.getUTCMonth() + 1).padStart(2, '0');
+  }
+  const seasonInt = v => Math.floor(Number(v) || 0);
+  const seasonNonNeg = v => Math.max(0, Math.floor(Number(v) || 0));
+
   function compOfRaw(c) {
     const x = c || {};
     return {
@@ -101,7 +113,11 @@
       rankedWins: Math.max(0, Math.floor(Number(x.rankedWins) || 0)),
       rankedLosses: Math.max(0, Math.floor(Number(x.rankedLosses) || 0)),
       rankedMatches: Math.max(0, Math.floor(Number(x.rankedMatches) || 0)),
-      trophies: Math.max(0, Math.floor(Number(x.trophies) || 0))
+      trophies: Math.max(0, Math.floor(Number(x.trophies) || 0)),
+      seasonMonth: String(x.seasonMonth || '').slice(0, 7),
+      seasonPoints: seasonInt(x.seasonPoints),   // temporada: negativa permitida
+      seasonWins: seasonNonNeg(x.seasonWins),
+      seasonMatches: seasonNonNeg(x.seasonMatches)
     };
   }
 
@@ -127,7 +143,15 @@
       rankedWins: Math.min(wins, base.rankedWins + 1),
       rankedLosses: Math.min(losses, base.rankedLosses + 1),
       rankedMatches: Math.min(targetMatches, baseMatches + 1),
-      trophies: Math.max(base.trophies - 22, Math.min(target.trophies, base.trophies + 30))
+      trophies: Math.max(base.trophies - 22, Math.min(target.trophies, base.trophies + 30)),
+      // Temporada: mesmo princípio — ganho limitado (+4 por gravação), queda
+      // e virada de mês (zerou/trocou o carimbo) passam exatas.
+      seasonMonth: target.seasonMonth || base.seasonMonth || '',
+      seasonPoints: target.seasonMonth === base.seasonMonth
+        ? Math.min(target.seasonPoints, base.seasonPoints + 4)
+        : target.seasonPoints,
+      seasonWins: Math.min(target.seasonWins, base.seasonWins + 1),
+      seasonMatches: Math.min(target.seasonMatches, base.seasonMatches + 1)
     };
   }
 
@@ -282,6 +306,7 @@
   }
 
   function leagueRowsFromSnapshot(snap) {
+    const mk = seasonKeyNow();
     const rows = [];
     snap.forEach(doc => {
       const d = doc.data() || {};
@@ -289,15 +314,30 @@
       const nome = String(d.nome || d.nick || '').trim();
       if (!nome) return;
       if (d.isBot) return;
-      const wins = Math.max(0, Math.floor(Number(c.rankedWins) || 0));
-      const losses = Math.max(0, Math.floor(Number(c.rankedLosses) || 0));
-      const matches = Math.max(wins + losses, Math.floor(Number(c.rankedMatches) || 0));
+      // Pontos exibidos na Tabela = TEMPORADA (pontos do mês). Doc de mês
+      // anterior (ou de quem ainda não jogou no mês) aparece zerado; a 1ª
+      // temporada (dez/26) usa o total como fallback para docs sem carimbo.
+      const sm = String(c.seasonMonth || '');
+      let points, wins, losses, matches;
+      if (sm === mk) {
+        points = seasonInt(c.seasonPoints);
+        wins = seasonNonNeg(c.seasonWins);
+        losses = seasonNonNeg(c.seasonLosses);
+        matches = Math.max(wins + losses, seasonNonNeg(c.seasonMatches));
+      } else if (!sm && mk === SEASON_EPOCH) {
+        points = seasonNonNeg(c.leaguePoints);
+        wins = seasonNonNeg(c.rankedWins);
+        losses = seasonNonNeg(c.rankedLosses);
+        matches = Math.max(wins + losses, seasonNonNeg(c.rankedMatches));
+      } else {
+        points = 0; wins = 0; losses = 0; matches = 0;
+      }
       rows.push({
         id: doc.id, name: nome, avatar: d.avatar || '🐍',
         // A própria linha também vem do Firestore (fonte única); assim o
         // jogador nunca "some" da Tabela por causa de localStorage defasado.
         isMe: doc.id === state.uid,
-        points: Math.max(0, Math.floor(Number(c.leaguePoints) || 0)),
+        points,
         wins,
         losses,
         matches,
@@ -715,11 +755,15 @@
       rankedWins: payload.wins,
       rankedLosses: Math.max(0, (Number(payload.matches) || 0) - (Number(payload.wins) || 0)),
       rankedMatches: payload.matches,
-      trophies: (window.GameState && GameState.state.profile.competitive.trophies) || 0
+      trophies: (window.GameState && GameState.state.profile.competitive.trophies) || 0,
+      seasonMonth: payload.seasonMonth,
+      seasonPoints: payload.seasonPoints,
+      seasonWins: payload.seasonWins,
+      seasonMatches: payload.seasonMatches
     });
     // Sync de entrada (login/fila): só regrava se o estado mudou ou se o
     // documento do painel ainda não existe. Evita uma escrita por conexão.
-    const rankSig = `${comp.leaguePoints}|${comp.rankedWins}|${comp.rankedMatches}|${email}`;
+    const rankSig = `${comp.leaguePoints}|${comp.rankedWins}|${comp.rankedMatches}|${comp.seasonMonth}|${comp.seasonPoints}|${email}`;
     const sigKey = 'blast-ranking-sig-' + uid;
     let prevRankSig = null, prevRankDoc = null;
     try {
@@ -882,6 +926,10 @@
       pontos: comp.leaguePoints,
       vitorias: comp.rankedWins,
       derrotas: comp.rankedLosses,
+      mes: String(comp.seasonMonth || ''),
+      pontosMes: seasonInt(comp.seasonPoints),
+      vitoriasMes: seasonNonNeg(comp.seasonWins),
+      derrotasMes: Math.max(0, seasonNonNeg(comp.seasonMatches) - seasonNonNeg(comp.seasonWins)),
       atualizadoEm: firebase.firestore.FieldValue.serverTimestamp()
     };
     await withTimeout(db.collection('ranking').doc(docId).set(data, { merge: true }), 10000);

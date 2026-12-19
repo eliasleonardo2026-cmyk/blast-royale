@@ -323,7 +323,7 @@ function renderLeague() {
     <div class="league-row${row.pos <= 8 ? ' g8' : ''}${row.me ? ' me' : ''}${cos}" data-player="${row.me ? 'me' : escapeHtml(row.name)}" tabindex="0" role="button" title="${escapeHtml(div.emoji + ' ' + div.name)}">
       <span class="league-pos">${row.pos}</span>
       <span class="league-player"><span class="league-div" style="color:${div.color}">${div.emoji}</span> ${escapeHtml(row.avatar || '🐍')} ${escapeHtml(row.name)}${row.me ? ` <span class="me-tag">${dict.leagueYou || 'VOCÊ'}</span>` : ''}</span>
-      <span class="league-pts">${row.points}</span>
+      <span class="league-pts${row.points < 0 ? ' neg' : ''}">${row.points}</span>
       <span class="league-w">${row.wins}</span>
       <span class="league-l">${row.losses}</span>
       <span class="league-wr">${wr}%</span>

@@ -1656,3 +1656,6 @@ button.road-status.claim:active { transform: scale(0.94); }
   font-size: 0.8rem;
 }
 .champ-claim-field input:focus { outline: none; border-color: #f59e0b; }
+
+/* Temporada da Tabela: pontos negativos em vermelho. */
+.league-pts.neg { color: #fca5a5; }
