@@ -53,22 +53,24 @@ function buildFinal() {
     // Pad sustentado (corte médio-baixo, sem agudo).
     CHORDS[ci].forEach((nm, i) => {
       S.note(buf, {
-        t: t0, dur: bar * 0.96, f: nf(nm), type: 'tri', detune: 7,
+        t: t0, dur: bar * 0.96, f: nf(nm), type: 'tri', detune: 3,
         a: 0.35, d: 0.8, s: 0.8, r: 0.5, gain: 0.05,
         pan: i === 0 ? -0.5 : i === 2 ? 0.5 : 0,
         filter: { fc: 900, q: 0.8, env: 0.15, envDecay: 1.4 }
       });
     });
-    // Baixo no contratempo (pump clássico): 4 notas por compasso.
+    // Baixo no contratempo (pump clássico): som limpo e estável — tri sem
+    // ressonância e SEM varredura de filtro. (A versão "saw + envelope"
+    // fazia "wub-wub" que no celular soava como sapo cantando.)
     for (let e = 0; e < 4; e++) {
       S.note(buf, {
-        t: t0 + (e + 0.5) * beat, dur: beat * 0.4, f: nf(ROOTS[ci]), type: 'saw', detune: 3,
-        a: 0.004, d: 0.06, s: 0.6, r: 0.05, gain: 0.15,
-        filter: { fc: 520, q: 1.2, env: 1.4, envDecay: 0.05 }
+        t: t0 + (e + 0.5) * beat, dur: beat * 0.42, f: nf(ROOTS[ci]), type: 'tri',
+        a: 0.02, d: 0.1, s: 0.85, r: 0.06, gain: 0.22
       });
     }
-    // Groove: kick nos tempos (moderado), caixa em 2 e 4, hats no contratempo.
-    for (let bt = 0; bt < 4; bt++) S.kickDrum(buf, t0 + bt * beat, { gain: 0.45, f1: 48 });
+    // Groove: kick nos tempos (subida de tom mais lenta = sem "boing"),
+    // caixa em 2 e 4, hats no contratempo.
+    for (let bt = 0; bt < 4; bt++) S.kickDrum(buf, t0 + bt * beat, { gain: 0.42, f0: 140, f1: 48, pDecay: 0.09 });
     S.snareDrum(buf, t0 + beat, { gain: 0.26 });
     S.snareDrum(buf, t0 + beat * 3, { gain: 0.3 });
     for (let e = 0; e < 4; e++) S.hat(buf, t0 + (e + 0.5) * beat, { gain: 0.07 });
@@ -85,10 +87,10 @@ function buildFinal() {
       }
     }
     if (b === 7) {
-      // Virada pro refrão só na música: walk-up de baixo subindo (sem ruído).
-      S.note(buf, { t: t0 + beat * 2, dur: beat * 0.45, f: nf('D2'), type: 'saw', detune: 3, a: 0.004, d: 0.06, s: 0.6, r: 0.05, gain: 0.15, filter: { fc: 520, q: 1.2, env: 1.4, envDecay: 0.05 } });
-      S.note(buf, { t: t0 + beat * 2.5, dur: beat * 0.45, f: nf('F2'), type: 'saw', detune: 3, a: 0.004, d: 0.06, s: 0.6, r: 0.05, gain: 0.15, filter: { fc: 520, q: 1.2, env: 1.4, envDecay: 0.05 } });
-      S.note(buf, { t: t0 + beat * 3, dur: beat * 0.9, f: nf('A2'), type: 'saw', detune: 3, a: 0.004, d: 0.08, s: 0.6, r: 0.08, gain: 0.15, filter: { fc: 560, q: 1.2, env: 1.4, envDecay: 0.05 } });
+      // Virada pro refrão só na música: walk-up de baixo subindo (som limpo).
+      S.note(buf, { t: t0 + beat * 2, dur: beat * 0.45, f: nf('D2'), type: 'tri', a: 0.02, d: 0.1, s: 0.85, r: 0.06, gain: 0.22 });
+      S.note(buf, { t: t0 + beat * 2.5, dur: beat * 0.45, f: nf('F2'), type: 'tri', a: 0.02, d: 0.1, s: 0.85, r: 0.06, gain: 0.22 });
+      S.note(buf, { t: t0 + beat * 3, dur: beat * 0.9, f: nf('A2'), type: 'tri', a: 0.02, d: 0.12, s: 0.85, r: 0.08, gain: 0.22 });
     }
   }
 
