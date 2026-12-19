@@ -2,7 +2,7 @@
    BLAST ROYALE — COMPOSITOR (gera a trilha com o motor synth.js)
    -------------------------------------------------------------------------
    Saída (audio/):
-     music_final.mp3      loop da reta final (Dm, 108 BPM, 16 compassos, ~35,6 s)
+     music_final.mp3      loop da reta final (funk bruxaria, Dm, 130 BPM, 16 compassos, ~29,5 s)
      stinger_victory.mp3  fanfarra de vitória (Dó maior, ~4 s)
      stinger_defeat.mp3   sting de derrota (Lá menor, ~3,4 s)
      stinger_final2.mp3   alarme do FINAL 2 (~2,2 s)
@@ -26,19 +26,18 @@ function nf(name) {
 }
 
 /* ================================================================ RETA FINAL */
-/* Tema de confronto da reta final: synthwave/arcade, 108 BPM, Dm, 16
-   compassos (~35,6 s de loop). Melodia marcante (quadrada, sem brilho
-   extremo), baixo pulsando no contratempo e groove limpo. Sem FX de ruído
-   (nada de riser/prato por cima) — só os instrumentos. */
+/* Funk bruxaria BR: 130 BPM, Dm, 16 compassos (~29,5 s de loop). Tamborzão
+   aproximado (kick sincopado + claps), sub limpo (sine, sem "wub" de sapo),
+   riff sombrio e hats em 16ºs. Escolhida pelo dono do jogo em dez/2026 entre
+   4 gêneros (trap, chiptune, épico e funk). */
 function buildFinal() {
-  const BPM = 108;
+  const BPM = 130;
   const beat = 60 / BPM;
   const bar = beat * 4;
   const bars = 16;
   const dur = bar * bars;
   const buf = S.makeBuffer(dur);
-  const lead = S.makeBuffer(dur);
-  const arp = S.makeBuffer(dur);
+  const riff = S.makeBuffer(dur);
 
   // Progressão de 8 compassos: i VI III VII | i VI iv V.
   const CHORDS = [
@@ -50,84 +49,47 @@ function buildFinal() {
   for (let b = 0; b < bars; b++) {
     const t0 = b * bar;
     const ci = b % 8;
-    // Pad sustentado (corte médio-baixo, sem agudo).
+    // Sub limpo (sine + leve drive): grave estável, sem sapo.
+    S.note(buf, { t: t0, dur: beat * 3.4, f: nf(ROOTS[ci]), type: 'sine', a: 0.01, d: 0.3, s: 0.9, r: 0.2, gain: 0.3, drive: 0.3 });
+    // Tamborzão aproximado: kick + claps sincopados.
+    const kicks = [0, 1, 1.75, 2.5, 3.25];
+    for (const k of kicks) S.kickDrum(buf, t0 + k * beat, { gain: 0.42, f0: 145, f1: 50, pDecay: 0.07 });
+    const claps = [1, 2.25, 3];
+    for (const c of claps) S.clap(buf, t0 + c * beat, { gain: 0.22 });
+    // Hats em 16ºs com acento no contratempo.
+    for (let s = 0; s < 16; s++) S.hat(buf, t0 + s * beat * 0.25, { gain: s % 4 === 2 ? 0.075 : 0.045 });
+    // Pad curto sombrio.
     CHORDS[ci].forEach((nm, i) => {
-      S.note(buf, {
-        t: t0, dur: bar * 0.96, f: nf(nm), type: 'tri', detune: 3,
-        a: 0.35, d: 0.8, s: 0.8, r: 0.5, gain: 0.05,
-        pan: i === 0 ? -0.5 : i === 2 ? 0.5 : 0,
-        filter: { fc: 900, q: 0.8, env: 0.15, envDecay: 1.4 }
-      });
+      S.note(buf, { t: t0, dur: beat * 1.8, f: nf(nm), type: 'tri', a: 0.15, d: 0.5, s: 0.7, r: 0.3, gain: 0.03, pan: i === 0 ? -0.45 : i === 2 ? 0.45 : 0 });
     });
-    // Baixo no contratempo (pump clássico): som limpo e estável — tri sem
-    // ressonância e SEM varredura de filtro. (A versão "saw + envelope"
-    // fazia "wub-wub" que no celular soava como sapo cantando.)
-    for (let e = 0; e < 4; e++) {
-      S.note(buf, {
-        t: t0 + (e + 0.5) * beat, dur: beat * 0.42, f: nf(ROOTS[ci]), type: 'tri',
-        a: 0.02, d: 0.1, s: 0.85, r: 0.06, gain: 0.22
-      });
-    }
-    // Groove: kick nos tempos (subida de tom mais lenta = sem "boing"),
-    // caixa em 2 e 4, hats no contratempo.
-    for (let bt = 0; bt < 4; bt++) S.kickDrum(buf, t0 + bt * beat, { gain: 0.42, f0: 140, f1: 48, pDecay: 0.09 });
-    S.snareDrum(buf, t0 + beat, { gain: 0.26 });
-    S.snareDrum(buf, t0 + beat * 3, { gain: 0.3 });
-    for (let e = 0; e < 4; e++) S.hat(buf, t0 + (e + 0.5) * beat, { gain: 0.07 });
-    // Arpejo suave só na segunda metade: movimento sem peso.
-    if (b >= 8) {
-      const notes = [CHORDS[ci][0], CHORDS[ci][2], CHORDS[ci][1], CHORDS[ci][2]];
-      for (let s = 1; s < 16; s += 2) {
-        const nm = notes[(s >> 1) % 4];
-        S.note(arp, {
-          t: t0 + s * beat * 0.25, dur: beat * 0.22, f: nf(nm) * 2, type: 'tri',
-          gain: 0.05, pan: (s % 4 === 1) ? -0.4 : 0.4,
-          a: 0.004, d: 0.05, s: 0.4, r: 0.05
-        });
-      }
-    }
-    if (b === 7) {
-      // Virada pro refrão só na música: walk-up de baixo subindo (som limpo).
-      S.note(buf, { t: t0 + beat * 2, dur: beat * 0.45, f: nf('D2'), type: 'tri', a: 0.02, d: 0.1, s: 0.85, r: 0.06, gain: 0.22 });
-      S.note(buf, { t: t0 + beat * 2.5, dur: beat * 0.45, f: nf('F2'), type: 'tri', a: 0.02, d: 0.1, s: 0.85, r: 0.06, gain: 0.22 });
-      S.note(buf, { t: t0 + beat * 3, dur: beat * 0.9, f: nf('A2'), type: 'tri', a: 0.02, d: 0.12, s: 0.85, r: 0.08, gain: 0.22 });
-    }
   }
 
-  // Tema principal: frase A (compassos 1–8) e variação B (9–16).
-  const T = [ // [compassoRel, batida, dur(batidas), nota]
-    [0, 0, 0.75, 'A4'], [0, 0.75, 0.75, 'D5'], [0, 1.5, 1, 'F5'], [0, 2.5, 1, 'E5'], [0, 3.5, 0.5, 'D5'],
-    [1, 0, 1, 'D5'], [1, 1, 1, 'F5'], [1, 2, 2, 'D5'],
-    [2, 0, 0.75, 'A4'], [2, 0.75, 0.75, 'C5'], [2, 1.5, 1, 'D5'], [2, 2.5, 1, 'F5'], [2, 3.5, 0.5, 'A5'],
-    [3, 0, 1.5, 'G5'], [3, 1.5, 1, 'F5'], [3, 2.5, 1.5, 'E5'],
-    [4, 0, 0.75, 'A4'], [4, 0.75, 0.75, 'D5'], [4, 1.5, 1, 'F5'], [4, 2.5, 1, 'E5'], [4, 3.5, 0.5, 'D5'],
-    [5, 0, 1, 'D5'], [5, 1, 1, 'C5'], [5, 2, 2, 'Bb4'],
-    [6, 0, 0.75, 'F5'], [6, 0.75, 0.75, 'E5'], [6, 1.5, 1, 'D5'], [6, 2.5, 1.5, 'C5'],
-    [7, 0, 3, 'D5'],
-    [8, 0, 0.75, 'D5'], [8, 0.75, 0.75, 'F5'], [8, 1.5, 1, 'A5'], [8, 2.5, 1, 'G5'], [8, 3.5, 0.5, 'F5'],
-    [9, 0, 1, 'D5'], [9, 1, 1, 'C5'], [9, 2, 2, 'Bb4'],
-    [10, 0, 1, 'A5'], [10, 1, 1, 'G5'], [10, 2, 2, 'F5'],
-    [11, 0, 2, 'E5'], [11, 2, 2, 'D5'],
-    [12, 0, 0.75, 'D5'], [12, 0.75, 0.75, 'F5'], [12, 1.5, 1, 'A5'], [12, 2.5, 1, 'G5'], [12, 3.5, 0.5, 'F5'],
-    [13, 0, 1, 'F5'], [13, 1, 1, 'G5'], [13, 2, 2, 'A5'],
-    [14, 0, 1, 'A5'], [14, 1, 1, 'G5'], [14, 2, 1, 'F5'], [14, 3, 1, 'E5'],
-    [15, 0, 3, 'D5']
+  // Riff bruxaria: motivo de 2 compassos (A) + variação (B), 4 repetições
+  // nos primeiros 8 compassos (como na candidata aprovada).
+  const cellA = [
+    [0, 0, 'D4'], [0, 0.5, 'A3'], [0, 1.0, 'D4'], [0, 1.5, 'F4'], [0, 2.0, 'D4'], [0, 2.5, 'A3'], [0, 3.0, 'C4'],
+    [1, 0, 'D4'], [1, 0.5, 'F4'], [1, 1.0, 'D4'], [1, 1.5, 'A3'], [1, 2.0, 'Bb3'], [1, 2.5, 'A3'], [1, 3.0, 'C4'], [1, 3.5, 'D4']
   ];
-  for (const [rb, bt, rt, nm] of T) {
-    S.note(lead, {
-      t: rb * bar + bt * beat, dur: rt * beat, f: nf(nm),
-      type: 'square', duty: 0.5, detune: 4, gain: 0.095,
-      a: 0.008, d: 0.12, s: 0.55, r: 0.1,
-      vib: { f: 5, d: 5 },
-      filter: { fc: 3000, q: 1.1, env: 0.7, envDecay: 0.05 }
-    });
+  const cellB = [
+    [0, 0, 'F4'], [0, 0.5, 'D4'], [0, 1.0, 'F4'], [0, 1.5, 'G4'], [0, 2.0, 'F4'], [0, 2.5, 'D4'], [0, 3.0, 'C4'],
+    [1, 0, 'D4'], [1, 0.5, 'A3'], [1, 1.0, 'C4'], [1, 1.5, 'D4'], [1, 2.0, 'E4'], [1, 2.5, 'D4'], [1, 3.0, 'C4'], [1, 3.5, 'A3']
+  ];
+  for (let k = 0; k < 8; k += 2) {
+    const cell = (k % 4 === 2) ? cellB : cellA;
+    for (const [rb, bt, nm] of cell) {
+      S.note(riff, {
+        t: (k + rb) * bar + bt * beat, dur: beat * 0.4, f: nf(nm), type: 'saw', detune: 9,
+        gain: 0.085, a: 0.004, d: 0.07, s: 0.5, r: 0.05,
+        filter: { fc: 1300, q: 1, env: 0.6, envDecay: 0.05 }
+      });
+    }
   }
-  S.echo(lead, { time: beat * 0.75, fb: 0.24, mix: 0.26, spread: 1 });
-  for (let i = 0; i < buf.n; i++) { buf.L[i] += lead.L[i] + arp.L[i]; buf.R[i] += lead.R[i] + arp.R[i]; }
+  S.echo(riff, { time: beat * 0.5, fb: 0.2, mix: 0.18, spread: 0 });
+  for (let i = 0; i < buf.n; i++) { buf.L[i] += riff.L[i]; buf.R[i] += riff.R[i]; }
 
-  S.reverb(buf, { mix: 0.15, size: 1 });
-  S.softClip(buf, 1.05);
-  S.normalize(buf, 0.85);
+  S.reverb(buf, { mix: 0.14, size: 1.05 });
+  S.softClip(buf, 1.08);
+  S.normalize(buf, 0.88);
   S.loopEdges(buf, 8);
   return buf;
 }
