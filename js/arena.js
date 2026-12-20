@@ -3051,9 +3051,11 @@ function endMatch(win, isTeamMode = false, opts = {}) {
   const dict = I18N[currentLang];
   // Em modos de time, a vitória é do time — mesmo que o último sobrevivente
   // seja um bot aliado. Em modos normais, só conta se o humano sobreviveu.
+  // ⏱️ Tempo esgotado (v198): quem venceu já foi decidido em `win` (corações e
+  // abates) — sem isso, um campeão por tempo era registrado como derrota.
   const ownerWon = match.mode === 'DUEL'
     ? !!win
-    : (isTeamMode ? !!win : (!!winner && winner === human));
+    : (isTeamMode ? !!win : (opts.timeUp ? !!win : (!!winner && winner === human)));
   // 📱 Fim de partida: vibração de vitória (padrão curto) / derrota (longa).
   if (!match.demoMode) haptic(ownerWon ? [36, 46, 36] : 140);
   const competitive = isCompetitiveEnd();

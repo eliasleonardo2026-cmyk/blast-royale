@@ -1716,3 +1716,19 @@ button.road-status.claim:active { transform: scale(0.94); }
 /* ---------- Selo PIX (carteira, v196) ---------- */
 .pix-badge { display: inline-flex; align-items: center; justify-content: center; background: #32bcad; color: #04262a;
   font-size: 9px; font-weight: 900; letter-spacing: 0.08em; border-radius: 6px; padding: 2px 6px; }
+
+/* ---------- Resultado compacto em telas curtas (v198) ---------- */
+@media (max-height: 620px) {
+  #endModal > div { padding: 12px 16px; gap: 4px; max-height: 97vh !important; border-radius: 22px; }
+  #endTrophy { font-size: 26px; line-height: 1; }
+  #endTitle { font-size: 1.15rem; }
+  #endSubtitle { font-size: 0.68rem; margin-top: 2px; }
+  #endRankBadge { margin-bottom: 2px; font-size: 0.72rem; }
+  #endModal .grid { padding: 7px; border-radius: 12px; }
+  #endModal .grid span.font-display { font-size: 1.05rem; }
+  #endModal .end-xp, #endModal .end-mastery, #endModal .end-streak,
+  #endModal .end-league, #endModal .end-ranked, #endModal .end-event { padding: 2px 8px; font-size: 0.62rem; }
+  #endModal .end-share { padding: 6px 12px; font-size: 0.65rem; }
+  #btnPlayAgain { padding-top: 9px; padding-bottom: 9px; font-size: 0.85rem; }
+  #btnBackToMenu { padding-top: 5px; padding-bottom: 5px; }
+}

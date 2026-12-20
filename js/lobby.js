@@ -2564,7 +2564,9 @@ function setSelectedMode(id) {
     duelRow.classList.remove('hidden');
     duelRow.style.display = id === 'DUEL' ? 'flex' : 'none';
   }
-  if (UI.hintText) UI.hintText.textContent = (id === 'LOCAL') ? dict.hintLocal : dict.hintSolo;
+  if (UI.hintText) UI.hintText.textContent = (id === 'LOCAL')
+    ? dict.hintLocal
+    : ((typeof IS_TOUCH !== 'undefined' && IS_TOUCH) ? (dict.hintSoloTouch || dict.hintSolo) : dict.hintSolo);
   const mt = document.getElementById('modeTime');
   if (mt) mt.textContent = dict[`modeTime${id}`] || dict.modeTimeSolo;
   savePrefs({ mode: id });
